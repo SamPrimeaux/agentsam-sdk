@@ -54,6 +54,7 @@ import { useShellAccount } from './use-shell-account';
 import { PRIME_TECH_PATH, getStudioNavigationIcon, isPrimeTechDestination, toNavDestination, useStudioNavigation } from './use-studio-navigation';
 import { useEmbeddedHomeAppearance, useShellAppearance } from './use-shell-appearance';
 import { useShellSideStageLayout } from './use-shell-side-stage-layout';
+import { DockedStageFrame } from './DockedStageFrame';
 import { useShellNavigationEvents, useWorkspaceNavigationBridge } from './use-shell-runtime-bridges';
 import { sharedLiveWorkHost } from '@/components/work/work-host';
 
@@ -498,6 +499,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       ...(navigation.channels?.length ? [{id:'sales-channels',label:'Sales channels',icon:'store',children:navigation.channels}] : []),
       {id:'installed-apps',label:'Apps',icon:'apps',children:installedAppChildren},
       ...(navigation.utilities || []),
+      {id:'customize-navigation',label:'Customize navigation',icon:'settings',href:'/admin/settings/themes?view=navigation'},
     ].map(toNavDestination).map(withProductDestination).map(item => item.id === 'code' ? {
       ...item, active: isCodeApplication, icon: <img src="/brand/agentsam-code.svg" alt="" className="size-5" />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); },
     } : item.id === 'primetech' ? {
@@ -711,7 +713,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           </Nav.Topbar>
         )}
         <OfflineBanner />
-        <div ref={stageRef} className="platform-console-stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties} data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={resolvedSideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
+        <DockedStageFrame stageRef={stageRef} dock={resolvedSideDock} onDockChange={state.setSideDock}
+          width={sideStageWidth} focused={globalAssistantFocused} sideOpen={state.sideOpen} codeContext={isCodeApplication}
+          separator={stageSeparator(resolvedSideDock)}
+          sideStage={state.sideOpen && !compactViewport ?
+            <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock={resolvedSideDock}
+              onDockChange={state.setSideDock} primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} /> : undefined}>
           {isCodeApplication ? <div className="platform-console-code-controls">
             <div className="platform-console-code-mobile-menu agentsam-mobile-brand-controls">
               <Nav.TopbarLogo toggle />
@@ -719,26 +726,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             </div>
             {!compactViewport && !desktopChrome && <SidePanelToggle />}
           </div> : null}
-          {state.sideOpen && !compactViewport && resolvedSideDock === 'left' ? <>
-            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>
-              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="left" onDockChange={state.setSideDock}
-                primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
-            </aside>
-            {stageSeparator('left')}
-          </> : null}
           <main className="agentsam-route" hidden={isCodeApplication}>{pathname === '/admin/home'
             ? <iframe ref={embeddedHomeFrame} title="AgentSam admin home" src="/ecommerce-cms-agentsam/admin/home.html?__agentsamEmbedded=1"
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
           {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
-          {state.sideOpen && !compactViewport && resolvedSideDock === 'right' ? <>
-            {stageSeparator('right')}
-            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>
-              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="right" onDockChange={state.setSideDock}
-                primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
-            </aside>
-          </> : null}
-        </div>
+        </DockedStageFrame>
         {!isCodeApplication ? <AgentSamLaunchDock /> : null}
         <CliDrawer docked />
       </div>

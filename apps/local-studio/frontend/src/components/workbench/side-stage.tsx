@@ -30,6 +30,7 @@ import { MovieModeSurface } from "@/components/media/MovieModeSurface";
 import { DataArtifactStage } from "@/components/workbench/data-artifact-stage";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
+import { SIDE_STAGE_DOCK_DRAG_TYPE } from "@/lib/work/side-stage-layout";
 import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { consumePendingDatabaseAssistantContext } from "@/lib/database/assistantContext";
 import { consumePendingCadAssistantContext } from "@/lib/cad/assistantContext";
@@ -89,6 +90,24 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
     } catch { /* Float sizing remains available if storage is blocked. */ }
   }, [fullViewChatWidth, fullViewChatHeight]);
   const activeId = useWorkStore((s) => s.activeSideTabId);
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+    const reveal = () => {
+      const active = Array.from(strip.querySelectorAll<HTMLElement>("[data-side-tab-id]")).find(item => item.dataset.sideTabId === activeId);
+      if (!active) return;
+      const viewport = strip.getBoundingClientRect();
+      const bounds = active.getBoundingClientRect();
+      if (bounds.left < viewport.left) strip.scrollLeft += bounds.left - viewport.left;
+      else if (bounds.right > viewport.right) strip.scrollLeft += bounds.right - viewport.right;
+    };
+    reveal();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(reveal);
+    observer?.observe(strip);
+    return () => observer?.disconnect();
+  }, [activeId, tabs.length]);
+
   const [primaryChatSelected, setPrimaryChatSelected] = useState(Boolean(primaryChat));
   const previousActiveId = useRef(activeId);
   const setActiveSideTab = useWorkStore((s) => s.setActiveSideTab);
@@ -231,7 +250,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             {workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </IconAction> : null}
         </div>
-        <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div ref={tabStripRef} className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="group" aria-label="Side Stage tabs">
           {primaryChat ? <button
             type="button"
             data-side-tab-id="primary-canvas-chat"
@@ -256,13 +275,14 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               data-dragging={draggedTabId === item.id ? "true" : undefined}
               data-drop-target={dropTargetTabId === item.id ? "true" : undefined}
               onDragOver={(event) => {
+                if (event.dataTransfer.types.includes(SIDE_STAGE_DOCK_DRAG_TYPE)) return;
                 const sourceId = draggedTabId || event.dataTransfer.getData("text/plain");
                 if (!sourceId || sourceId === item.id) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "move";
                 setDropTargetTabId(item.id);
               }}
-              onDrop={(event) => handleTabDrop(event, item.id)}
+              onDrop={(event) => { if (!event.dataTransfer.types.includes(SIDE_STAGE_DOCK_DRAG_TYPE)) handleTabDrop(event, item.id); }}
               onDragLeave={(event) => {
                 const related = event.relatedTarget;
                 if (!(related instanceof Node) || !event.currentTarget.contains(related)) setDropTargetTabId(null);
@@ -294,6 +314,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                   window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
                   setActiveSideTab(item.id);
                 }}
+                aria-current={item.id === activeId && !showingPrimaryChat ? "page" : undefined}
                 aria-label={`Activate ${item.title} tab. Drag to reorder or use Alt plus arrow keys.`}
                 title={`${item.title} · Drag to reorder · Alt + ←/→ to move`}
                 className="group flex cursor-grab items-center gap-1.5 py-1 text-xs active:cursor-grabbing"
@@ -316,6 +337,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               </IconAction>
             </div>
           ))}
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5" data-side-stage-actions="">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconAction type="button" variant="ghost" label="Add Side Stage tab" hint="Choose an available Side Stage tool">
@@ -376,7 +399,13 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconAction type="button" variant="ghost" label="Side Stage options" hint="Move the panel or remove open tabs">
+              <IconAction type="button" variant="ghost" label="Side Stage options" hint="Drag to dock left or right, or open panel options"
+                draggable={Boolean(onDockChange)}
+                onDragStart={event => {
+                  if (!onDockChange) { event.preventDefault(); return; }
+                  event.dataTransfer.setData(SIDE_STAGE_DOCK_DRAG_TYPE, "move");
+                  event.dataTransfer.effectAllowed = "move";
+                }}>
                 <MoreHorizontal className="size-4" />
               </IconAction>
             </DropdownMenuTrigger>
@@ -388,7 +417,20 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               <DropdownMenuItem disabled={!onDockChange || sideDock === "right"} onSelect={() => onDockChange?.("right")}>
                 <ArrowRight className="mr-2 size-3.5" />Move Side Stage to right
               </DropdownMenuItem>
-              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Open tabs</div>
+              {visibleTabs.length > 0 && <>
+                <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Switch to tab</div>
+                {visibleTabs.map(item => (
+                  <DropdownMenuItem key={item.id} onSelect={() => {
+                    setPrimaryChatSelected(false);
+                    setActiveSideTab(item.id);
+                    window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
+                  }}>
+                    <TabIcon kind={item.kind} icon={item.icon} />{item.title}
+                    {item.id === activeId && <CheckCircle2 className="ml-auto size-3.5" aria-hidden="true" />}
+                  </DropdownMenuItem>
+                ))}
+              </>}
+              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Close tabs</div>
               {visibleTabs.length ? visibleTabs.map(item => (
                 <DropdownMenuItem key={item.id} onSelect={() => removeTab(item)}>
                   <X className="mr-2 size-3.5" />Remove {item.title}

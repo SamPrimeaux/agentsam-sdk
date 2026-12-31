@@ -33,3 +33,20 @@ export function shouldRestoreSideStageOnStartup(
   const active = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   return active?.kind !== "design";
 }
+
+
+/** Keep the primary workspace usable and never expose impossible ARIA bounds. */
+export function sideStageBounds(stageWidth: number, preferredMinimum: number) {
+  const max = Math.max(0, Math.min(5120, Math.floor(stageWidth - Math.min(344, stageWidth * 0.42))));
+  return { min: Math.min(preferredMinimum, max), max };
+}
+
+export function clampSideStageWidth(requested: number, bounds: { min: number; max: number }) {
+  return Math.max(bounds.min, Math.min(bounds.max, requested));
+}
+
+export const SIDE_STAGE_DOCK_DRAG_TYPE = "application/x-agentsam-side-stage-dock";
+
+export function sideDockAtPosition(clientX: number, left: number, width: number): "left" | "right" {
+  return clientX < left + width / 2 ? "left" : "right";
+}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SplitHandle } from '@/components/shell/split-handle';
 import { isCompactPreviewKind } from '@/lib/work/document-preview';
 import { useWorkStore } from '@/lib/work/store';
+import { clampSideStageWidth, sideStageBounds } from '@/lib/work/side-stage-layout';
 
 type SideDock = 'left' | 'right';
 
@@ -33,6 +34,21 @@ export function useShellSideStageLayout(compactViewport: boolean) {
 
   const stageRef = useRef<HTMLDivElement>(null);
   const requestedStageWidth = useRef<number | undefined>(undefined);
+  const resizeStartWidth = useRef<number | undefined>(undefined);
+  const [stageWidth, setStageWidth] = useState(() => typeof window === "undefined" ? 900 : window.innerWidth - 48);
+
+  // The viewport may stay unchanged while the user resizes the navigation.
+  // Observe the actual split container, not just the browser window.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => setStageWidth(stage.clientWidth);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(stage);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
 
   useEffect(() => {
     if (compactViewport && sideOpen && !isCompactPreviewKind(activeSideTab?.kind)) setSideOpen(false);
@@ -72,39 +88,47 @@ export function useShellSideStageLayout(compactViewport: boolean) {
     }
   }, [filesWorkspaceWidth, filesWorkspaceWidthReady]);
 
-  const splitMax = () => Math.max(420, (stageRef.current?.clientWidth ?? (typeof window === "undefined" ? 900 : window.innerWidth - 48)) - 344);
   const requestedWidth = filesWorkspaceActive ? filesWorkspaceWidth : globalAssistantWidth;
-  const minimumWidth = filesWorkspaceActive ? 420 : 260;
-  const sideStageWidth = Math.min(requestedWidth, splitMax());
+  const preferredMinimum = filesWorkspaceActive ? 420 : 260;
+  const bounds = sideStageBounds(stageWidth, preferredMinimum);
+  const currentBounds = () => sideStageBounds(stageRef.current?.clientWidth ?? stageWidth, preferredMinimum);
+  const sideStageWidth = clampSideStageWidth(requestedWidth, bounds);
   const setRequestedWidth = (width: number) => {
     if (filesWorkspaceActive) setFilesWorkspaceWidth(width);
     else setGlobalAssistantWidth(width);
   };
 
   const resizeSideStage = (delta: number) => {
-    const max = splitMax();
+    const current = currentBounds();
+    if (resizeStartWidth.current === undefined) resizeStartWidth.current = requestedWidth;
     if (useWorkStore.getState().sideFocused) {
       if (delta >= 0) return;
       useWorkStore.getState().setSideFocused(false);
-      requestedStageWidth.current = max;
+      requestedStageWidth.current = current.max;
     }
-    const requested = Math.max(
-      minimumWidth,
-      (requestedStageWidth.current ?? Math.min(requestedWidth, max)) + delta,
-    );
+    const requested = Math.max(current.min, (requestedStageWidth.current ?? clampSideStageWidth(requestedWidth, current)) + delta);
     requestedStageWidth.current = requested;
-    setRequestedWidth(Math.min(max, requested));
+    // Temporarily narrow containers must not overwrite the user's normal
+    // preferred width merely by reflowing.
+    setRequestedWidth(Math.max(preferredMinimum, clampSideStageWidth(requested, current)));
   };
 
   const finishSideStageResize = () => {
     const requested = requestedStageWidth.current;
+    const start = resizeStartWidth.current;
     requestedStageWidth.current = undefined;
-    if (requested !== undefined && requested > splitMax() + 36) setSideFocused(true);
+    resizeStartWidth.current = undefined;
+    if (requested !== undefined && requested > currentBounds().max + 36) {
+      // A drag into fullscreen is a view transition, not a permanent width
+      // change. Restore the last split width when fullscreen is exited.
+      if (start !== undefined) setRequestedWidth(start);
+      setSideFocused(true);
+    }
   };
 
   const toggleSideStageFocus = () => {
     requestedStageWidth.current = undefined;
-    if (sideFocused) setRequestedWidth(Math.min(requestedWidth, splitMax()));
+    resizeStartWidth.current = undefined;
     setSideFocused(!sideFocused);
   };
 
@@ -112,8 +136,8 @@ export function useShellSideStageLayout(compactViewport: boolean) {
     <SplitHandle
       label={sideFocused ? 'Restore layout' : 'Resize Side Stage'}
       value={sideFocused ? undefined : sideStageWidth}
-      min={minimumWidth}
-      max={splitMax()}
+      min={bounds.min}
+      max={bounds.max}
       onDrag={delta => resizeSideStage(dock === 'left' ? delta : -delta)}
       onDragEnd={finishSideStageResize}
       onDoubleClick={toggleSideStageFocus}
