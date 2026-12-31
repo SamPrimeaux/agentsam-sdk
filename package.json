@@ -344,6 +344,7 @@
     "docs/agentsam-remote-control/**",
     "!**/target/**",
     "!packages/identity/tests/**",
+    "!packages/connectors/cfoa/tests/**",
     "!**/node_modules",
     "!**/node_modules/**"
   ],

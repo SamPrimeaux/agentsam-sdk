@@ -383,8 +383,8 @@ describe('cloudflare connector', () => {
           DB,
           oauthState,
           CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
-          CLOUDFLARE_OAUTH_CLIENT_SECRET: 'obsolete-secret-must-not-be-sent',
-          VAULT_MASTER_KEY: '01234567890123456789012345678901',
+          CLOUDFLARE_OAUTH_CLIENT_SECRET: 'fixture-client-secret-'.padEnd(32, 'x'),
+          VAULT_MASTER_KEY: 'fixture-vault-master-'.padEnd(32, 'x'),
         },
         { permissionRegistry },
       );
