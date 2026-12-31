@@ -17,9 +17,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectDesktopMigration } from './desktop-migration.js';
+import { prepareDesktopContinuity, rollbackDesktopContinuity, verifyDesktopContinuityCandidate, CURRENT_BUNDLE_ID, LEGACY_BUNDLE_ID } from './desktop-continuity.js';
 
-export const DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.agentsam';
-export const LEGACY_DESKTOP_BUNDLE_ID = 'com.inneranimalmedia.local-studio';
+export const DESKTOP_BUNDLE_ID = CURRENT_BUNDLE_ID;
+export const LEGACY_DESKTOP_BUNDLE_ID = LEGACY_BUNDLE_ID;
 const SUPPORTED_BUNDLE_IDS = new Set([DESKTOP_BUNDLE_ID, LEGACY_DESKTOP_BUNDLE_ID]);
 export const DESKTOP_URL_SCHEME = 'agentsamstudio';
 const APP_NAME = 'AgentSam.app';
@@ -67,10 +68,16 @@ export function parseDesktopOpenArgs(argv = [], options = {}) {
   let json = false;
   let quiet = false;
   let migrationStatus = false;
+  let migrationPrepare = false;
+  let migrationRollback = false;
+  let acknowledgeOSReauthentication = false;
   let literal = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!literal && arg === '--') { literal = true; continue; }
+    if (!literal && arg === '--prepare-identity-migration') { migrationPrepare = true; continue; }
+    if (!literal && arg === '--rollback-identity-migration') { migrationRollback = true; continue; }
+    if (!literal && arg === '--acknowledge-os-reauthentication') { acknowledgeOSReauthentication = true; continue; }
     if (!literal && arg === '--migration-status') { migrationStatus = true; continue; }
     if (!literal && arg === '--json') { json = true; continue; }
     if (!literal && (arg === '--quiet' || arg === '-q')) { quiet = true; continue; }
@@ -94,6 +101,13 @@ export function parseDesktopOpenArgs(argv = [], options = {}) {
       projectArg = arg;
     }
   }
+  if ([migrationStatus, migrationPrepare, migrationRollback].filter(Boolean).length > 1 ||
+      (migrationPrepare && (projectArg !== null || appPath === null || !acknowledgeOSReauthentication)) ||
+      (migrationRollback && (projectArg !== null || appPath !== null)) ||
+      (acknowledgeOSReauthentication && !migrationPrepare)) {
+    throw new DesktopLaunchError('invalid_open_option',
+      'Prepare with --prepare-identity-migration --app <signed AgentSam.app> --acknowledge-os-reauthentication; rollback with --rollback-identity-migration. Neither launches an app.');
+  }
   if (migrationStatus && (projectArg !== null || appPath !== null)) {
     throw new DesktopLaunchError('invalid_open_option', '--migration-status is read-only and cannot select an app or project.');
   }
@@ -102,7 +116,7 @@ export function parseDesktopOpenArgs(argv = [], options = {}) {
     appPath: appPath === null ? null : resolveProjectDir(appPath, options),
     json,
     quiet,
-    migrationStatus,
+    migrationStatus, migrationPrepare, migrationRollback, acknowledgeOSReauthentication,
   };
 }
 
@@ -228,6 +242,7 @@ export function launchDesktop({
   validateApp = validateDesktopApp,
   readBundleId = readDesktopBundleIdentifier,
   migrationPreflight = inspectAgentSamDesktopMigration,
+  verifyContinuityCandidate = verifyDesktopContinuityCandidate,
   run = execFileSync,
   home = os.homedir(),
   fsImpl = fs,
@@ -262,8 +277,15 @@ export function launchDesktop({
   // Never start a renamed bundle against unresolved legacy state. This
   // checks metadata only, before writing a handoff or invoking LaunchServices.
   // The legacy installed bundle remains available during cutover preparation.
+  const report = migrationPreflight({ home, fsImpl, platform });
+  if (bundleId === LEGACY_DESKTOP_BUNDLE_ID && report.continuity?.status === 'prepared') {
+    throw new DesktopLaunchError('desktop_identity_cutover_prepared', 'The identity cutover is prepared. Roll back with agentsam open --rollback-identity-migration before launching the legacy app.');
+  }
   if (bundleId === DESKTOP_BUNDLE_ID) {
-    const report = migrationPreflight({ home, fsImpl, platform });
+    if (report.continuity?.status === 'prepared') {
+      try { verifyContinuityCandidate(app); }
+      catch { throw new DesktopLaunchError('desktop_continuity_candidate_invalid', 'The selected bundle does not contain the verified native identity continuity contract. Keep your original app and state intact.'); }
+    }
     if (!report.safeToSwitchBundleIdentity) {
       throw new DesktopLaunchError('desktop_state_' + report.status,
         'AgentSam desktop identity migration is blocked: ' + report.status + '.\n' +
@@ -293,6 +315,7 @@ export function runDesktopOpen(argv = [], {
   cwd = process.cwd(),
   launch = launchDesktop,
   migration = inspectAgentSamDesktopMigration,
+  prepare = prepareDesktopContinuity, rollback = rollbackDesktopContinuity,
   write = text => process.stdout.write(text),
   writeError = text => process.stderr.write(text),
 } = {}) {
@@ -300,7 +323,23 @@ export function runDesktopOpen(argv = [], {
   const optionArgs = separator < 0 ? argv : argv.slice(0, separator);
   const json = optionArgs.includes('--json');
   try {
-    const { projectDir, appPath, quiet, migrationStatus } = parseDesktopOpenArgs(argv, { cwd });
+    const { projectDir, appPath, quiet, migrationStatus, migrationPrepare, migrationRollback, acknowledgeOSReauthentication } = parseDesktopOpenArgs(argv, { cwd });
+    if (migrationPrepare || migrationRollback) {
+      let result;
+      try {
+        if (migrationPrepare) {
+          const report = migration();
+          if (report.status !== 'migration_required') throw Error('desktop-continuity-preflight-' + report.status);
+          result = prepare({ appPath, acknowledgeOSReauthentication });
+        } else result = rollback();
+      } catch (error) {
+        const code = /^desktop-continuity-[a-z-]+$/.test(error.code || error.message) ? error.code || error.message : 'desktop-continuity-operation-failed';
+        throw new DesktopLaunchError(code, 'AgentSam bundle identity continuity operation blocked: ' + code + '. Keep both data roots intact and review agentsam open --migration-status.');
+      }
+      if (json) write(JSON.stringify(result, null, 2) + '\n');
+      else write('AgentSam desktop continuity · ' + result.status + '\n' + result.next + '\n');
+      return 0;
+    }
     if (migrationStatus) {
       const report = migration();
       if (json) write(JSON.stringify(report, null, 2) + '\n');

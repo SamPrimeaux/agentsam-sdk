@@ -722,7 +722,9 @@
         "agentsam open .",
         "agentsam open <directory> [--app <bundle-path>] [--json]",
         "agentsam open --app <bundle-path>",
-        "agentsam open --migration-status [--json]"
+        "agentsam open --migration-status [--json]",
+        "agentsam open --prepare-identity-migration --app <bundle-path> --acknowledge-os-reauthentication [--json]",
+        "agentsam open --rollback-identity-migration [--json]"
       ],
       "operation": null
     },

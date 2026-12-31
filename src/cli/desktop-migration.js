@@ -1,7 +1,7 @@
 /**
  * Metadata-only macOS bundle-identity cutover preflight.
  *
- * This module must never open, copy, move, delete, or enumerate the contents of
+ * Except for the bounded continuity receipt, this module must never open, copy, move, delete, or enumerate the contents of
  * identity databases, OS credential stores, browser profiles, or WebKit data.
  * Only the immediate Application Support root is listed to classify known
  * app-owned paths. Unknown entry names are never disclosed. The old app remains usable
@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { inspectDesktopContinuity, CURRENT_BUNDLE_ID, LEGACY_BUNDLE_ID } from './desktop-continuity.js';
 
 const DATA_ROOT = ['Library', 'Application Support'];
 const WEBKIT_ROOT = ['Library', 'WebKit'];
@@ -160,14 +161,18 @@ export function inspectDesktopMigration({
     UNSAFE.has(entry.legacy.state) || UNSAFE.has(entry.current.state));
   const legacyPresent = stores.some(entry => DURABLE.has(entry.legacy.state));
   const currentPresent = stores.some(entry => DURABLE.has(entry.current.state));
-  const status = blocked ? 'inspection_blocked'
+  const continuity = currentBundleId === CURRENT_BUNDLE_ID && legacyBundleId === LEGACY_BUNDLE_ID
+    ? inspectDesktopContinuity({ home, fsImpl }) : { status: 'absent' };
+  const status = blocked || continuity.status === 'invalid' ? 'inspection_blocked'
+    : continuity.status === 'conflict' ? 'conflict'
+      : continuity.status === 'prepared' ? 'migration_prepared'
     : legacyPresent && currentPresent ? 'conflict'
       : legacyPresent ? 'migration_required'
         : currentPresent ? 'current_state_only' : 'clean';
-  const safeToSwitchBundleIdentity = status === 'current_state_only' || status === 'clean';
+  const safeToSwitchBundleIdentity = status === 'current_state_only' || status === 'clean' || status === 'migration_prepared';
 
   return {
-    ...base, status, safeToSwitchBundleIdentity, stores, components,
+    ...base, status, safeToSwitchBundleIdentity, stores, components, continuity,
     keychain: {
       state: 'not_probed',
       action: 'Preserve the existing native Keychain service; validate signed-app access with user consent. Never copy, read or recreate credentials in this preflight.',
@@ -180,8 +185,10 @@ export function inspectDesktopMigration({
         'Drain in-flight workspace handoffs and account/runtime operations; do not stop unrelated persistent user CLI sessions.',
       ],
     },
-    next: safeToSwitchBundleIdentity
+    next: status === 'migration_prepared'
+      ? 'Native continuity is prepared without copying data. Verify signed application compatibility, Keychain/TCC and supported OS sign-in separately before installation.'
+      : safeToSwitchBundleIdentity
       ? 'No legacy durable-state conflict observed. Verify signed application and Keychain/TCC continuity separately before release.'
-      : 'Keep the existing installation and both data trees intact. Obtain an approved, quiescent, owner-specific migration and rollback plan before launching or replacing the renamed bundle.',
+      : 'Keep the existing installation and both data trees intact. If migration is required and conflicts are absent, quit app-owned writers and prepare explicit signed-bundle continuity; see agentsam open --prepare-identity-migration.',
   };
 }

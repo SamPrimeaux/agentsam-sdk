@@ -784,7 +784,7 @@ fn node_binary(_app: &AppHandle) -> Result<PathBuf, String> {
 async fn run_local_identity(app: AppHandle, request_json: String) -> Result<String, String> {
     let script = find_bridge_script(&app)?;
     let manifest = find_manifest(&app)?;
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let app_data = crate::desktop_continuity::native_data_dir(&app)?;
     std::fs::create_dir_all(&app_data).map_err(|e| e.to_string())?;
     let db_path = app_data.join("identity.sqlite");
 

@@ -96,10 +96,7 @@ fn root(app: &AppHandle, project: &str) -> Result<PathBuf, String> {
     if !project_id(project) {
         return Err("cad_project_id_invalid".into());
     }
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
+    Ok(crate::desktop_continuity::native_data_dir(app)?
         .join("cad/projects")
         .join(project))
 }
