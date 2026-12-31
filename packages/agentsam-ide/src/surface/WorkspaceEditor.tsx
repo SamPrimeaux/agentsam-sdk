@@ -116,7 +116,10 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const [mobileChangesLoading,setMobileChangesLoading]=useState(false);
   const [mobileChangesError,setMobileChangesError]=useState('');
   const [workspaceStateRestored,setWorkspaceStateRestored]=useState(false);
-  const persistenceKey=`agentsam-ide:workspace-state:v1:${editorStateKey||workspaceId}`;
+  const persistenceKey=workspace.documentScope
+    ? `agentsam-ide:workspace-state:v2:${JSON.stringify([editorStateKey||'',workspace.documentScope])}`
+    : `agentsam-ide:workspace-state:v1:${editorStateKey||workspaceId}`;
+  const labelPath=useCallback((path:string)=>workspace.displayPath?.(path)||path,[workspace]);
   const [actionsOpen,setActionsOpen]=useState(false);
   const [splitPercent,setSplitPercent]=useState(50);
   const [changeEntries,setChangeEntries]=useState<import('../workspace/files.js').WorkspaceChange[]>([]);
@@ -158,11 +161,11 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const filteredTree=useMemo(()=>{
     const needle=treeFilter.trim().toLowerCase();
     if(!needle)return visibleTree;
-    const matches=tree.filter(entry=>entry.path.toLowerCase().includes(needle));
+    const matches=tree.filter(entry=>labelPath(entry.path).toLowerCase().includes(needle));
     const keep=new Set<string>();
     for(const entry of matches){keep.add(entry.path);for(const parent of workspaceParents(entry.path))keep.add(parent);}
     return tree.filter(entry=>keep.has(entry.path));
-  },[tree,visibleTree,treeFilter]);
+  },[tree,visibleTree,treeFilter,labelPath]);
   const loadedFolders=useRef<Set<string>>(new Set());
   const expandedRef=useRef(expanded);expandedRef.current=expanded;
   const readonly=workspace.configuration?.readonly===true;
@@ -182,9 +185,9 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
       }
     }
     const needle=treeFilter.trim().toLowerCase();
-    return [...byPath.values()].filter(entry=>!needle||entry.path.toLowerCase().includes(needle))
+    return [...byPath.values()].filter(entry=>!needle||labelPath(entry.path).toLowerCase().includes(needle))
       .sort((a,b)=>a.path.localeCompare(b.path));
-  },[changeEntries,tabs,treeFilter]);
+  },[changeEntries,tabs,treeFilter,labelPath]);
   const createUntitled=(parent='')=>{
     if(!canCreate){setMessage('This workspace is read-only.');return;}
     const number=++draftCounter.current;
@@ -270,7 +273,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const open=useCallback(async(path:string)=>{
     setOpeningPath(path);setOpenError(null);
     const parents=workspaceParents(path);
-    try{
+    const revealParents=async()=>{
       for(const parent of parents){
         if(loadedFolders.current.has(parent))continue;
         const children=await workspace.list(parent);
@@ -278,7 +281,11 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
         loadedFolders.current.add(parent);
       }
       setExpanded(prev=>new Set([...prev,...parents]));
-    }catch(error){
+    };
+    // A provider's authorized locator is independent of tree population.
+    // Reveal lazily; a failed/slow listing must not block direct file access.
+    if(workspace.documentScope)void revealParents().catch(()=>{});
+    else try{await revealParents();}catch(error){
       const reason=error instanceof Error?error.message:String(error);
       setOpenError({path,message:reason});setMessage(reason);setOpeningPath('');
       return;
@@ -288,13 +295,13 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
       if (workspace.preview) {
         const preview=await workspace.preview(path);
         if(preview) {
-          const asset:Tab={path,content:'',value:'',version:preview.version||'media-preview',readonly:true,
+          const asset:Tab={path,displayName:preview.displayName,content:'',value:'',version:preview.version||'media-preview',readonly:true,
             status:'saved',diagnostics:[],editorDiagnostics:[],preview};
           setTabs(prev=>prev.some(tab=>tab.path===path)?prev:[...prev,asset]);
           setActive(path);setCompactPane('editor');setMessage('');setOpeningPath('');return;
         }
       }
-      const file=assertWorkspaceFile(await workspace.read(path));
+      const file=assertWorkspaceFile(await workspace.read(path),workspace);
       queue.acceptDiskVersion(file.path,file.version);
       setTabs(prev=>prev.some(tab=>tab.path===file.path)?prev:[...prev,{...file,value:file.content,status:'saved',diagnostics:[],editorDiagnostics:[]}]);
       setActive(file.path);setCompactPane('editor');setMessage('');setOpeningPath('');
@@ -454,10 +461,10 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const copyPath=useCallback(async(path:string)=>{
     try{
       if(!navigator.clipboard?.writeText)throw new Error('Clipboard access is unavailable.');
-      await navigator.clipboard.writeText(path);
-      setMessage('Copied workspace-relative path.');
-    }catch{setMessage('Clipboard permission is unavailable in this browser.');}
-  },[]);
+      await navigator.clipboard.writeText(workspace.providerPath?.(path)||path);
+      setMessage('Copied file locator.');
+    }catch{setMessage('Could not copy the file locator. Check clipboard permission or reopen the file.');}
+  },[workspace]);
   useEffect(()=>{
     if(!actionsOpen)return;
     const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setActionsOpen(false);}};
@@ -477,7 +484,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
   const reload=async()=>{
     if(!current||current.untitled)return;
     try{
-      const file=assertWorkspaceFile(await workspace.read(current.path));
+      const file=assertWorkspaceFile(await workspace.read(current.path),workspace);
       queue.discardDraft(current.path,file.version);
       setTabs(prev=>prev.map(t=>t.path===file.path?{...file,value:file.content,status:'saved',diagnostics:[],editorDiagnostics:[]}:t));
       setTheirs(null);setMessage('Loaded the saved version.');
@@ -660,8 +667,8 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     {name:'Toggle explorer',run:()=>setExplorerOpen(value=>!value)},
   ];
   const paletteEntries=paletteMode==='file'
-    ? tree.filter(entry=>entry.kind==='file'&&entry.path.toLowerCase().includes(paletteQuery.toLowerCase()))
-      .map(entry=>({name:entry.path,run:()=>void open(entry.path)}))
+    ? tree.filter(entry=>entry.kind==='file'&&labelPath(entry.path).toLowerCase().includes(paletteQuery.toLowerCase()))
+      .map(entry=>({name:labelPath(entry.path),run:()=>void open(entry.path)}))
     : commands.filter(command=>command.name.toLowerCase().includes(paletteQuery.toLowerCase()));
   const runPaletteEntry=(index:number)=>{
     const item=paletteEntries[index];
@@ -671,7 +678,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     item.run();
   };
   const tabIcon=(tab:Tab)=>tab.preview?.kind==='image'?FileImage:tab.preview?.kind==='video'?FileVideo:tab.preview?.kind==='audio'?FileAudio:tab.preview?.kind==='pdf'||tab.language==='markdown'?FileText:tab.language&&tab.language!=='plaintext'?FileCode2:File;
-  const rendered=(tab:Tab)=><AgentSamMonacoEditor document={{workspaceId,path:tab.path,text:tab.value,languageId:tab.language}}
+  const rendered=(tab:Tab)=><AgentSamMonacoEditor document={{workspaceId,path:!tab.untitled&&workspace.providerPath?workspace.providerPath(tab.path):tab.path,text:tab.value,languageId:tab.language}}
     onChange={value=>edit(tab.path,value)} onSave={()=>save(tab.path)} palette={palette} readOnly={Boolean((readonly&&!tab.untitled)||tab.readonly)}
     onEditorReady={editor=>{if(tab.untitled)editor.focus();}}
     onDiagnostics={markers=>setTabs(prev=>prev.map(item=>item.path===tab.path?{...item,editorDiagnostics:markers.map(marker=>({
@@ -686,21 +693,21 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     if(tab.preview){
       const preview=tab.preview;
       return <div className="asi-media-preview">
-        {preview.kind==='image'?<img src={preview.url} alt={tab.path} />:null}
+        {preview.kind==='image'?<img src={preview.url} alt={labelPath(tab.path)} />:null}
         {preview.kind==='video'?<video src={preview.url} controls preload="metadata" />:null}
         {preview.kind==='audio'?<audio src={preview.url} controls preload="metadata" />:null}
-        {preview.kind==='pdf'?<iframe src={preview.url} title={tab.path} />:null}
+        {preview.kind==='pdf'?<iframe src={preview.url} title={labelPath(tab.path)} />:null}
         {preview.kind==='binary'?<div className="asi-binary-preview">
           <div className="asi-binary-preview__glyph" aria-hidden="true">▤</div>
           <strong>Binary file</strong>
-          <span>{tab.path}</span>
+          <span>{labelPath(tab.path)}</span>
           <span>{preview.contentType||'application/octet-stream'}{preview.size!=null?` · ${Math.ceil(preview.size/1024)} KB`:''}</span>
-          <a href={preview.url} download={tab.path.split('/').pop()||'download'}>Download original</a>
+          <a href={preview.url} download={tab.displayName||labelPath(tab.path).split('/').pop()||'download'}>Download original</a>
         </div>:null}
       </div>;
     }
-    if(isMarkdownPath(tab.path))return <article className="asi-document-preview">{renderMarkdown?renderMarkdown(tab.value):<pre>{tab.value}</pre>}</article>;
-    if(isHtmlPath(tab.path))return <iframe className="asi-html-preview" title={tab.path+' preview'} sandbox="" srcDoc={tab.value}/>;
+    if(isMarkdownPath(tab.displayName||labelPath(tab.path)))return <article className="asi-document-preview">{renderMarkdown?renderMarkdown(tab.value):<pre>{tab.value}</pre>}</article>;
+    if(isHtmlPath(tab.displayName||labelPath(tab.path)))return <iframe className="asi-html-preview" title={labelPath(tab.path)+' preview'} sandbox="" srcDoc={tab.value}/>;
     return rendered(tab);
   };
   // Host validators and Monaco/LSP markers are authoritative; never invent CLI errors.
@@ -726,10 +733,10 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     setPanel('Problems');
   };
   useEffect(() => {
-    onActiveFileChange?.(current ? {path:current.path,version:current.version} : null);
-  }, [onActiveFileChange, current?.path, current?.version]);
+    onActiveFileChange?.(current && (!current.untitled||!workspace.documentScope) ? {path:workspace.providerPath?.(current.path)||current.path,version:current.version} : null);
+  }, [onActiveFileChange, current?.path, current?.version, current?.untitled, workspace]);
   const dirty=current&&current.status!=='saved';
-  const canSplitCurrent=Boolean(current&&(current.preview||isMarkdownPath(current.path)||isHtmlPath(current.path)));
+  const canSplitCurrent=Boolean(current&&(current.preview||isMarkdownPath(current.displayName||labelPath(current.path))||isHtmlPath(current.displayName||labelPath(current.path))));
   const effectiveSplit=split&&canSplitCurrent;
   return <div ref={editorRoot} className="asi-ide" data-compact-pane={compactPane} data-has-file={Boolean(current)} data-explorer-side={explorerSide}>
     <header className="asi-toolbar" data-compact-pane={compactPane} data-has-context={Boolean(toolbarContext)} data-actions-open={actionsOpen}>
@@ -800,7 +807,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           onClick={()=>{setSplit(!split);setPreviewOnly(false);setActionsOpen(false);}}>
           <Columns2 size={16}/><span>{effectiveSplit?'Close split preview':'Split preview'}</span>
         </button>
-        <button className="asi-menu-action" role="menuitem" type="button" disabled={!current||(!current.preview&&!isMarkdownPath(current.path)&&!isHtmlPath(current.path))}
+        <button className="asi-menu-action" role="menuitem" type="button" disabled={!current||(!current.preview&&!isMarkdownPath(current.displayName||labelPath(current.path))&&!isHtmlPath(current.displayName||labelPath(current.path)))}
           onClick={()=>{setPreviewOnly(!previewOnly);setSplit(false);setCompactPane('editor');setActionsOpen(false);}}>
           <Eye size={16}/><span>{previewOnly?'Show source':'Preview file'}</span>
         </button>
@@ -879,9 +886,9 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
                   mobileModifiedEntries.map(entry=>{
                     const gitEntry=changeEntries.find(change=>change.path===entry.path);
                     return <button type="button" key={entry.path} data-status={entry.status}
-                      onClick={()=>gitEntry&&workspace.gitDiff?void openDiff(entry.path):void open(entry.path)} title={entry.path}>
+                      onClick={()=>gitEntry&&workspace.gitDiff?void openDiff(entry.path):void open(entry.path)} title={labelPath(entry.path)}>
                       <span className="asi-mobile-change-icon"><GitBranch size={16}/></span>
-                      <span className="asi-mobile-change-name"><strong>{entry.path.split('/').pop()}</strong><small>{entry.path.includes('/')?entry.path.slice(0,entry.path.lastIndexOf('/')):'Workspace root'}</small></span>
+                      <span className="asi-mobile-change-name"><strong>{labelPath(entry.path).split('/').pop()}</strong><small>{labelPath(entry.path).includes('/')?labelPath(entry.path).slice(0,labelPath(entry.path).lastIndexOf('/')):'Workspace root'}</small></span>
                       <span className="asi-mobile-change-meta"><span className="asi-mobile-change-status">{entry.status}</span>{gitEntry&&(typeof gitEntry.additions==='number'||typeof gitEntry.deletions==='number')?<span className="asi-mobile-change-counts">{typeof gitEntry.additions==='number'?<i className="asi-git-added">+{gitEntry.additions}</i>:null}{typeof gitEntry.deletions==='number'?<i className="asi-git-removed">−{gitEntry.deletions}</i>:null}</span>:null}</span>
                     </button>;
                   })}
@@ -890,7 +897,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
                 {treeLoading&&!tree.length?<p role="status">Loading files…</p>:null}
                 {!treeLoading&&!treeError&&!tree.length?<p role="status">No files in this location.</p>:null}
                 {!treeLoading&&!treeError&&tree.length>0&&!filteredTree.length?<p role="status">No files match “{treeFilter}”.</p>:null}
-                <WorkspaceTreeView entries={filteredTree} expanded={expanded} active={openingPath||active} openingPath={openingPath}
+                <WorkspaceTreeView entries={filteredTree} expanded={expanded} active={openingPath||active} openingPath={openingPath} displayPath={labelPath}
                   onFile={path=>void open(path)} onFolder={path=>void toggleFolder(path)}
                   onMenu={(entry,point)=>{
                   const menuHeight=Math.min(window.innerHeight*.6,420);
@@ -905,9 +912,9 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
               aria-label="Search files" placeholder="Search files" value={treeFilter}
               onChange={event=>setTreeFilter(event.target.value)}/>{treeFilter?<button type="button" aria-label="Clear file search" onClick={()=>setTreeFilter('')}>×</button>:null}</label>
           </>}
-          {panel==='Search'&&<><div className="asi-side-header"><strong>Find in files</strong></div><form className="asi-search" onSubmit={e=>{e.preventDefault();void find();}}><input value={query} aria-label="Search workspace" onChange={e=>setQuery(e.target.value)}/><button type="submit">Find</button></form>{hits.map((hit,i)=><button key={i} className="asi-hit" type="button" onClick={()=>void open(hit.path)}><strong>{hit.path}:{hit.line}</strong><span>{hit.preview}</span></button>)}</>}
+          {panel==='Search'&&<><div className="asi-side-header"><strong>Find in files</strong></div><form className="asi-search" onSubmit={e=>{e.preventDefault();void find();}}><input value={query} aria-label="Search workspace" onChange={e=>setQuery(e.target.value)}/><button type="submit">Find</button></form>{hits.map((hit,i)=><button key={i} className="asi-hit" type="button" onClick={()=>void open(hit.path)}><strong>{labelPath(hit.path)}:{hit.line}</strong><span>{hit.preview}</span></button>)}</>}
           {panel==='Timeline'&&<><div className="asi-side-header"><strong>Timeline</strong></div>{history.map(rev=><div key={rev.id} className="asi-revision"><span>{rev.label||rev.createdAt}</span><button type="button" onClick={()=>setConfirmation({kind:'restore',revision:rev})}>Restore</button></div>)}</>}
-          {panel==='Problems'&&<><div className="asi-side-header"><strong>Problems · {problems.length}</strong></div>{problems.map((problem,i)=><button key={i} className="asi-hit" type="button" onClick={()=>goToProblem(problem)}>{problem.severity}: {problem.path} — {problem.message}</button>)}</>}
+          {panel==='Problems'&&<><div className="asi-side-header"><strong>Problems · {problems.length}</strong></div>{problems.map((problem,i)=><button key={i} className="asi-hit" type="button" onClick={()=>goToProblem(problem)}>{problem.severity}: {labelPath(problem.path)} — {problem.message}</button>)}</>}
           {panel==='Changes'&&<>
             <div className="asi-side-header asi-git-changes-heading"><strong>Changes</strong><button type="button" aria-label="Refresh Git changes" title="Refresh Git changes" onClick={()=>void refreshChanges().catch(error=>setChangesError(error instanceof Error?error.message:String(error)))}><RefreshCw size={14}/></button></div>
             {gitStatus?<div className="asi-git-summary">
@@ -916,7 +923,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
             </div>:null}
             {modeLoading?<p className="asi-git-empty">Reading Git status…</p>:changesError?<p className="asi-git-empty" role="alert">{changesError}</p>:changeEntries.length===0?<div className="asi-git-empty"><strong>No changes</strong><span>{gitStatus?.scope==='branch_compare'?'This branch matches the selected comparison.':'Your working tree is clean.'}</span></div>:<div className="asi-git-change-list">{changeEntries.map(entry=><button className="asi-git-change" key={entry.path} type="button" aria-pressed={selectedDiffPath===entry.path} onClick={()=>void openDiff(entry.path)}>
               <span className={'asi-git-change__state is-'+entry.status}>{entry.status==='added'?'A':entry.status==='deleted'?'D':entry.status==='renamed'?'R':entry.status==='untracked'?'?':entry.status==='conflict'?'!':'M'}</span>
-              <span className="asi-git-change__path"><strong>{entry.path.split('/').at(-1)}</strong><small>{entry.path.includes('/')?entry.path.slice(0,entry.path.lastIndexOf('/')):'Root'}</small></span>
+              <span className="asi-git-change__path"><strong>{labelPath(entry.path).split('/').at(-1)}</strong><small>{labelPath(entry.path).includes('/')?labelPath(entry.path).slice(0,labelPath(entry.path).lastIndexOf('/')):'Root'}</small></span>
               <span className="asi-git-change__counts">{typeof entry.additions==='number'?<i className="asi-git-added">+{entry.additions}</i>:null}{typeof entry.deletions==='number'?<i className="asi-git-removed">−{entry.deletions}</i>:null}</span>
             </button>)}</div>}
           </>}
@@ -939,19 +946,19 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
         <div className="asi-tabs" role="tablist" aria-label="Open files">{tabs.map(tab=>{
           const Icon=tabIcon(tab);
           return <div key={tab.path} className="asi-tab" role="presentation" data-active={active===tab.path} data-status={tab.status}>
-            <button className="asi-tab-open" type="button" role="tab" aria-selected={active===tab.path} title={tab.path}
+            <button className="asi-tab-open" type="button" role="tab" aria-selected={active===tab.path} title={tab.untitled?tab.displayName:labelPath(tab.path)}
               onClick={()=>{setPanel('Explorer');setSelectedDiffPath('');setSelectedDiff(null);setActive(tab.path);setCompactPane('editor');}}>
-              <Icon size={14}/><span>{tab.displayName||tab.path.split('/').at(-1)}</span>
+              <Icon size={14}/><span>{tab.displayName||labelPath(tab.path).split('/').at(-1)}</span>
               {tab.status!=='saved'?<i aria-label={tab.status==='saving'?'Saving changes':'Unsaved changes'}/>:null}
             </button>
-            <button className="asi-tab-close" type="button" aria-label={'Close '+tab.path} title="Close tab"
+            <button className="asi-tab-close" type="button" aria-label={'Close '+(tab.displayName||labelPath(tab.path))} title="Close tab"
               onClick={()=>closeTab(tab.path)}><X size={13}/></button>
           </div>;
         })}</div>
         {panel==='Changes'&&selectedDiffPath?<div className="asi-git-diff-view">
           <header className="asi-git-diff-toolbar">
             <button type="button" className="asi-git-diff-back" onClick={()=>setCompactPane('files')}><ArrowLeft size={15}/><span>Changes</span></button>
-            <div className="asi-git-diff-file"><strong title={selectedDiffPath}>{selectedDiffPath.split('/').at(-1)}</strong><span>{selectedDiffPath}</span></div>
+            <div className="asi-git-diff-file"><strong title={labelPath(selectedDiffPath)}>{labelPath(selectedDiffPath).split('/').at(-1)}</strong><span>{labelPath(selectedDiffPath)}</span></div>
             {selectedDiff?<div className="asi-git-diff-counts">{selectedDiff.additions!==null?<b className="asi-git-added">+{selectedDiff.additions}</b>:null}{selectedDiff.deletions!==null?<b className="asi-git-removed">−{selectedDiff.deletions}</b>:null}</div>:null}
             <div className="asi-git-diff-actions">
               <button type="button" title={diffSideBySide?'Switch to inline diff':'Switch to side-by-side diff'} aria-label={diffSideBySide?'Switch to inline diff':'Switch to side-by-side diff'} onClick={()=>setDiffSideBySide(value=>!value)}>{diffSideBySide?'Inline':'Split'}</button>
@@ -960,10 +967,10 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
             </div>
           </header>
           {diffLoading?<div className="asi-git-diff-empty">Loading Git diff…</div>:diffError?<div className="asi-git-diff-empty" role="alert">{diffError}</div>:selectedDiff?.originalText!==null&&selectedDiff?.originalText!==undefined&&selectedDiff?.modifiedText!==null&&selectedDiff?.modifiedText!==undefined&&!selectedDiff.binary?<div className="asi-git-diff-editor">
-            <AgentSamMonacoDiffEditor workspaceId={workspaceId} path={selectedDiff.path} original={selectedDiff.originalText} modified={selectedDiff.modifiedText} palette={palette} renderSideBySide={diffSideBySide} className="asi-monaco-diff" height="100%"/>
+            <AgentSamMonacoDiffEditor workspaceId={workspaceId} path={workspace.providerPath?.(selectedDiff.path)||selectedDiff.path} original={selectedDiff.originalText} modified={selectedDiff.modifiedText} palette={palette} renderSideBySide={diffSideBySide} className="asi-monaco-diff" height="100%"/>
           </div>:selectedDiff?.patch?<pre className="asi-git-diff-patch">{selectedDiff.patch}</pre>:selectedDiff?.binary?<div className="asi-git-diff-empty"><strong>Binary or large file</strong><span>This file cannot be displayed as a text diff. Its Git change status is still tracked.</span></div>:<div className="asi-git-diff-empty">No diff content is available for this file.</div>}
           {selectedDiff?.truncated?<div className="asi-git-diff-notice">The unified patch was truncated. The full text comparison is shown when both file versions are available.</div>:null}
-        </div>:current?<><div className="asi-breadcrumb"><span title={current.path}>{current.untitled?'Unsaved draft / '+current.displayName:current.path.split('/').join(' / ')}</span><div><button type="button" onClick={()=>{setRenameTargetPath(current.path);setModal('rename');setPathInput(current.path);}} disabled={Boolean(current.untitled)||!canRename||Boolean(dirty)||current.canRename===false}>Rename</button><button type="button" onClick={()=>setConfirmation({kind:'delete',path:current.path})} disabled={Boolean(current.untitled)||!canDelete||Boolean(dirty)||current.canDelete===false}>Delete</button></div></div>
+        </div>:current?<><div className="asi-breadcrumb"><span title={labelPath(current.path)}>{current.untitled?'Unsaved draft / '+current.displayName:labelPath(current.path).split('/').join(' / ')}</span><div><button type="button" onClick={()=>{setRenameTargetPath(current.path);setModal('rename');setPathInput(current.path);}} disabled={Boolean(current.untitled)||!canRename||Boolean(dirty)||current.canRename===false}>Rename</button><button type="button" onClick={()=>setConfirmation({kind:'delete',path:current.path})} disabled={Boolean(current.untitled)||!canDelete||Boolean(dirty)||current.canDelete===false}>Delete</button></div></div>
         <div className={'asi-editors'+(effectiveSplit&&!current.preview?' asi-split':'')}
           style={{'--asi-split-editor':splitPercent+'fr','--asi-split-preview':(100-splitPercent)+'fr'} as CSSProperties}>
           {!current.preview&&(!previewOnly||effectiveSplit)?<div className="asi-editor-pane">{rendered(current)}</div>:null}
@@ -980,7 +987,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
         {theirs!==null&&<div className="asi-diff"><div><strong>Saved version</strong><pre>{theirs}</pre></div><div><strong>Your changes</strong><pre>{current.value}</pre></div><button type="button" onClick={()=>setTheirs(null)}>Close comparison</button></div>}
         {proposal?.path===current.path&&<div className="asi-alert"><strong>{proposal.explanation}</strong><button type="button" onClick={()=>{edit(current.path,proposal.content);setProposal(null);}}>Apply patch to buffer</button><button type="button" onClick={()=>setProposal(null)}>Discard</button></div>}
         </>:openError?<div className="asi-open-state" role="alert">
-          <strong>Could not open {openError.path}</strong>
+          <strong>Could not open {labelPath(openError.path)}</strong>
           <p>{openError.message}</p>
           <div className="asi-open-actions">
             <button type="button" onClick={()=>void open(openError.path)}>Retry</button>
@@ -990,7 +997,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           </div>
         </div>:openingPath?<div className="asi-open-state" role="status">
           <LoaderCircle className="asi-spin" size={22}/>
-          <strong>Opening {openingPath}…</strong>
+          <strong>Opening {labelPath(openingPath)}…</strong>
         </div>:<div className="asi-welcome"><div className="asi-empty-workspace">
           <div className="asi-empty-icon" aria-hidden="true"><Files size={27} strokeWidth={1.5}/></div>
           <h2>Open a file</h2>
@@ -1006,7 +1013,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
       </section>
     </div>
     {contextMenu&&menuEntry&&<><button type="button" className="asi-context-dismiss" aria-label="Dismiss file menu" onClick={()=>setContextMenu(null)}/>
-      <div role="menu" aria-label={"File actions for "+menuEntry.path} className="asi-context-menu"
+      <div role="menu" aria-label={"File actions for "+labelPath(menuEntry.path)} className="asi-context-menu"
         style={{left:contextMenu.x,top:contextMenu.y}} onKeyDown={event=>{
           if(event.key==='Escape'){event.preventDefault();setContextMenu(null);return;}
           if(event.key==='ArrowDown'||event.key==='ArrowUp'){
@@ -1019,7 +1026,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
             items[nextIndex]?.focus();
           }
         }}>
-        <div className="asi-context-title" title={menuEntry.path}>{menuEntry.path}</div>
+        <div className="asi-context-title" title={labelPath(menuEntry.path)}>{labelPath(menuEntry.path)}</div>
         <button type="button" role="menuitem" autoFocus onClick={()=>{const target=menuEntry;setContextMenu(null);void (target.kind==='folder'?toggleFolder(target.path):open(target.path));}}>
           <FileText size={15}/><span>{menuEntry.kind==='folder'?'Open folder':'Open file'}</span>
         </button>
@@ -1057,7 +1064,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
           problems.map((problem,i)=><button type="button" className="asi-problem-row" key={problem.path+String(i)+problem.message}
             onClick={()=>goToProblem(problem)}>
             <span data-severity={problem.severity}>{problem.severity}</span>
-            <span className="asi-problem-path">{problem.path}{problem.line?':'+problem.line+(problem.column?':'+problem.column:''):''}</span>
+            <span className="asi-problem-path">{labelPath(problem.path)}{problem.line?':'+problem.line+(problem.column?':'+problem.column:''):''}</span>
             <span>{problem.message}</span>
           </button>)}
       </div>
@@ -1084,7 +1091,7 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     </div>}
     {confirmation&&<div className="asi-overlay"><section className="asi-dialog" role="alertdialog" aria-modal="true" aria-label={confirmation.kind==='close'?'Unsaved changes':'Confirm file action'}>
       <strong>{confirmation.kind==='close'?'Save changes before closing?':confirmation.kind==='delete'?'Delete this file?':confirmation.kind==='overwrite'?'Overwrite newer content?':'Restore revision?'}</strong>
-      <p>{confirmation.kind==='close'?'Your edits to '+(latestTabs.current.find(tab=>tab.path===confirmation.path)?.displayName||confirmation.path||'this file')+' have not been saved. Save them, discard them, or keep the file open.':confirmation.kind==='delete'?'This removes the selected file from its authorized source.':confirmation.kind==='overwrite'?'The version on disk has changed. An overwrite may replace another writer’s changes.':'The selected saved revision will replace the current file content.'}</p>
+      <p>{confirmation.kind==='close'?'Your edits to '+(latestTabs.current.find(tab=>tab.path===confirmation.path)?.displayName||(confirmation.path&&labelPath(confirmation.path))||'this file')+' have not been saved. Save them, discard them, or keep the file open.':confirmation.kind==='delete'?'This removes the selected file from its authorized source.':confirmation.kind==='overwrite'?'The version on disk has changed. An overwrite may replace another writer’s changes.':'The selected saved revision will replace the current file content.'}</p>
       {confirmation.kind==='close'
         ? <div className="asi-dialog-actions asi-dialog-actions--close">
             <button type="button" onClick={()=>setConfirmation(null)}>Cancel</button>

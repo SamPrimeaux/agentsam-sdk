@@ -217,6 +217,11 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
       if(meta.capabilities?.canDownload===false)return error('drive_download_not_permitted',403);
       const previewRequested=sp.get('preview')==='1';
       const isNative=String(meta.mimeType).startsWith('application/vnd.google-apps.');
+      if(request.method==='GET'&&sp.get('metadata')==='1') {
+        const readonly=isNative||meta.capabilities?.canEdit!==true||!auth.writable||!meta.version;
+        return json({ok:true,file:{id:meta.id||id,name:meta.name,mimeType:meta.mimeType,
+          size:Number(meta.size||0),version:meta.version?String(meta.version):null,readonly}});
+      }
       if(isNative && !['application/vnd.google-apps.document'].includes(meta.mimeType))
         return error('drive_native_format_requires_specialized_editor',415);
       if(!previewRequested){

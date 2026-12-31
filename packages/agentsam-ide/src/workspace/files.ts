@@ -110,6 +110,8 @@ export type WorkspaceSnapshot = {
 };
 
 export type WorkspacePreview = {
+  /** The display filename may differ from an opaque provider document path. */
+  displayName?: string;
   kind: 'image' | 'video' | 'audio' | 'pdf' | 'binary';
   url: string;
   contentType?: string;
@@ -120,6 +122,12 @@ export type WorkspacePreview = {
 };
 
 export interface FileWorkspace {
+  /** Stable authorized source namespace; does not grant provider access. */
+  documentScope?: string;
+  /** Human-readable path for a document identity, without synthetic IDs. */
+  displayPath?(path: string): string;
+  /** Provider-native locator (validated by the adapter before projection). */
+  providerPath?(path: string): string;
   /** The host authenticates, authorizes and scopes every operation. */
   list(directory?: string): Promise<WorkspaceEntry[]>;
   read(path: string): Promise<WorkspaceFile>;
@@ -174,8 +182,11 @@ export function normalizeWorkspacePath(value: string, kind: WorkspaceEntry['kind
   return path;
 }
 
-export function assertWorkspaceFile(value: WorkspaceFile): WorkspaceFile {
-  normalizeWorkspacePath(value.path);
+export function assertWorkspaceFile(value: WorkspaceFile, workspace?: FileWorkspace): WorkspaceFile {
+  // Some providers require opaque, scope-qualified paths rather than local
+  // filesystem names. Their host adapter validates the identity/locator.
+  if(workspace?.documentScope&&workspace.providerPath) workspace.providerPath(value.path);
+  else normalizeWorkspacePath(value.path);
   if (typeof value.version !== 'string' || !value.version.trim()) throw new FileWorkspaceError('missing_version', 'The host must return a verified version for every file.');
   if (typeof value.content !== 'string') throw new FileWorkspaceError('invalid_content', 'The host must return text content.');
   return value;

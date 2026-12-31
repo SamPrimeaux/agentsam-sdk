@@ -74,7 +74,12 @@ export function AgentSamFilesystem({
 }: AgentSamFilesystemProps) {
   const source = resolveAgentSamFilesystemSource(sources, sourceId);
   const workspaceId = source?.workspaceId || '';
-  const [drafts,setDrafts]=useState<UntitledEditorDraft[]>([]);
+  const draftScope=JSON.stringify([sourceId,workspaceId]);
+  const [draftsByScope,setDraftsByScope]=useState<Record<string,UntitledEditorDraft[]>>({});
+  const drafts=draftsByScope[draftScope]||[];
+  const setDrafts=useCallback((drafts:UntitledEditorDraft[])=>{
+    setDraftsByScope(previous=>({...previous,[draftScope]:drafts}));
+  },[draftScope]);
   // Do not mount Monaco against a placeholder workspace. A disconnected source is a
   // connection state, not an empty editor with fabricated capabilities.
   const handleActiveFile = useCallback((file: { path: string; version: string } | null) => {

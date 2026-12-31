@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sealOauthToken, oauthAad } from '../../../../packages/agentsam-vault/src/crypto/oauth-envelope.js';
+import { sealPluginOAuthPayload } from './plugin-oauth-store.js';
 import { handleIdeSourceRequest, isIdeSourceRequest, normalizeR2Listing } from './ide-source-service.js';
 
 const owner='user_123';
@@ -9,6 +10,22 @@ const vault='v'.repeat(64);
 function get(path) {return new Request('https://agentsam.example'+path);}
 async function parse(res){return {status:res.status,...await res.json()};}
 async function fixture(provider,account,scopes,grantOwner=owner) {
+  // Drive uses the canonical account-owned plugin installation and grant.
+  // Cloudflare compatibility fixtures below still model its existing adapter.
+  if(provider==='google_drive'){
+    const installation='pinst_drive_'+account;
+    const expiresAt=Math.floor(Date.now()/1000)+1800;
+    return {id:'pgrant_drive_'+account,account_id:grantOwner,provider_key:provider,
+      provider_account_id:account,provider,account_identifier:account,
+      plugin_key:'google-drive',grant_kind:'provider',installation_id:installation,
+      client_id:'test-id',installation_enabled:1,setup_status:'connected',revoked_at:null,
+      expires_at:expiresAt,credential_format:'oauth-envelope-v1',
+      scopes_json:JSON.stringify(String(scopes||'').split(/\s+/).filter(Boolean)),
+      metadata_json:'{}',
+      credentials_ciphertext:await sealPluginOAuthPayload({VAULT_MASTER_KEY:vault},grantOwner,installation,{
+        access_token:'unit-test-access',refresh_token:null,expires_at:expiresAt,
+      })};
+  }
   return {account_id:grantOwner,provider,account_identifier:account,
     is_active:1,revoked_at:null,expires_at:Math.floor(Date.now()/1000)+1800,
     scopes,metadata_json:JSON.stringify({
@@ -20,6 +37,10 @@ async function fixture(provider,account,scopes,grantOwner=owner) {
 function db(rows){
   return {prepare(sql){return {bind(...args){return {
     async first(){
+      if(sql.includes('agentsam_plugin_oauth_grants'))return rows.find(row=>
+        row.grant_kind==='provider'&&row.account_id===args[0]&&row.provider_key===args[1]&&
+        row.provider_account_id===args[2]&&row.plugin_key===args[3]&&
+        (args.length<5||row.client_id===args[4]))||null;
       if(!sql.includes('user_oauth_tokens'))return null;
       return rows.find(row=>row.account_id===args[0]&&row.provider===(sql.includes("'cloudflare'")?'cloudflare':args[1])&&row.account_identifier===(sql.includes("'cloudflare'")?args[1]:sql.includes('IN (?,?)')?args[3]:args[2]))||null;
     },
@@ -37,6 +58,8 @@ function db(rows){
           }}),
         }]};
       }
+      if(sql.includes('agentsam_plugin_oauth_grants'))return {results:rows.filter(row=>
+        row.grant_kind==='provider'&&row.account_id===args[0]&&(!args[1]||row.provider_key===args[1]))};
       const filtered=rows.filter(row=>row.account_id===args[0]&&
         (sql.includes("'cloudflare'")?row.provider==='cloudflare':row.provider==='google_drive'));
       return {results:filtered};
@@ -306,4 +329,24 @@ test('Files discovery resolves plugin IDs from agentsam_plugins, not fixed sourc
     cloudflare:'plg_3333333333333333',
   });
   assert.equal(JSON.stringify(response).includes('access_token_encrypted'),false);
+});
+
+test('Drive metadata rehydrates a file through the same account grant without downloading content',async()=>{
+  const account='a@example.com';
+  const rows=[await fixture('google_drive',account,'https://www.googleapis.com/auth/drive.file')];
+  let calls=0;
+  const fetchImpl=async(url,opts)=>{
+    calls++;
+    assert.match(String(url),/\/drive\/v3\/files\/doc_123\?fields=/);
+    assert.equal(opts.headers.authorization,'Bearer unit-test-access');
+    return Response.json({id:'doc_123',name:'Proposal',mimeType:'application/vnd.google-apps.document',version:'9',capabilities:{canDownload:true,canEdit:true}});
+  };
+  const request=get('/api/work/ide/drive/file?account='+encodeURIComponent(account)+'&id=doc_123&metadata=1');
+  const data=await parse(await handleIdeSourceRequest(request,env(rows),owner,{fetchImpl}));
+  assert.equal(data.status,200);
+  assert.deepEqual(data.file,{id:'doc_123',name:'Proposal',mimeType:'application/vnd.google-apps.document',size:0,version:'9',readonly:true});
+  assert.equal(calls,1);
+  const other=await handleIdeSourceRequest(request,env(rows),'unrelated_user',{fetchImpl});
+  assert.equal(other.status,401);
+  assert.equal(calls,1);
 });
