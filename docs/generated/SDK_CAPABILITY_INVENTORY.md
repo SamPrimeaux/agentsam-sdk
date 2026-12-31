@@ -66,7 +66,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam compute` | — | Provider-neutral runtime inventory, capability selection and setup planning |
 | `agentsam google-cloud` | gcp, gcloud | Google Cloud auth, projects, Compute Engine, IAM and billing |
 | `agentsam billing` | costs | Billing account relationships (not --billing-project) |
-| `agentsam update` | — | Component update preview (gcloud-like) |
+| `agentsam update` | — | Preview CLI updates; explicitly apply to a verified global npm installation |
 | `agentsam deploy` | — | Graduate intentionally to cloud |
 | `agentsam deploy-receipt` | — | Merkle deploy/checkpoint receipts |
 | `agentsam cloudflare` | cf | Wrangler reads + Worker CPU profiles |
@@ -110,10 +110,10 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam machine` | — | Machine inspection, evidence crawl, and read-only code reuse proposals |
 | `agentsam package` | — | Audit, verify, and plan publication of distributable packages |
 | `agentsam merch` | — | Preflight designs against portable manufacturing profiles |
-| `agentsam context` | — | Git + bridge context from any repo |
+| `agentsam context` | — | Git + bridge context and optional instruction/profile preview |
 | `agentsam agent` | — | Discover and execute local or interoperable agents |
 | `agentsam geaux` | — | Open the engineering companion or run a bounded engineering task |
-| `agentsam exec` | — | Run the existing AgentSam coding agent noninteractively with scoped permissions |
+| `agentsam exec` | — | Run one AgentSam turn noninteractively with scoped capabilities and permissions |
 | `agentsam ast` | — | Inspect live code AST and creative resource objects without an index |
 | `agentsam document` | — | Inspect and extract PDFs locally with page-level evidence |
 | `agentsam index` | — | Plan/run incremental AST (+ optional embeddings) |

@@ -384,7 +384,7 @@ const optionArgs = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : res
 const helpRequested = optionArgs.includes('--help') || optionArgs.includes('-h');
 // Local app launches and the static command guide require neither account
 // credentials nor secure-storage hydration (including keychain prompts).
-const lightweight = ['--version', '-v', '--help', '-h', 'help', 'open', 'cheat-sheet'].includes(command)
+const lightweight = ['--version', '-v', '--help', '-h', 'help', 'open', 'cheat-sheet', 'update'].includes(command)
   || isDirectoryArg(command) || helpRequested;
 if (!lightweight) await hydrateSecureCredentials(process.env);
 

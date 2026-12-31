@@ -8,7 +8,7 @@ export const MCP_GROUPS = Object.freeze([
   { id: 'connection', aliases: ['connections'], label: 'Connections', summary: 'Configure, register, connect or remove servers', commands: [
     { id: 'list', legacy: 'list', usage: '[--json]', summary: 'List configured servers', immediate: true },
     { id: 'add', legacy: 'add', usage: '<name> [--client <client>|all] [--url <url>] [--token <token>] [--pack <pack>]', summary: 'Configure a local server and sync adapters' },
-    { id: 'register', legacy: 'register', usage: '<name> --url <https-url> --trust-server [--oauth|--no-auth|--optional-auth] [--tunnel] [--display-name <text>] [--description <text>]', summary: 'Register a trusted remote server with Studio' },
+    { id: 'register', legacy: 'register', usage: '<name> --url <https-url> --trust-server [--oauth|--no-auth|--optional-auth] [--tunnel] [--display-name <text>] [--description <text>]', summary: 'Register a trusted remote server with AgentSam' },
     { id: 'connect', legacy: 'connect', usage: '[inneranimalmedia] [--write]', summary: 'Authorize the built-in IAM resource-scoped OAuth connection' },
     { id: 'remove', legacy: 'remove', usage: '<name> [--client <client>|all]', summary: 'Remove server authority and/or client adapters' },
     { id: 'status', legacy: 'status', usage: '[<name>] [--json]', summary: 'Inspect a server connection', serverPicker: true },
@@ -39,7 +39,7 @@ export const MCP_GROUPS = Object.freeze([
   ] },
   { id: 'diagnostics', aliases: ['diagnostic'], label: 'Diagnostics', summary: 'Inspect server connectivity and tool discovery', commands: [
     { id: 'doctor', legacy: 'doctor', usage: '[<name>] [--json]', summary: 'Probe a server and its client adapters', serverPicker: true },
-    { id: 'status', legacy: 'status', usage: '[<name>] [--json]', summary: 'Inspect connection status', serverPicker: true },
+    { id: 'status', legacy: 'status', usage: '[<name>] [--json]', summary: 'Inspect connection status', serverPicker: true, discoverable: false },
   ] },
 ]);
 
@@ -94,7 +94,7 @@ export function mcpHelpData(route) {
   return {
     groups: groups.map(group => ({
       id: group.id, label: group.label, summary: group.summary,
-      commands: (route?.command && route.help ? [route.command] : group.commands).map(command => ({
+      commands: (route?.command && route.help ? [route.command] : group.commands.filter(command => command.discoverable !== false)).map(command => ({
         id: command.id, summary: command.summary,
         usage: ['agentsam mcp', group.id, command.id, command.usage].filter(Boolean).join(' '),
         ...(group.id === 'factory' && command.id === 'create' ? { examples: MCP_CREATE_EXAMPLES, options: MCP_CREATE_OPTIONS } : {}),
@@ -120,7 +120,7 @@ export function renderMcpHelp(route = {}) {
     lines.push('  ' + route.group.summary + '.', '');
     for (const command of data.groups[0].commands) {
       lines.push('    ' + command.usage, '      ' + command.summary);
-      if (command.legacy) lines.push('      Legacy: ' + command.legacy);
+      if (command.legacy && route.command) lines.push('      Legacy: ' + command.legacy);
       if (command.examples && route.command) {
         lines.push('', '  Guided setup:', '    agentsam mcp factory create',
           '', '  Quick local default:', '    agentsam mcp factory create my-mcp-server',
@@ -139,8 +139,11 @@ export function renderMcpHelp(route = {}) {
         '', '  Or run from its parent directory:', '    agentsam mcp factory ' + verb + ' ./my-mcp-server');
       if (verb === 'deploy') lines.push('  Deployment is supported only for the explicitly selected Cloudflare Worker target.');
     }
-    if (route.group.id === 'connection') lines.push('', '  add configures a local adapter; register requires trusted Studio registration; connect is IAM OAuth.');
+    if (route.group.id === 'connection') lines.push('', '  add configures a local adapter; register requires trusted AgentSam registration; connect is IAM OAuth.');
     lines.push('', '  Back: agentsam mcp --help', '');
   }
   return lines.join('\n');
 }
+
+/** Canonical, discoverable routes for the general command catalog. */
+export const MCP_CATALOG_USAGE = Object.freeze(mcpHelpData().groups.flatMap(group => group.commands.map(command => command.usage)));
