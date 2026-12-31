@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import {
   DEPLOY_INPUT_GLOBS,
   computeDeployFingerprint,
-  loadOptionalCloudflareEnv,
   resolveLocalStudioDeployable,
   wranglerDeployCommand,
   isLocalStudioCheckout,
@@ -50,11 +49,19 @@ describe('local-studio deploy resolver', () => {
     } finally { fs.rmSync(temp, { recursive: true, force: true }); }
   });
 
-  it('treats missing .env.cloudflare as optional', () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-env-'));
-    const loaded = loadOptionalCloudflareEnv(tmp);
-    assert.equal(loaded.loaded, false);
-    assert.deepEqual(loaded.vars, {});
+  it('never fingerprints local credential files', () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-env-'));
+    try {
+      const dir = path.join(temp, 'apps/local-studio');
+      fs.mkdirSync(dir, { recursive: true });
+      const baseline = computeDeployFingerprint(temp);
+      for (const name of ['.env', '.env.cloudflare', '.env.cloudflare.local', '.dev.vars', '.npmrc']) {
+        fs.writeFileSync(path.join(dir, name), 'test-only-value');
+      }
+      assert.equal(computeDeployFingerprint(temp), baseline);
+      fs.writeFileSync(path.join(dir, '.env.example'), 'PUBLIC_SETTING=example');
+      assert.notEqual(computeDeployFingerprint(temp), baseline);
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
   });
 
   it('plan does not invoke wrangler', async () => {
@@ -62,6 +69,7 @@ describe('local-studio deploy resolver', () => {
     assert.equal(result.plan.provider, 'cloudflare');
     assert.equal(result.plan.wranglerConfig, 'apps/local-studio/backend/wrangler.jsonc');
     assert.equal(result.plan.genericRootDeploy, false);
+    assert.equal(result.plan.envLoaded, false);
     assert.equal(result.receipt.plan, true);
     assert.equal(result.receipt.promoted, false);
     assert.equal(result.receipt.wranglerConfig, 'apps/local-studio/backend/wrangler.jsonc');

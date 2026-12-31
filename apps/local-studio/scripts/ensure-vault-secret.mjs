@@ -35,6 +35,11 @@ if (secrets.some((secret) => secret?.name === "VAULT_MASTER_KEY")) {
   process.exit(0);
 }
 
+if (process.argv.includes("--check")) {
+  process.stderr.write("VAULT_MASTER_KEY is missing; explicitly provision it through the authorized administrative operation before deployment.\n");
+  process.exit(1);
+}
+
 const vaultKey = `v1.${randomBytes(32).toString("base64")}`;
 const created = runWrangler(["secret", "put", "VAULT_MASTER_KEY"], {
   input: `${vaultKey}\n`,

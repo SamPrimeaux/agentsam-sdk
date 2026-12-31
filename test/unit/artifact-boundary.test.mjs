@@ -64,3 +64,18 @@ test('built tar, crate and wheel bytes are scanned without trusting archive path
   assert.throws(()=>assertDistributionArchive(path.join(root,'bad.whl')),/sensitive-file-type/);
   assert.throws(()=>assertDistributionArchive(path.join(root,'escape.tgz')),/unsafe/);
 });
+
+
+test('distribution source and templates reject credential literals without emitting values', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-secret-assignment-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fake = 'cf_fixture_' + 'X'.repeat(40);
+  fs.writeFileSync(path.join(root, 'worker.js'), 'const config = { "CLOUDFLARE_API_TOKEN": "' + fake + '" };');
+  fs.writeFileSync(path.join(root, '.env.example'), 'CLOUDFLARE_API_TOKEN=' + fake + '\n');
+  fs.writeFileSync(path.join(root, 'runtime.js'), 'const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN;');
+  const r = inspectArtifactBoundary(root, { surface: 'distribution' });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.findings.map(x => x.path).sort(), ['.env.example', 'worker.js']);
+  assert.ok(!JSON.stringify(r).includes(fake));
+  assert.throws(() => assertArtifactBoundary(root, { surface: 'distribution' }), /assigned-secret/);
+});
