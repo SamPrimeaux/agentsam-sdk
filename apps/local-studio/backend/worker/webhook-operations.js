@@ -3,6 +3,7 @@ import { QueueControl, SqliteQueueAdapter, buildQueueTopology, computeRetryDelay
 import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./provider-credential-runtime.js";
 import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent } from "./provider-webhook-consumers.js";
+import { verifyStandardWebhookSignature } from "./openai-webhooks.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
 const PREFIX = "/api/operations/webhooks";
@@ -44,6 +45,7 @@ function parseWebhook(row) {
     secretDestination: metadata.secret_destination === true,
     auth: clean(metadata.auth_method) || "none",
     signatureHeader: row.signature_header || "X-AgentSam-Signature",
+    signatureAlgorithm: row.signature_algorithm,
     headers: headerNames.map(name => ({ name: String(name), value: "", configured: true })),
     events: Array.isArray(events) ? events : [],
     status: row.status,
@@ -52,6 +54,8 @@ function parseWebhook(row) {
     updatedAt: Number(row.updated_at_unix || 0),
     lastDeliveryStatus: row.last_delivery_status || null,
     lastDeliveryAt: row.last_delivery_at == null ? null : Number(row.last_delivery_at),
+    lastVerifiedAt: row.last_verified_at_unix ?? null,
+    lastEventAt: row.last_event_at_unix ?? null,
   };
 }
 
@@ -785,6 +789,20 @@ export async function handleWebhookOperations(request,env,accountId,actor,ctx=nu
   return reply({ok:false,error:"method_not_allowed"},405);
 }
 
+function inboundEvents(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 100 || value.some(v => typeof v !== "string" || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(v))) {
+    throw Object.assign(new Error("webhook_event_not_supported"), {code:"webhook_event_not_supported"});
+  }
+  return [...new Set(value)];
+}
+
+function standardSecret(value) {
+  const secret = clean(value);
+  if (!/^whsec_[A-Za-z0-9+/]+={0,2}$/.test(secret)) return false;
+  try { return atob(secret.slice(6)).length >= 16; } catch { return false; }
+}
+
 async function createInboundWebhook(request,env,accountId,actor,raw,dependencies) {
   const auth=normalizeAuth(raw.auth||raw.authMethod||(clean(raw.provider).toLowerCase()==="cloudflare"?"headers":"hmac"));
   if (auth==="none") return reply({ok:false,error:"inbound_auth_required"},400);
@@ -792,20 +810,26 @@ async function createInboundWebhook(request,env,accountId,actor,raw,dependencies
   const id=uuid("awh_in_");
   const provider=clean(raw.provider||"custom").toLowerCase();
   if (!/^[a-z][a-z0-9_-]{0,63}$/.test(provider)) return reply({ok:false,error:"webhook_provider_invalid"},400);
-  const secret=mintSigningSecret();
-  const header=clean(raw.signatureHeader)||(provider==="cloudflare"?"cf-webhook-auth":auth==="hmac"?"X-AgentSam-Signature":"Authorization");
+  const standard = provider === "openai" || raw.signatureAlgorithm === "standard-webhooks";
+  if (standard && auth !== "hmac") return reply({ok:false,error:"inbound_auth_invalid"},400);
+  const supplied = clean(raw.signingSecret);
+  if (supplied && (standard ? !standardSecret(supplied) : supplied.length < 16 || supplied.length > 4096 || /[\r\n]/.test(supplied))) return reply({ok:false,error:"webhook_secret_invalid"},400);
+  // OpenAI creates the signing secret only after the endpoint URL is registered.
+  const secret = supplied || (standard ? null : mintSigningSecret());
+  const header=standard?"webhook-signature":clean(raw.signatureHeader)||(provider==="cloudflare"?"cf-webhook-auth":auth==="hmac"?"X-AgentSam-Signature":"Authorization");
   if (!/^[a-zA-Z0-9-]{1,128}$/.test(header)) return reply({ok:false,error:"webhook_header_name_invalid"},400);
   const headerValue=auth==="bearer"?"Bearer "+secret:auth==="basic"?"Basic "+btoa(id+":"+secret):secret;
-  const bundle=auth==="hmac"?{signing_secret:secret}:{headers:{[header]:headerValue}};
+  const events = inboundEvents(raw.events);
+  const bundle=secret?(auth==="hmac"?{signing_secret:secret}:{headers:{[header]:headerValue}}):null;
   const ref=await persistSecret(env,accountId,id,bundle,actor,dependencies.storeSecret);
   const endpoint=new URL(INBOUND_PREFIX+id,request.url).toString();
   const metadata={name:clean(raw.name),auth_method:auth,direction:"inbound",managed_by:"webhook-operations",header_names:auth==="hmac"?[]:[header]};
   try {
     await env.DB.prepare("INSERT INTO agentsam_webhooks(id,account_id,provider,endpoint_url,events_json,secret_ref,status,signature_header,signature_algorithm,direction,metadata_json,created_at_unix,updated_at_unix) VALUES (?,?,?,?,?,?,'pending',?,?,'inbound',?,unixepoch(),unixepoch())")
-      .bind(id,accountId,provider,endpoint,"[]",ref,header,auth==="hmac"?"hmac-sha256":"static-header",JSON.stringify(metadata)).run();
+      .bind(id,accountId,provider,endpoint,JSON.stringify(events),ref,header,standard?"standard-webhooks":auth==="hmac"?"hmac-sha256":"static-header",JSON.stringify(metadata)).run();
   } catch(error) { await deactivateSecret(env,accountId,ref).catch(()=>{}); throw error; }
   const saved=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND account_id=?").bind(id,accountId).first();
-  return reply({ok:true,webhook:parseWebhook(saved),secret,...(auth==="basic"?{username:id}:{}),...(auth==="hmac"?{}:{headerName:header,headerValue})},201);
+  return reply({ok:true,webhook:parseWebhook(saved),...(!supplied&&secret?{secret,...(auth==="basic"?{username:id}:{}),...(auth==="hmac"?{}:{headerName:header,headerValue})}: {})},201);
 }
 
 async function staticEqual(a,b) {
@@ -822,7 +846,8 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   if(!/^awh_in_[a-f0-9]{32}$/.test(id))return reply({ok:false,error:"webhook_not_found"},404);
   if(!env?.DB?.prepare)return reply({ok:false,error:"database_unavailable"},503);
   const row=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND direction='inbound' AND status IN ('pending','active')").bind(id).first();
-  if(!row?.account_id||!row.secret_ref)return reply({ok:false,error:"webhook_not_found"},404);
+  if(!row?.account_id)return reply({ok:false,error:"webhook_not_found"},404);
+  if(!row.secret_ref)return reply({ok:false,error:"webhook_secret_unavailable"},503);
   if(Number(request.headers.get("content-length"))>MAX_PAYLOAD_BYTES)return reply({ok:false,error:"webhook_payload_too_large"},413);
   // Bound streaming reads even on a missing/incorrect Content-Length.
   const reader=request.body?.getReader(); const chunks=[]; let size=0;
@@ -835,7 +860,9 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   if(!bundle)return reply({ok:false,error:"webhook_secret_unavailable"},503);
   let valid=false;
   const header=clean(row.signature_header);
-  if(row.signature_algorithm==="static-header") {
+  if(row.signature_algorithm==="standard-webhooks" && bundle.signing_secret) {
+    valid=await verifyStandardWebhookSignature({secret:bundle.signing_secret,id:request.headers.get("webhook-id"),timestamp:request.headers.get("webhook-timestamp"),signatureHeader:request.headers.get("webhook-signature"),rawBody:raw});
+  } else if(row.signature_algorithm==="static-header") {
     const expected=bundle.headers?.[header], presented=request.headers.get(header);
     if(expected&&presented)valid=await staticEqual(expected,presented);
   } else if(row.signature_algorithm==="hmac-sha256"&&bundle.signing_secret){
@@ -854,27 +881,34 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   }
   const payload=json(body,null);
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return reply({ok:false,error:"webhook_payload_invalid"},400);
-  const eventType=clean(payload.type||payload.event_type||payload.alert_type||request.headers.get("x-agentsam-event"))||"webhook.received";
-  const eventId=clean(payload.id||request.headers.get("x-agentsam-delivery"))||null;
+  const eventType=row.signature_algorithm==="standard-webhooks"?clean(payload.type):clean(payload.type||payload.event_type||payload.alert_type||request.headers.get("x-agentsam-event"))||"webhook.received";
+  const eventId=clean(row.signature_algorithm==="standard-webhooks" ? request.headers.get("webhook-id") : payload.id||request.headers.get("x-agentsam-delivery"))||null;
+  if (!eventType || eventType.length>100 || (eventId && eventId.length>128)) return reply({ok:false,error:"webhook_payload_invalid"},400);
   const hash=hex(await crypto.subtle.digest("SHA-256",raw));
   const recorded=await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,
-    providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload,signatureValid:true,status:"received",retryFailed:false,
+    providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload,signatureValid:true,status:"received",retryFailed:true,
     metadata:{receiver:"generic"}});
   if(!recorded.id||recorded.error)return reply({ok:false,error:"webhook_event_ledger_unavailable"},503);
-  await env.DB.prepare("UPDATE agentsam_webhooks SET status='active',last_verified_at_unix=unixepoch(),last_event_at_unix=unixepoch(),last_error_code=NULL,last_error_message=NULL,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status IN ('pending','active')")
-    .bind(id,row.account_id).run();
+  await env.DB.prepare("UPDATE agentsam_webhooks SET status='active',last_verified_at_unix=unixepoch(),last_event_at_unix=unixepoch(),last_error_code=NULL,last_error_message=NULL,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status IN ('pending','active') AND secret_ref=?")
+    .bind(id,row.account_id,row.secret_ref).run();
   let finalStatus=recorded.status||"received";
-  if(!recorded.duplicate){
-    const outcome=await consumeProviderWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,deliveryId:eventId||hash,ledgerId:recorded.id,payload});
+  if(!recorded.duplicate || recorded.retry){
+    const events=json(row.events_json,[]);
+    const outcome=events.length && !events.includes(eventType) ? {status:"ignored",errorCode:"webhook_event_not_registered",errorMessage:"Event type not registered",metadata:{reason:"event_not_registered"}} : await consumeProviderWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,deliveryId:id+":"+(eventId||hash),ledgerId:recorded.id,payload});
     const updated=await updateAgentSamWebhookEvent(env,recorded.id,{accountId:row.account_id,status:outcome.status,errorCode:outcome.errorCode,errorMessage:outcome.errorMessage,metadata:{receiver:"generic",...outcome.metadata}}).catch(()=>({ok:false}));
-    if(updated?.ok)finalStatus=outcome.status;
+    if(!updated?.ok){
+      await updateAgentSamWebhookEvent(env,recorded.id,{accountId:row.account_id,status:"failed",errorCode:"webhook_ledger_update_failed"}).catch(()=>null);
+      return reply({ok:false,error:"webhook_ledger_update_failed"},503);
+    }
+    finalStatus=outcome.status;
   }
+  if(finalStatus==="failed"||finalStatus==="received")return reply({ok:false,received:true,verified:true,eventId:recorded.id,status:finalStatus,error:"webhook_processing_incomplete"},503);
   return reply({ok:true,received:true,verified:true,duplicate:recorded.duplicate,eventId:recorded.id,status:finalStatus},200);
 }
 
 async function manageInboundWebhook(request,env,accountId,actor,row,parts,dependencies) {
   if(parts[1]==="deliveries"&&request.method==="GET"){
-    const rows=await env.DB.prepare("SELECT id,event_type,status,signature_valid,attempt_count,error_code,error_message,received_at_unix AS created_at_unix FROM agentsam_webhook_events WHERE account_id=? AND webhook_id=? ORDER BY received_at_unix DESC LIMIT 100").bind(accountId,row.id).all();
+    const rows=await env.DB.prepare("SELECT id,event_type,status,signature_valid,attempt_count,error_code AS last_error_code,error_message AS last_error_message,received_at_unix AS created_at_unix FROM agentsam_webhook_events WHERE account_id=? AND webhook_id=? ORDER BY received_at_unix DESC LIMIT 100").bind(accountId,row.id).all();
     return reply({ok:true,deliveries:rows.results||[]});
   }
   if(!await authorize(env.DB,accountId,actor,true))return reply({ok:false,error:"account_admin_required"},403);
@@ -891,11 +925,21 @@ async function manageInboundWebhook(request,env,accountId,actor,row,parts,depend
     const name=raw.name===undefined?metadata.name:clean(raw.name);
     if(!name||name.length>100||/[\r\n]/.test(name))return reply({ok:false,error:"webhook_name_required"},400);
     const status=raw.status==="disabled"?"disabled":raw.status==="active"?(row.last_verified_at_unix?"active":"pending"):row.status;
-    await env.DB.prepare("UPDATE agentsam_webhooks SET status=?,metadata_json=?,updated_at_unix=unixepoch() WHERE id=? AND account_id=?").bind(status,JSON.stringify({...metadata,name}),row.id,accountId).run();
+    let events;
+    try { events=raw.events===undefined?json(row.events_json,[]):inboundEvents(raw.events); } catch { return reply({ok:false,error:"webhook_event_not_supported"},400); }
+    const supplied=clean(raw.signingSecret);
+    if(supplied && (row.signature_algorithm!=="standard-webhooks" || !standardSecret(supplied)))return reply({ok:false,error:"webhook_secret_invalid"},400);
+    const ref = supplied?await persistSecret(env,accountId,row.id,{signing_secret:supplied},actor,dependencies.storeSecret):row.secret_ref;
+    try {
+      const updated=await env.DB.prepare("UPDATE agentsam_webhooks SET status=?,metadata_json=?,events_json=?,secret_ref=?,last_verified_at_unix=CASE WHEN ? THEN NULL ELSE last_verified_at_unix END,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND secret_ref IS ? AND status<>'retired'").bind(supplied&&status!=="disabled"?"pending":status,JSON.stringify({...metadata,name}),JSON.stringify(events),ref,Boolean(supplied)?1:0,row.id,accountId,row.secret_ref).run();
+      if(!Number(updated?.meta?.changes)) {if(supplied)await deactivateSecret(env,accountId,ref);return reply({ok:false,error:"webhook_update_conflict"},409);}
+    } catch(error){if(supplied)await deactivateSecret(env,accountId,ref).catch(()=>{});throw error;}
+    if(supplied&&row.secret_ref)await deactivateSecret(env,accountId,row.secret_ref);
     const saved=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND account_id=?").bind(row.id,accountId).first();
     return reply({ok:true,webhook:parseWebhook(saved)});
   }
   if(parts[1]==="rotate-secret"&&request.method==="POST"){
+    if(row.signature_algorithm==="standard-webhooks")return reply({ok:false,error:"webhook_provider_rotation_required"},409);
     const metadata=json(row.metadata_json,{}),auth=normalizeAuth(metadata.auth_method);
     const secret=mintSigningSecret(),header=row.signature_header;
     const headerValue=auth==="bearer"?"Bearer "+secret:auth==="basic"?"Basic "+btoa(row.id+":"+secret):secret;
