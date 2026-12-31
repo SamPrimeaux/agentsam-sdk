@@ -142,6 +142,11 @@ export function modelChatEligibility(row = {}) {
   const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
   const source = String(metadata.capability_source || (row.source?.fallback?.url ? 'provider_reference' : 'provider_api'));
 
+  // Local inventory is observed by the on-device adapter, not a provider API.
+  if (provider === 'ollama' && row.availability_source === 'local_runtime') {
+    const eligible = caps.chat === true && caps.embeddings !== true && caps.agent_runtime !== false && caps.text_output !== false;
+    return { chat_eligible: eligible, eligibility_reason: eligible ? null : 'capability_excludes_chat', eligibility_source: 'local_runtime' };
+  }
   if (!CHAT_ADAPTER_PROVIDERS.has(provider)) {
     return { chat_eligible: false, eligibility_reason: 'provider_adapter_unavailable', eligibility_source: source };
   }

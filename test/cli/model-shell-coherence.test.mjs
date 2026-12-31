@@ -10,7 +10,7 @@ import { listModelCatalog } from '../../src/models/catalog.js';
 const model = (i, effort = ['auto']) => ({
   model_key: 'anthropic:test-' + i, provider: 'anthropic', provider_model_id: 'test-' + i,
   label: 'Test ' + i, availability: 'available', availability_source: 'provider_api',
-  reasoning_efforts: effort, service_tiers: ['default'], capabilities: { agent_runtime: true },
+  reasoning_efforts: effort, service_tiers: ['default'], capabilities: { agent_runtime: true, messages: true },
 });
 test('model picker scrolls complete inventory, not a per-provider cap, and offers only selected reasoning', async () => {
   const models = Array.from({ length: 24 }, (_, i) => model(i, i === 21 ? ['auto','low','high'] : ['auto']));

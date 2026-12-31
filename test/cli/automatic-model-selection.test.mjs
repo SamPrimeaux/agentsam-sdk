@@ -31,7 +31,7 @@ test('Automatic starts unresolved but selects and persists the first provider-ve
     reasoning_efforts: ['auto', 'low', 'high'],
     default_reasoning_effort: 'auto',
     service_tiers: ['default'],
-    capabilities: { chat: true, reasoning_effort: true },
+    capabilities: { messages: true, agent_runtime: true, reasoning_effort: true },
   };
   const selected = await resolveAutomaticModel(cwd, {
     modelInventory: {
@@ -45,4 +45,17 @@ test('Automatic starts unresolved but selects and persists the first provider-ve
   assert.equal(saved.modelPreference, 'auto');
   assert.equal(saved.modelSnapshot.model_key, model.model_key);
   assert.equal(selectedModel(cwd).model.model_key, model.model_key);
+});
+
+test('capped automatic selection skips an unpriced model before inference', async (t) => {
+  const cwd = fixtureProject(t);
+  const model = (id, provider, capabilities) => ({ model_key: provider + ':' + id, provider, provider_model_id: id, label: id, availability: 'available', context_window: 200000, max_output_tokens: 4096, capabilities });
+  const unknown = model('sam-3.1', 'meta', { chat_completions: true, text_output: true });
+  const priced = model('claude-opus-5-6', 'anthropic', { messages: true });
+  const selected = await resolveAutomaticModel(cwd, {
+    modelInventory: { availableModels: [unknown, priced], local: { online: false, models: [] } },
+    spendPolicy: { maxCall: 5, maxSession: 10 },
+    spendControl: { priced: async (record) => record },
+  });
+  assert.equal(selected.model_key, priced.model_key);
 });

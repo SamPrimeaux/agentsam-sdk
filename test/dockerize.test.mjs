@@ -91,3 +91,13 @@ test('writeDockerFileSet writes into .agentsam/docker/<hash>/ and .dockerignore 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+
+test('dockerize rejects an unavailable engine before writing project files', async () => {
+  const { dockerize } = await import('../src/lib/dockerize.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-dockerize-preflight-'));
+  try {
+    await assert.rejects(dockerize(tmp, 'node_service', { dockerProbe: () => ({ status: 1, stdout: '' }) }), { code: 'docker_engine_unavailable' });
+    assert.deepEqual(fs.readdirSync(tmp), []);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

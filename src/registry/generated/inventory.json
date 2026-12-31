@@ -6,8 +6,8 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 93,
-    "capabilities": 93,
+    "commands": 94,
+    "capabilities": 96,
     "packages": 63
   },
   "commands": [
@@ -688,13 +688,24 @@
       "operation": null
     },
     {
+      "id": "geaux",
+      "aliases": [],
+      "summary": "Open the engineering companion or run a bounded engineering task",
+      "topic": "work",
+      "usage": [
+        "agentsam geaux",
+        "agentsam geaux --prompt <text> [--model <provider:model>] --json"
+      ],
+      "operation": null
+    },
+    {
       "id": "exec",
       "aliases": [],
       "summary": "Run the existing AgentSam coding agent noninteractively with scoped permissions",
       "topic": "work",
       "usage": [
         "agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json",
-        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] --json"
+        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] [--credential-source machine|account_vault] --json"
       ],
       "operation": null
     },
@@ -1423,6 +1434,30 @@
     {
       "id": "workspace.write",
       "description": "Write a bounded UTF-8 file in the selected workspace; updating existing files requires expected_sha256 and host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.stat",
+      "description": "Inspect the type, size and content hash of a scoped workspace path.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.patch",
+      "description": "Apply one exact, unique text replacement to a workspace file after a content-hash freshness check. Requires host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.remove",
+      "description": "Remove one regular workspace file after explicit approval and a content-hash freshness check.",
       "package": "@inneranimalmedia/agentsam-sdk/capabilities",
       "cli": null,
       "agent_callable": "requires-handler-check",

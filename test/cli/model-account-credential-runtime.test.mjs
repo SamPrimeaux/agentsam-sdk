@@ -100,3 +100,21 @@ test('CLI model execution does not hide account credential transport or authoriz
     }), new RegExp(error + ':meta'));
   }
 });
+
+test('explicit local credential choice is honored, and hosted ACP rejects it', async (t) => {
+  const cwd = fixtureProject(t);
+  const options = {
+    hookEffectiveConfig: { model_key: 'meta:muse-spark-1.3' },
+    execCredentialSource: 'machine',
+    env: { MODEL_API_KEY: 'machine-local-key' },
+    resolveAccountProviderCredential: async () => { throw new Error('must_not_resolve_account_key'); },
+    providerFetchImpl: async (_url, init) => {
+      assert.equal(init.headers.authorization, 'Bearer machine-local-key');
+      return new Response(JSON.stringify({ data: [{ id: 'muse-spark-1.3' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  const result = await resolveModelForTurn(cwd, options);
+  assert.equal(result.credential.source, 'environment');
+  assert.equal(result.model.credential_plane, 'machine');
+  await assert.rejects(resolveModelForTurn(cwd, { ...options, acpRunId: 'arun_test' }), /Hosted ACP cannot use machine-local provider credentials/);
+});

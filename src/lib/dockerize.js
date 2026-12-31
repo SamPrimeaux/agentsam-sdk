@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { generateKnowledgeDocker, prepareKnowledgeDeployment, stageKnowledgeContext, knowledgeRunArguments } from './knowledge-docker.js';
 import { generateCadDocker, prepareCadDeployment, stageCadContext, cadRunArguments, cadDefaultResources } from './cad-docker.js';
@@ -402,7 +402,19 @@ export function buildDockerDeployPlan(appType, opts = {}) {
  * Returns { plan, written, manifest, build, run, tagRegistration, cancelAutoStop } --
  * fields are null/undefined when skipped.
  */
+export function requireDockerEngine(probe = spawnSync) {
+  const result = probe('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (result.status !== 0 || !String(result.stdout || '').trim()) {
+    const error = new Error('Docker engine unavailable. dockerize requires a Docker-compatible build and Compose engine. Run agentsam container providers to inspect Apple Container or Docker, or use dockerize --write-only to generate files without starting a build.');
+    error.code = 'docker_engine_unavailable';
+    throw error;
+  }
+}
+
 export async function dockerize(targetDir, appType, opts = {}) {
+  // Validate the actual backend before creating a manifest, staging code or
+  // writing generated files. Apple Container is not a Docker Compose engine.
+  if (!opts.writeOnly) requireDockerEngine(opts.dockerProbe);
   const knowledge = appType === 'knowledge_service';
   const cad = appType === 'cad_service';
   if (knowledge) {

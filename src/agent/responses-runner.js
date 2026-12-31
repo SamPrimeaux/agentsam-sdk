@@ -131,14 +131,16 @@ function resolveUnknownWindowContext(cwd, card, contextItems = [], ruleOptions =
 export function buildAgentToolSurface(capabilityAdapter, objective, options = {}) {
   if (!capabilityAdapter?.toolDescriptors) throw new TypeError('capabilityAdapter.toolDescriptors is required');
   const catalog = capabilityAdapter.toolDescriptors({ includeUnavailable: false });
-  const maxTools = options.maxTools ?? (options.headlessCoding ? 10 : 8);
+  const maxTools = options.maxTools ?? (options.headlessCoding ? 12 : 8);
   // These are the four bootstrap calls required for progressive, typed
   // discovery. Keyword ranking may otherwise hide describe/status/invoke.
   // Headless coding cannot discover source boundaries without its bounded
   // workspace file reader. Reserve one of the advertised slots rather than
-  // letting keyword matching replace reading with a write tool.
+  // letting keyword matching replace reading with a write tool. Expose the
+  // exact source-hash patch operation as well as full-file replacement,
+  // leaving two default slots for task-specific tools.
   const bootstrapIds = ['capability.search','capability.describe','capability.status','capability.invoke',
-    ...(options.headlessCoding ? ['workspace.list','workspace.search','workspace.read','workspace.write','test.run'] : [])];
+    ...(options.headlessCoding ? ['workspace.list','workspace.search','workspace.read','workspace.write','test.run','workspace.patch'] : [])];
   const bootstrap = bootstrapIds.map(id=>catalog.find(row=>row.name===id)).filter(Boolean).slice(0,maxTools);
   const remaining = catalog.filter(row=>!bootstrapIds.includes(row.name));
   const remainingSlots = Math.max(0,maxTools-bootstrap.length);
@@ -539,6 +541,9 @@ async function runAgentSamTurnCore(options = {}) {
           truncated: bounded.truncated,
         }, runId);
       } catch (error) {
+        // A delegated capability can pause at its actual authorization boundary.
+        // Preserve that control outcome instead of sending it to the model as an ordinary tool failure.
+        if (error?.approval?.status === 'pending') throw error;
         const diagnostic = diagnosticFromError(error, { source: 'tool', kind: 'tool_execution_error' });
         event(emit, 'tool.failed', { call_id: call.call_id, capability_id: capabilityId, error: diagnostic }, runId);
         event(emit, 'error.observed', { ...diagnostic, call_id: call.call_id, capability_id: capabilityId }, runId);

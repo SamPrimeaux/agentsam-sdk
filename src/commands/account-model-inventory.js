@@ -152,6 +152,7 @@ export async function getAccountProviderCredential(provider, options = {}) {
     }
     const value = clean(payload?.value);
     if (!value) return { ok: false, error: 'provider_credential_value_missing', status: response.status };
+    if (providerId === 'openai' && value.startsWith('whsec_')) return { ok: false, error: 'provider_credential_wrong_kind', status: 422 };
     return {
       ok: true,
       status: response.status,

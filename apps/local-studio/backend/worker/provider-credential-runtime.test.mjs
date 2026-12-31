@@ -98,3 +98,12 @@ test('provider resolver requires explicit connection selection when multiple key
   assert.equal(selected.value, 'capp_test_secondary');
   assert.equal(selected.connectionId, 'usec_b');
 });
+
+test('Vault denies a webhook signing secret even when mislabeled as an API key', async () => {
+  const masterKey = mintVaultMasterKeyV1();
+  const rows = [await vaultRow({ accountId: 'acct_a', id: 'usec_wrong', secretName: 'wrong', provider: 'openai', value: 'whsec_fixture_only', key: masterKey })];
+  const DB = makeDb(rows);
+  const resolver = createAccountProviderCredentialResolver({ DB, VAULT_MASTER_KEY: masterKey }, 'acct_a');
+  await assert.rejects(resolver.resolve({ provider: 'openai', kind: 'provider_api_key' }), { code: 'provider_credential_wrong_kind' });
+  assert.ok(!DB.updates.some((update) => update.sql.includes('usage_count')));
+});

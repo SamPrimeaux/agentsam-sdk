@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { curateModels, modelOptions } from '../../src/commands/preferences.js';
 
-const m = (provider, label, created, id = label) => ({ model_key: provider + ':' + id, provider, label, provider_model_id: id, metadata: { created_at: created }, capabilities: { agent_runtime: true } });
+const m = (provider, label, created, id = label) => ({ model_key: provider + ':' + id, provider, label, provider_model_id: id, metadata: { created_at: created }, capabilities: {
+    agent_runtime: true,
+    messages: provider === 'anthropic',
+    generate_content: provider === 'gemini',
+    text_output: true
+  } });
 
 test('keeps newest version per family and drops non-chat rows', () => {
   const out = curateModels([

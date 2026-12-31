@@ -1,3 +1,4 @@
+import { modelChatEligibility } from '../models/inventory-core.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -43,14 +44,7 @@ export function availableShells(env = process.env) {
 
 const NON_CHAT_MODEL = /(tts|embed|transcrib|banana|imagen|veo|lyria|robotics|whisper|audio|realtime|moderation|dall-e|image|computer[- ]use|deep[- ]research|antigravity)/i;
 export function isShellChatModel(model) {
-  const c = model?.capabilities || {};
-  // Cursor Cloud Agent is a separate orchestration adapter, not a native
-  // model inference adapter. Discovery must not imply execution support.
-  if (!model || !['openai','meta','anthropic','gemini','xai','grok','cloudflare','ollama'].includes(model.provider)) return false;
-  if (c.agent_runtime === false || c.text_output === false || c.embeddings === true || model.metadata?.specialized_output === true) return false;
-  if (model.provider === 'openai' && c.agent_runtime !== true) return false;
-  if (c.agent_runtime === true || c.chat === true || c.text_output === true) return true;
-  return !NON_CHAT_MODEL.test(model.provider_model_id + ' ' + model.label);
+  return Boolean(model && modelChatEligibility(model).chat_eligible);
 }
 const PER_PROVIDER_LIMIT = 3;
 
@@ -97,8 +91,11 @@ export function modelOptions(status, { all = false } = {}) {
     const choice = inventoryOption(row);
     // Keep a compact, distinct provider/model label; terminal width is capped
     // at the prompt boundary, never in the underlying inventory.
+    const credentialPlane = row.sources.includes('machine key') ? 'machine'
+      : row.sources.includes('account vault') ? 'account_vault' : null;
     options.push({ ...choice, label: model.provider + ' · ' + (model.label || model.provider_model_id),
-      hint: choice.hint.replace('machine key', 'provider verified'), sources: row.sources, model });
+      hint: choice.hint.replace('machine key', 'provider verified'), sources: row.sources,
+      model: credentialPlane ? { ...model, credential_plane: credentialPlane } : model });
   }
   if (!all && pool.length > shown.length) options.push({ value: '__show_all__', label: 'Show all chat models…', model: null });
   options.push({

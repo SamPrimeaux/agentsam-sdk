@@ -20,6 +20,13 @@ function dbKind(kind) {
   return normalized;
 }
 
+// Metadata is not sufficient when a secret was misclassified at ingest.
+function assertProviderValueKind(service, storedKind, value) {
+  if (service === 'openai' && storedKind === 'provider_key' && String(value).trim().startsWith('whsec_')) {
+    throw Object.assign(new Error('provider_credential_wrong_kind'), { code: 'provider_credential_wrong_kind' });
+  }
+}
+
 async function audit(db, { accountId, secretId, actor, eventType, hint, notes }) {
   try {
     await db.prepare(
@@ -117,6 +124,7 @@ export async function resolveAccountCredential({
   const opened = await openVaultRow(env, row, aad, { db, accountId: owner });
   const value = String(opened?.value || '').trim();
   if (!value) return null;
+  assertProviderValueKind(service, storedKind, value);
   const metadata = metadataOf(row.metadata_json);
   const hint = typeof metadata.last4 === 'string' && metadata.last4 ? metadata.last4 : getLast4(value);
 
@@ -218,6 +226,7 @@ export async function storeAccountCredential({
     throw new Error('vault_secret_fields_required');
   }
   if (!['provider_key', 'credential_bundle'].includes(storedKind)) throw new Error('vault_credential_kind_invalid');
+  assertProviderValueKind(service, storedKind, plaintext);
 
   const existing = await db.prepare(
     `SELECT id, kind, metadata_json FROM user_secrets
