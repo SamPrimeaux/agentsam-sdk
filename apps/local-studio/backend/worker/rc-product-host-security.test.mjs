@@ -87,3 +87,28 @@ test('manifest declares canonical OAuth/OIDC routes and labels obsolete paths re
   assert.equal(app.id, 'local-studio');
   assert.equal(app.integrations?.cloudflare_access?.external_evaluation, undefined);
 });
+
+test('ready DDL may be reused, but registrant state stays authoritative and failures are not cached', async () => {
+  let ownerActive = true, schemaReady = false, schemaQueries = 0, ownerQueries = 0;
+  const db = {
+    prepare(sql) {
+      if (sql.includes('FROM accounts')) return { bind: () => ({ first: async () => { ownerQueries++; return ownerActive ? { id: 'system_dcr' } : null; } }) };
+      assert.match(sql, /LIMIT 2/);
+      return { all: async () => {
+        schemaQueries++;
+        return { results: [
+          { name: 'oauth_clients', sql: schemaReady ? 'owner_account_id cimd_auth_metadata_json private_key_jwt' : 'tenant_id' },
+          { name: 'oauth_authorizations', sql: 'account_id client_pk resource_id' },
+        ] };
+      } };
+    },
+  };
+  assert.equal(await isAccountOwnedOAuthSchemaReady(db), false);
+  schemaReady = true;
+  assert.equal(await isAccountOwnedOAuthSchemaReady(db), true);
+  assert.equal(await isAccountOwnedOAuthSchemaReady(db), true);
+  assert.equal(schemaQueries, 2);
+  ownerActive = false;
+  assert.equal(await isAccountOwnedOAuthSchemaReady(db), false);
+  assert.equal(ownerQueries, 4);
+});

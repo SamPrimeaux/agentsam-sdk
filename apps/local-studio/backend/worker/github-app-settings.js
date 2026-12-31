@@ -139,20 +139,14 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
   const since = Math.floor(Date.now() / 1000) - 30 * 86400;
   const hookId = clean(webhookRow?.provider_webhook_id);
   const registeredAppId = clean(webhookRow?.provider_resource_id);
-  const eventWhere = `provider = 'github' AND received_at_unix >= ? AND (
-    (account_id = ? AND signature_valid = 1 AND json_valid(metadata_json) = 1
-      AND CAST(json_extract(metadata_json, '$.app_id') AS TEXT) = ?
-      AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?)
-    OR (
-      account_id IS NULL
-      AND signature_valid = 1
-      AND ? != ''
-      AND json_valid(metadata_json) = 1
-      AND json_extract(metadata_json, '$.receiver') = 'github-app'
-      AND CAST(json_extract(metadata_json, '$.app_id') AS TEXT) = ?
-      AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?
-    )
-  )`;
+  const eventWhere = `provider = 'github' AND signature_valid = 1
+    AND json_valid(metadata_json) = 1 AND received_at_unix >= ?
+    AND CASE WHEN json_valid(metadata_json) THEN CAST(json_extract(metadata_json, '$.app_id') AS TEXT) END = ?
+    AND CASE WHEN json_valid(metadata_json) THEN CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) END = ?
+    AND (account_id = ? OR (
+      account_id IS NULL AND ? != ''
+      AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.receiver') END = 'github-app'
+    ))`;
   const [groups, recentRows] = await Promise.all([
     env.DB.prepare(`
       SELECT CASE WHEN account_id = ? THEN 'account_mapped' ELSE 'unassigned' END AS ownership,
@@ -160,14 +154,14 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        GROUP BY ownership, status
-    `).bind(accountId, since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
+    `).bind(accountId, since, registeredAppId, hookId, accountId, hookId).all(),
     env.DB.prepare(`
       SELECT id, account_id, event_type, provider_event_id, status, signature_valid,
              attempt_count, error_code, error_message, received_at_unix, processed_at_unix, metadata_json
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        ORDER BY received_at_unix DESC LIMIT 25
-    `).bind(since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
+    `).bind(since, registeredAppId, hookId, accountId, hookId).all(),
   ]);
   const totals = {
     accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0, no_consumer: 0 },
