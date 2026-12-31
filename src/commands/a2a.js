@@ -1,5 +1,6 @@
 /** Agent2Agent 1.0 JSON-RPC adapter over the existing authenticated AgentSam run authority. */
 import { processError } from '../errors/index.js';
+import { isExplicitModelKey } from '../acp/model-key.js';
 import http from 'node:http';
 import { randomUUID, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -113,7 +114,8 @@ function json(res,value,status=200){
 const result=(id,value)=>({jsonrpc:'2.0',id,result:value});
 const failure=(id,e)=>({jsonrpc:'2.0',id:id??null,error:{code:e.rpcCode??-32603,message:e.rpcCode?e.message:'AgentSam run operation failed. Inspect account and runtime diagnostics.'}});
 
-export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1000,waitTimeoutMs=60000}={}){
+export function createA2aServer({client,token,endpoint,modelKey=null,pollMs=500,runListLimit=1000,waitTimeoutMs=60000}={}){
+  if(modelKey!==null&&!isExplicitModelKey(modelKey))invalid('Provide a valid catalog model key');
   if(!client||typeof client.start!=='function'||typeof client.getRun!=='function')throw new TypeError('Authorized AgentSam run client required');
   assertDedicatedCredential(token);
   if(typeof token!=='string'||token.length<32)throw processError('Set AGENTSAM_A2A_TOKEN to a dedicated service credential of at least 32 characters', { command: 'agentsam a2a', reason: 'auth_missing', hints: { next: 'Set AGENTSAM_A2A_TOKEN to a dedicated service credential.' } });
@@ -141,6 +143,7 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
     return taskFromRun(run,receipt);
   }
   async function verifyReplay(run,objective,context,fingerprint){
+    if(modelKey!==null&&run.modelKey!==modelKey)invalid('messageId already used with a different model; use a new messageId');
     const cached=known.get(run.id);
     if(cached){if(cached!==fingerprint)invalid('messageId already used for different content or context');return;}
     if(typeof client.events!=='function')invalid('Cannot verify replay; use a new messageId');
@@ -165,7 +168,7 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
     let context=null;
     if(m.contextId!==undefined){const prior=await authorizedRun(m.contextId);context=prior.conversationId||prior.id;}
     const runId=prefix+hash(m.messageId).slice(0,32);
-    const fingerprint=hash(JSON.stringify([objective,context]));
+    const fingerprint=hash(JSON.stringify(modelKey===null?[objective,context]:[objective,context,modelKey]));
     const inflight=launches.get(runId);
     if(inflight){
       if(inflight.fingerprint!==fingerprint)invalid('messageId already used for different content or context');
@@ -178,7 +181,7 @@ export function createA2aServer({client,token,endpoint,pollMs=500,runListLimit=1
         remember(runId,fingerprint);return {id:existing.id};
       }catch(e){if(e.rpcCode!==-32001)throw e;}
       try{
-        const started=await client.start({run_id:runId,conversation_id:context,objective,source_client:SOURCE,surface:'a2a'});
+        const started=await client.start({run_id:runId,conversation_id:context,objective,source_client:SOURCE,surface:'a2a',...(modelKey===null?{}:{model_key:modelKey,selected_by:'manual'})});
         if(started.run_id!==runId)throw processError('Unexpected run identity', { command: 'agentsam a2a', reason: 'upstream_invalid_response' });
       }catch(e){
         // Concurrent servers may race to insert the same durable id.
@@ -331,6 +334,7 @@ const HELP = [
   '    Remote client: AGENTSAM_A2A_CLIENT_TOKEN for the selected resource.',
   '    Never send a platform account or bridge key to an arbitrary A2A endpoint.',
   '    agentsam a2a serve --port 8789   (custom loopback port; specify the URL as a client)',
+  '    agentsam a2a serve --model <catalog-model-key>   (operator-selected model)',
   '    Task history requires a compatible control plane.',
   '',
 ].join('\n');
@@ -371,16 +375,18 @@ export async function runA2a(argv=[],options={}){
     if(method!=='SubscribeToTask')write(JSON.stringify(x,null,2)+'\n');return 0;
   }
   if(sub==='serve'){
-    let port=8788;
+    let port=8788,modelKey=null;
     for(let i=1;i<argv.length;i++){
       if(argv[i]==='--port'&&i+1<argv.length)port=Number(argv[++i]);
+      else if(argv[i]==='--model'&&i+1<argv.length&&modelKey===null)modelKey=argv[++i];
       else invalid('Unknown A2A serve option');
     }
     if(!Number.isInteger(port)||port<1||port>65535)invalid('Port must be 1–65535');
+    if(modelKey!==null&&!isExplicitModelKey(modelKey))invalid('Provide a valid catalog model key');
     const token=options.token||process.env.AGENTSAM_A2A_TOKEN;
     if(!token||token.length<32)throw processError('Provide a dedicated AGENTSAM_A2A_TOKEN (minimum 32 characters)', { command: 'agentsam a2a', reason: 'auth_missing', hints: { next: 'Set AGENTSAM_A2A_TOKEN to a dedicated service credential.' } });
     const client=options.client||await (await import('../acp/client.js')).createAuthorizedAgentControlClient({cwd:options.cwd});
-    const server=createA2aServer({client,token,endpoint:'http://127.0.0.1:'+port+'/a2a'});
+    const server=createA2aServer({client,token,modelKey,endpoint:'http://127.0.0.1:'+port+'/a2a'});
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
     process.stderr.write('AgentSam A2A · listening on loopback port '+port+' (Ctrl+C to stop)\n');
     return 0;

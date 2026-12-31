@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { readCliPreferences } from '../../src/lib/cli-preferences.js';
+import { readCliPreferences, updateCliPreferences } from '../../src/lib/cli-preferences.js';
 import { resolveAutomaticModel, selectedModel } from '../../src/commands/shell.js';
 
 function fixtureProject(t) {
@@ -58,4 +58,19 @@ test('capped automatic selection skips an unpriced model before inference', asyn
     spendControl: { priced: async (record) => record },
   });
   assert.equal(selected.model_key, priced.model_key);
+});
+
+test('explicit Muse exec routing does not inherit the saved Luna effort or service tier', (t) => {
+  const cwd = fixtureProject(t);
+  updateCliPreferences(cwd, { modelPreference: 'openai:gpt-6-luna', reasoningEffort: 'high', serviceTier: 'priority' });
+  const hookEffectiveConfig={model_key:'openai:gpt-6-luna',reasoning_effort:'high',requested_service_tier:'priority'};
+  const routed=selectedModel(cwd,{hookEffectiveConfig,execModelKey:'meta:muse-spark-1.3'});
+  assert.equal(routed.model.model_key,'meta:muse-spark-1.3');
+  assert.equal(routed.preferences.reasoningEffort,'auto');
+  assert.equal(routed.preferences.serviceTier,'default');
+  const explicit=selectedModel(cwd,{hookEffectiveConfig,execModelKey:'openai:gpt-6-luna',execReasoningEffort:'low',execServiceTier:'priority'});
+  assert.equal(explicit.preferences.reasoningEffort,'low');
+  assert.equal(explicit.preferences.serviceTier,'priority');
+  assert.equal(readCliPreferences(cwd).modelPreference,'openai:gpt-6-luna');
+  assert.equal(selectedModel(cwd,{hookEffectiveConfig}).preferences.reasoningEffort,'high');
 });

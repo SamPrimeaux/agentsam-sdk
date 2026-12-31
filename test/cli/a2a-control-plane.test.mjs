@@ -17,8 +17,8 @@ const token='a2a-dedicated-fixture-secret-token-12345';
 const secondToken='alternative-fixture-secret-token-12345';
 const message=(id,text='Read local fixture',extra={})=>({message:{messageId:id,role:'ROLE_USER',parts:[{text}],...extra},configuration:{returnImmediately:true}});
 
-async function service(t,client,credential=token){
- const server=createA2aServer({client,token:credential,pollMs:10,waitTimeoutMs:100,runListLimit:2});
+async function service(t,client,credential=token,modelKey=null){
+ const server=createA2aServer({client,token:credential,modelKey,pollMs:10,waitTimeoutMs:100,runListLimit:2});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections();}));
  const origin='http://127.0.0.1:'+server.address().port;
@@ -108,6 +108,19 @@ test('A2A uses the actual scoped local run queue, permissions, cancellation and 
  const older=new HttpAgentControlClient({baseUrl:'https://older.test',fetchImpl:()=>Response.json({error:{code:'method_not_allowed'}},{status:405})});
  const legacy=await service(t,older);
  await assert.rejects(legacy.rpc('ListTasks',{}),e=>e.rpcCode===-32004&&/updated AgentSam control plane/.test(e.message));
+ // Model selection belongs to the service operator, not the remote message.
+ const muse=await service(t,control,token,'meta:muse-spark-1.3');
+ const luna=await service(t,control,token,'openai:gpt-6-luna');
+ const request=message('pinned','Inspect fixture',{metadata:{model_key:'openai:gpt-6-luna'}});
+ const pinned=(await muse.rpc('SendMessage',request)).task;
+ const pinnedRun=await control.getRun(pinned.id);
+ assert.equal(pinnedRun.modelKey,'meta:muse-spark-1.3');
+ assert.equal(pinnedRun.selectedBy,'manual');
+ const restarted=await service(t,hosted,token,'meta:muse-spark-1.3');
+ assert.equal((await restarted.rpc('SendMessage',request)).task.id,pinned.id);
+ await assert.rejects(luna.rpc('SendMessage',request),e=>e.rpcCode===-32602);
+ assert.throws(()=>createA2aServer({client:control,token,modelKey:'--bad'}),e=>e.rpcCode===-32602);
+
 });
 
 test('explicit local control client history persists across instances',async t=>{

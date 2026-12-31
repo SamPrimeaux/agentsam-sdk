@@ -1,5 +1,6 @@
 import { createAgentControlClient, createAuthorizedAgentControlClient } from '../acp/client.js';
 import { usageError, processError } from '../errors/index.js';
+import { isExplicitModelKey } from '../acp/model-key.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function number(value, fallback) {
@@ -51,7 +52,7 @@ function parse(argv = []) {
             typeof child.objective !== 'string' || !child.objective.trim() ||
             Object.keys(child).some(key => !['objective','role','model_key'].includes(key)) ||
             (child.role != null && (typeof child.role !== 'string' || !child.role.trim())) ||
-            (child.model_key != null && (typeof child.model_key !== 'string' || !child.model_key.trim())))) {
+            (child.model_key != null && !isExplicitModelKey(child.model_key)))) {
         throw usageError('run_children_json_invalid', { command: 'agentsam run' });
       }
     }
@@ -63,8 +64,10 @@ function parse(argv = []) {
     else if (arg.startsWith('--work-item=')) out.workItemId = arg.slice(12);
     else if (arg === '--step') out.stepId = String(argv[++i] || '');
     else if (arg.startsWith('--step=')) out.stepId = arg.slice(7);
-    else if (arg === '--model') out.modelKey = String(argv[++i] || '');
-    else if (arg.startsWith('--model=')) out.modelKey = arg.slice(8);
+    else if (arg === '--model' || arg.startsWith('--model=')) {
+      out.modelKey = arg === '--model' ? String(argv[++i] || '') : arg.slice(8);
+      if (!isExplicitModelKey(out.modelKey)) throw usageError('run_model_key_invalid', { command: 'agentsam run' });
+    }
     else if (arg === '--runtime-connection') out.runtimeConnection = String(argv[++i] || '');
     else if (arg.startsWith('--runtime-connection=')) out.runtimeConnection = arg.slice('--runtime-connection='.length);
     else if (arg === '--runtime-json') out.runtimeRequirements = JSON.parse(String(argv[++i] || '{}'));
@@ -137,7 +140,18 @@ function formatRun(run, clientKind) {
 function treeLines(node, depth = 0, rows = []) {
   if (!node) return rows;
   const indent = '  '.repeat(depth);
-  rows.push(`${indent}${depth ? '└─ ' : ''}${node.id} · ${node.status} · ${node.mode || 'agent'}`);
+  const details = [node.id, node.status, node.mode || 'agent', node.modelKey || 'model pending'];
+  if (Number.isFinite(node.startedAt) && node.startedAt > 0) {
+    const end = Number.isFinite(node.completedAt) ? node.completedAt : Date.now();
+    details.push(Math.max(0, Math.floor((end - node.startedAt) / 1000)) + 's');
+  }
+  // These are the recorded per-run counters, not a recursive aggregate or a quote.
+  if (node.modelCallCount > 0) {
+    if (Number.isFinite(node.inputTokens) && Number.isFinite(node.outputTokens))
+      details.push(`${node.inputTokens} in / ${node.outputTokens} out`);
+    if (Number.isFinite(node.costUsd)) details.push(`recorded $${node.costUsd.toFixed(6)}`);
+  } else details.push('no recorded model calls');
+  rows.push(`${indent}${depth ? '└─ ' : ''}${details.join(' · ')}`);
   for (const child of node.children || []) treeLines(child, depth + 1, rows);
   return rows;
 }
@@ -189,6 +203,7 @@ export async function runRun(argv = [], options = {}) {
       objective: args.objective,
       role: clean(args.role) || 'lead',
       model_key: clean(args.modelKey) || null,
+      ...(args.modelKey ? { selected_by: 'manual' } : {}),
       runtime_requirements: args.runtimeRequirements,
     });
     if (args.json) write(JSON.stringify(started, null, 2) + '\n');

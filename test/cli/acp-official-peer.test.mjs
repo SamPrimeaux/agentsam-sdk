@@ -10,7 +10,7 @@ import { serveAcp, promptExternalAcp, runAcp } from '../../src/commands/acp.js';
 test('official ACP SDK v1 client negotiates and exchanges prompt/update with AgentSam adapter',async()=>{
   const cwd=await mkdtemp(path.join(os.tmpdir(),'acp-sdk-peer-'));
   const input=new PassThrough(),output=new PassThrough();
-  const serving=serveAcp({input,output,cwd,createSession:async dir=>({id:'session-actual-acp',cwd:dir}),executePrompt:async({prompt})=>'peer:'+prompt,authenticate:async()=>{}});
+  const serving=runAcp(['serve','--model','openai:gpt-6-luna'],{input,output,cwd,createSession:async dir=>({id:'session-actual-acp',cwd:dir}),executePrompt:async({prompt,modelKey})=>{assert.equal(modelKey,'openai:gpt-6-luna');return 'peer:'+prompt;},authenticate:async()=>{}});
   const stream=acp.ndJsonStream(Writable.toWeb(input),Readable.toWeb(output));
   let updated='';
   try{
@@ -66,4 +66,9 @@ test('ACP login delegates to the existing account provider picker and explicit p
   await runAcp(['serve','--login'],options);
   await runAcp(['serve','--login','--github'],options);
   assert.deepEqual(calls,[[],['--github']]);
+});
+
+test('ACP serve rejects an invalid operator model selector before starting a session', async () => {
+  await assert.rejects(runAcp(['serve','--model','--bad']), error=>error.rpcCode===-32602);
+  await assert.rejects(serveAcp({modelKey:'a b'}), error=>error.rpcCode===-32602);
 });

@@ -1,5 +1,6 @@
 /** External Agent Client Protocol v1 over stdio. Internal src/acp remains the run control plane. */
 import { processError } from '../errors/index.js';
+import { isExplicitModelKey } from '../acp/model-key.js';
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { realpath, stat, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -79,12 +80,12 @@ async function defaultResume(id,cwd) {
   if(!stored||await realpath(stored.cwd)!==cwd)throw err(-32002,'Session not found in this account and working directory');
   return stored;
 }
-async function defaultPrompt({session,prompt,signal}) {
+async function defaultPrompt({session,prompt,signal,modelKey=null}) {
   const temp=await mkdtemp(path.join(os.tmpdir(),'agentsam-acp-'));
   try {
     const file=path.join(temp,'prompt.txt');
     await writeFile(file,prompt,{mode:0o600});
-    const turn=await cliProcess(['exec','--cwd',session.cwd,'--session-id',session.id,'--prompt-file',file,'--approval-mode','pending','--json'],{cwd:session.cwd,signal});
+    const turn=await cliProcess(['exec','--cwd',session.cwd,'--session-id',session.id,'--prompt-file',file,'--approval-mode','pending',...(modelKey===null?[]:['--model',modelKey]),'--json'],{cwd:session.cwd,signal});
     let payload;
     try { payload=JSON.parse(turn.stdout.trim()); } catch { throw processError('Invalid execution result', { command: 'agentsam acp', reason: 'upstream_invalid_response' }); }
     if (payload.ok!==true) {
@@ -98,7 +99,8 @@ async function defaultLogin() {
   const auth=await cliProcess(['login','--json']);
   if (auth.code!==0) throw err(-32000,'Sign-in did not complete. Run agentsam login and retry.');
 }
-export async function serveAcp({input=process.stdin,output=process.stdout,cwd=process.cwd(),createSession=defaultSession,resumeSession=defaultResume,executePrompt=defaultPrompt,authenticate=defaultLogin}={}) {
+export async function serveAcp({input=process.stdin,output=process.stdout,cwd=process.cwd(),createSession=defaultSession,resumeSession=defaultResume,executePrompt=defaultPrompt,authenticate=defaultLogin,modelKey=null}={}) {
+  if(modelKey!==null&&!isExplicitModelKey(modelKey))fail('Provide a valid catalog model key');
   const root=await realpath(cwd);
   if (!(await stat(root)).isDirectory()) fail('Invalid workspace');
   const sessions=new Map(), active=new Map(), pending=new Set();
@@ -155,7 +157,7 @@ export async function serveAcp({input=process.stdin,output=process.stdout,cwd=pr
         if(!prompt.trim()||prompt.length>200000)fail('Prompt must contain 1–200000 text characters');
         const controller=new AbortController();active.set(session.id,controller);
         try{
-          const text=await executePrompt({session,prompt,signal:controller.signal});
+          const text=await executePrompt({session,prompt,signal:controller.signal,...(modelKey===null?{}:{modelKey})});
           if(!controller.signal.aborted&&text)emit({jsonrpc:'2.0',method:'session/update',params:{sessionId:session.id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:String(text)}}}});
           if(hasId)emit(result(id,{stopReason:controller.signal.aborted?'cancelled':'end_turn'}));
         }catch(error){
@@ -276,6 +278,7 @@ const HELP = [
   '',
   '  Use AgentSam as an agent (stdio; the editor launches this command):',
   '    agentsam acp serve',
+  '    agentsam acp serve --model <catalog-model-key>   (operator-selected model)',
   '    agentsam acp serve --login',
   '    agentsam acp serve --login --github',
   '    agentsam acp serve --login --google',
@@ -298,8 +301,12 @@ export async function runAcp(argv=[],options={}){
   if(sub==='help'||argv.includes('--help')||argv.includes('-h')){write(HELP);return 0;}
   if(sub==='serve'){
     if(argv[1]==='--login'){await (options.loginImpl || (await import('./account-auth.js')).runLogin)(argv.slice(2));return 0;}
-    if(argv.slice(1).some(x=>!['--non-interactive','--quiet','--no-color'].includes(x)))fail('Unknown ACP serve option');
-    await serveAcp(options);return 0;
+    let modelKey=options.modelKey??null;
+    for(let i=1;i<argv.length;i++){
+      if(argv[i]==='--model'&&i+1<argv.length&&modelKey===null)modelKey=argv[++i];
+      else if(!['--non-interactive','--quiet','--no-color'].includes(argv[i]))fail('Unknown ACP serve option');
+    }
+    await serveAcp({...options,modelKey});return 0;
   }
   if(sub==='manifest'||sub==='registry'){
     const positional=argv.slice(1).filter(x=>x!=='--json');
