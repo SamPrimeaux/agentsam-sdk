@@ -3,6 +3,9 @@
 
 mod cache;
 mod commands;
+mod desktop_continuity;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod desktop_continuity_contract;
 mod login_items;
 mod macos_permissions;
 mod menu;
@@ -20,6 +23,16 @@ use commands::{
 use commands::color_panel;
 
 fn main() {
+    let context = tauri::generate_context!();
+    if let Err(error) = desktop_continuity::initialize(&context.config().identifier) {
+        eprintln!("AgentSam desktop identity continuity blocked: {error}");
+        rfd::MessageDialog::new()
+            .set_title("AgentSam identity migration required")
+            .set_description("Your original native data is intact. Quit other AgentSam processes and run agentsam open --migration-status for the explicit signed-bundle migration steps.")
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+        std::process::exit(1);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -38,6 +51,9 @@ fn main() {
         .manage(keychain::IdentityPendingState::default())
         .manage(keychain::IdentitySessionState::default())
         .setup(|app| {
+            // Confirm Tauri's actual home agrees with the pre-WebKit guard.
+            desktop_continuity::native_data_dir(app.handle())
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
             let native_menu = menu::build_menu(app.handle())?;
             app.set_menu(native_menu)?;
             tray::setup_tray(app.handle())?;
@@ -144,6 +160,6 @@ fn main() {
             color_panel::native_color_panel_open,
             color_panel::native_color_panel_close,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running agentsam desktop shell");
 }

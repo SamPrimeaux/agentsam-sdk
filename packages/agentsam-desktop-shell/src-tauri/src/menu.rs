@@ -511,6 +511,7 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
                 let protected = crate::cache::ProtectedPaths {
                     trees: vec![
                         path.app_data_dir().map_err(|e| e.to_string())?,
+                        crate::desktop_continuity::native_data_dir(&app)?,
                         path.app_config_dir().map_err(|e| e.to_string())?,
                         path.app_local_data_dir().map_err(|e| e.to_string())?,
                         path.app_log_dir().map_err(|e| e.to_string())?,

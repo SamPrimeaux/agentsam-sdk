@@ -37,7 +37,7 @@ function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = [
   const infoFile = path.join(app, 'Contents/Info.plist');
   mkdirSync(path.dirname(infoFile), { recursive: true });
   writeFileSync(infoFile, 'plist');
-  plists.set(infoFile, { CFBundleIdentifier: manifest.bundle_identifier, CFBundleShortVersionString: manifest.version, CFBundleExecutable: 'AgentSam', NSAppleEventsUsageDescription: 'sends iMessages', ...info });
+  plists.set(infoFile, { CFBundleIdentifier: manifest.bundle_identifier, CFBundleShortVersionString: manifest.version, CFBundleExecutable: 'AgentSam', NSAppleEventsUsageDescription: 'sends iMessages', AgentSamDesktopContinuityContract: 'agentsam.desktop.bundle-continuity.v1', ...info });
   const run = (command, args) => {
     if (command === 'plutil') return { status: 0, stdout: JSON.stringify(plists.get(args.at(-1))) };
     if (command === 'codesign' && args.includes('--verbose=4')) {

@@ -57,6 +57,9 @@ export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSyn
       if (manifest.version && info.CFBundleShortVersionString !== manifest.version) {
         problems.push('app version is ' + info.CFBundleShortVersionString + ', manifest says ' + manifest.version);
       }
+      if (manifest.bundle_identifier === 'com.inneranimalmedia.agentsam' && info.AgentSamDesktopContinuityContract !== 'agentsam.desktop.bundle-continuity.v1') {
+        problems.push('Info.plist missing the native bundle continuity contract');
+      }
       evidence.bundle_identifier = info.CFBundleIdentifier;
       evidence.version = info.CFBundleShortVersionString;
     } catch (error) {

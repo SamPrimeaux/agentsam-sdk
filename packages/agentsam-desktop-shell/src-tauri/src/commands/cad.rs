@@ -85,7 +85,7 @@ pub fn export_step_file(app: AppHandle, width: f64, depth: f64, height: f64, uni
         .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("solid.box.create"))) {
         return Err("occt_capability_unavailable".into());
     }
-    let root = app.path().app_data_dir().map_err(|e| e.to_string())?.join("cad/artifacts");
+    let root = crate::desktop_continuity::native_data_dir(&app)?.join("cad/artifacts");
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let name: String = rand::thread_rng().sample_iter(&Alphanumeric).take(24).map(char::from).collect();
     let path = root.join(format!("{name}.step"));

@@ -82,10 +82,7 @@ pub fn open_agent_browser(
     let target_url = approved_target(target_url)?;
     let home = app.path().home_dir().ok();
     let chrome = find_chrome(home.as_deref())?;
-    let profile = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("browser_profile_path_unavailable:{error}"))?
+    let profile = crate::desktop_continuity::native_data_dir(&app)?
         .join("browser")
         .join("chrome-profile");
     std::fs::create_dir_all(&profile)

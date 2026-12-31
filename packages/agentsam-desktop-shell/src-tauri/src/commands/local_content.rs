@@ -60,10 +60,7 @@ fn mint_id(prefix: &str) -> String {
 }
 
 fn app_content_root(app: &AppHandle) -> Result<PathBuf, String> {
-  let base = app
-    .path()
-    .app_data_dir()
-    .map_err(|e| format!("app_data_dir:{e}"))?;
+  let base = crate::desktop_continuity::native_data_dir(app)?;
   let root = base.join(".agentsam");
   fs::create_dir_all(&root).map_err(|e| format!("mkdir_agentsam:{e}"))?;
   Ok(root)
