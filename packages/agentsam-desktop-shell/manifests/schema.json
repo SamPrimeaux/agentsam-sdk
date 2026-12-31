@@ -388,6 +388,11 @@
             "additionalProperties": false,
             "properties": {
               "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "macos_signing_suffix": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9.-]*$",
+                "description": "First-party executable code-signing identifier suffix, relative to the bundle identifier. Absent for third-party dependencies."
+              },
               "required_on": {
                 "type": "array",
                 "description": "Operating systems where a missing sidecar fails the build.",

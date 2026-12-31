@@ -75,6 +75,35 @@ export function verifyAppBundle({ appPath, manifest, fs = nodeFs, run = spawnSyn
     }
   }
 
+  // Verify the identity of every declared executable that is present. A
+  // valid bundle seal alone does not establish a shared developer team or
+  // the manifest's explicit first-party signing identifiers.
+  const signingMetadata = (file) => {
+    const result = run('codesign', ['-d', '--verbose=4', file], { encoding: 'utf8', timeout: 30000 });
+    const output = (result.stdout ?? '') + '\n' + (result.stderr ?? '');
+    const identifier = /^Identifier=(.+)$/m.exec(output)?.[1]?.trim();
+    const team = /^TeamIdentifier=(.+)$/m.exec(output)?.[1]?.trim();
+    return result.status === 0 && identifier && team ? { identifier, team } : null;
+  };
+  const mainSignature = signingMetadata(appPath);
+  if (!mainSignature || mainSignature.identifier !== manifest.bundle_identifier) {
+    problems.push('app signing identifier does not match the manifest');
+  }
+  evidence.native_code_signing = {};
+  for (const sidecar of manifest.native?.sidecars ?? []) {
+    const file = path.join(appPath, 'Contents/MacOS', sidecar.id);
+    if (!fs.existsSync(file)) continue;
+    const signed = signingMetadata(file);
+    if (!signed || !mainSignature || signed.team !== mainSignature.team) {
+      problems.push(sidecar.id + ' signing team does not match the application');
+    }
+    if (sidecar.macos_signing_suffix &&
+        signed?.identifier !== manifest.bundle_identifier + '.' + sidecar.macos_signing_suffix) {
+      problems.push(sidecar.id + ' signing identifier does not match the manifest');
+    }
+    if (signed) evidence.native_code_signing[sidecar.id] = signed;
+  }
+
   for (const agent of launchAgents) {
     const file = path.join(appPath, agent.path);
     if (!fs.existsSync(file)) {
