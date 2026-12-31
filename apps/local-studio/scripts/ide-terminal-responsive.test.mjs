@@ -2,13 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read = path=>readFileSync(new URL(path,import.meta.url),'utf8');
-test('Files connects real workspaces without embedding a launcher as its editor',()=>{
+// #1188 intentionally keeps host onboarding out of the disconnected Files viewer.
+// Guard the actual browser gesture and the Code workspace's authorized host flow.
+test('Files stays a file-source surface and workspace connection remains available from Code',()=>{
  const source=read('../frontend/src/components/workbench/files.tsx');
+ const code=read('../frontend/src/components/workbench/code-workspace.tsx');
+ const gate=read('../frontend/src/components/workbench/workspace-gate.tsx');
  assert.doesNotMatch(source,/<NewTabStage/);
- assert.match(source,/Connect workspace/);
- assert.match(source,/Connect local workspace/);
- assert.match(source,/Open browser folder/);
- assert.match(source,/Connect native host/);
+ const empty=source.slice(source.indexOf('// Disconnected Files remains'),source.indexOf('if (!workspace)'));
+ assert.match(empty,/if \(!project \|\| projectNeedsConnection\(project\) \|\| !ready\)/);
+ assert.match(empty,/browserFsaReady\?<IconAction[^>]*label="Open folder" onClick=\{\(\)=>void openBrowserFolder\(\)\}/);
+ assert.doesNotMatch(empty,/<AgentSamFilesystem|<WorkspaceGate|Connect native host|Connect workspace/);
+ assert.match(source,/await chooseBrowserFsaIDEWorkspace\(browserScope\)/);
+ assert.match(source,/await reconnectBrowserFsaIDEWorkspace\(browserScope,/);
+ assert.match(source,/createRuntimeIDEWorkspace\(runtimeProbeBaseUrl, runtimeProbeCapability,/);
+ assert.match(code,/onClick=\{\(\) => \{ setConnectOpen\(false\); setConnectDialogOpen\(true\); \}\}>[\s\S]*?Connect a local workspace/);
+ assert.match(code,/<WorkspaceGate[\s\S]*?application="code"[\s\S]*?presentation="dialog"[\s\S]*?open=\{connectDialogOpen\}/);
+ assert.match(gate,/useWorkStore\(\(s\) => s.createFilesystemProject\)/);
+ assert.match(gate,/await requestAgentsamdPairing\(\)/);
+ assert.match(gate,/onClick=\{\(\) => void onOpenBrowserFolder\(\)\}/);
 });
 test('Terminal is a Side Stage tool and does not create a second mobile dock or safe area',()=>{
  const shell=read('../frontend/agentsam/shell.css');
@@ -42,8 +54,14 @@ test('Code header and model picker retain compact explicit controls',()=>{
  const models=read('../frontend/src/components/workbench/model-select.tsx');
  assert.match(code,/<h1>What should we build\?<\/h1>/);
  assert.match(code,/variant="ghost" size="icon-sm" label="Previous code session"/);
- assert.match(models,/effort !== "auto" && <span className="as-model-pill__effort"/);
- assert.match(models,/efforts\.length > 1 && <label className="code-gauge-effort"/);
+ // #1091: use only model-declared controls and show their explicit active/default label.
+ assert.match(models,/const effortOptions = useMemo\(\(\) => reasoningEffortOptions\(current\), \[current\]\)/);
+ assert.match(models,/const effort = activeReasoningEffort\(current, selection\)/);
+ assert.match(models,/const effortDisplayLabel = effortOptions.length \? reasoningEffortLabel\(current, effort\) : null/);
+ assert.match(models,/effortDisplayLabel \? <span className="as-model-pill__effort">\{effortDisplayLabel\}<\/span>/);
+ assert.match(models,/effortOptions.length > 1 \? \(/);
+ assert.match(models,/<input\s+type="range"[\s\S]*?max=\{effortOptions.length - 1\}[\s\S]*?aria-label="Reasoning effort"[\s\S]*?onChange=\{event => setEffort\(effortOptions\[Number\(event.target.value\)\]\?\.value \|\| "auto"\)\}/);
+ assert.match(models,/aria-label="Reset model controls to provider defaults"/);
 });
 test('Terminal retry is limited to the failed session and does not reload the app',()=>{
  const terminal=read('../frontend/src/components/workbench/terminal.tsx');
