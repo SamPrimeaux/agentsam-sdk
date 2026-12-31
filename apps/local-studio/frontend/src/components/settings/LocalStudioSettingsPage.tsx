@@ -24,6 +24,7 @@ export function LocalStudioSettingsPage({
   connectedPluginKey,
   githubAppStatus,
   connectionCode,
+  initialPluginKey,
   embedded = false,
 }: {
   unitId: SettingsUnitId;
@@ -32,6 +33,7 @@ export function LocalStudioSettingsPage({
   githubAppStatus?: string;
   /** One-time code from a scanned Connections QR code. */
   connectionCode?: string;
+  initialPluginKey?: string;
   /** Embedded surfaces do not read or write the browser address. */
   embedded?: boolean;
 }) {
@@ -78,16 +80,19 @@ export function LocalStudioSettingsPage({
 
   useEffect(() => {
     if (embedded || unitId !== "customize" || !githubAppStatus) return;
-    toast.info(githubAppStatus === "verified" ? "GitHub App verified" : "GitHub App not verified", {
+    toast.info(githubAppStatus === "verified" ? "GitHub App verified"
+      : githubAppStatus === "installation_return" ? "Returned from GitHub installation" : "GitHub App not verified", {
       description: githubAppStatus === "verified"
         ? "The App installation and its repository grants are ready."
-        : "The GitHub account grant is separate. Check the App installation and its repository access.",
+        : githubAppStatus === "installation_return"
+          ? "Return to the existing GitHub plugin and connect or sync your GitHub identity to verify App access."
+          : "The GitHub account grant is separate. Check the App installation and its repository access.",
       action: {
-        label: "GitHub App settings",
+        label: "Open GitHub plugin",
         onClick: () => void navigate({
           to: "/admin/settings/$unit",
-          params: { unit: "git-prs" },
-          search: { view: "github-app" },
+          params: { unit: "customize" },
+          search: { view: "plugins", plugin: "github" },
         }),
       },
     });
@@ -104,6 +109,9 @@ export function LocalStudioSettingsPage({
       host={settingsHost}
       unitId={unitId}
       requestedView={requestedView}
+      initialPluginKey={initialPluginKey}
+      renderPluginDetail={(plugin, onChanged) => plugin.providerKey === "github"
+        ? <GitHubAppSettingsPage embedded connectionId={plugin.connectionRef} onUpdated={onChanged} /> : null}
       onViewChange={(view) => {
         if (embedded || typeof window === "undefined") return;
         void navigate({
@@ -123,7 +131,6 @@ export function LocalStudioSettingsPage({
         if (unit === "customize" && view === "apps") return <AppsManagementPage />;
         if (unit === "customize" && view === "hooks") return <HooksManagementPage />;
         if (unit === "network" && view === "browser") return <BrowserSettings />;
-        if (unit === "git-prs" && view === "github-app") return <GitHubAppSettingsPage />;
         return null;
       }}
     />

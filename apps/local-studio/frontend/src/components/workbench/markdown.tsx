@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, FileCode, Globe, Play } from "lucide-react";
+import { Check, Copy, FileCode, Globe } from "lucide-react";
 import { useState } from "react";
 import { cn, languageFromPath } from "@/lib/utils";
 import { extractArtifacts } from "@/lib/work/files";
@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { InlineSvgPreview } from "@inneranimalmedia/agentsam-workbench/agent";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { Composer } from "@/components/workbench/composer";
+import { CommandRunCard } from "@/components/workbench/command-run-card";
+import { shellBlockCommand } from "@/lib/work/machine-tools";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -31,26 +33,25 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-const SHELL_LANGS = new Set(["bash", "sh", "zsh", "shell", "cli", "console"]);
-
 function CodeBlock({
   language,
   text,
   artifactHint,
+  chatId, streaming,
 }: {
   language: string;
   text: string;
   artifactHint?: Artifact;
+  chatId?: string; streaming?: boolean;
 }) {
   const selectFile = useWorkStore((s) => s.selectFile);
   const upsertFile = useWorkStore((s) => s.upsertFile);
-  const enqueueCommand = useWorkStore((s) => s.enqueueCommand);
   const artifacts = useMemo(() => extractArtifacts("```" + language + "\n" + text + "\n```"), [language, text]);
   const artifact = artifactHint ?? artifacts[0];
   const [showLongCode, setShowLongCode] = useState(false);
   const isLongCode = text.split("\n").length > 24;
   const displayCode = !isLongCode || showLongCode;
-  const runnable = SHELL_LANGS.has((language.split(/\s+/)[0] ?? "").toLowerCase());
+  const command = shellBlockCommand(language, text);
 
   return (
     <div className="overflow-hidden rounded-2xl bg-card">
@@ -59,23 +60,6 @@ function CodeBlock({
           {artifact?.path ?? language ?? "code"}
         </span>
         <span className="ml-auto flex items-center">
-          {runnable ? (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Run in CLI"
-              onClick={() => {
-                for (const line of text.split("\n")) {
-                  const cmd = line.replace(/^\s*\$\s?/, "").trim();
-                  if (cmd && !cmd.startsWith("#")) enqueueCommand(cmd);
-                }
-                useWorkStore.getState().setTerminalOpen(true);
-              }}
-            >
-              <Play className="size-3.5" />
-            </Button>
-          ) : null}
           {artifact ? (
             <Button
               type="button"
@@ -134,6 +118,7 @@ function CodeBlock({
           <code>{text}</code>
         </pre>
       ) : null}
+      {command ? <div className="px-2 pb-2"><CommandRunCard key={command} command={command} source={text} chatId={chatId} disabled={streaming}/></div> : null}
     </div>
   );
 }
@@ -205,7 +190,7 @@ export function MessageMarkdown({
               );
             }
             const matchingArtifact = artifacts.find((item) => item.content === text);
-            const code = <CodeBlock language={lang ?? "text"} text={text} artifactHint={matchingArtifact} />;
+            const code = <CodeBlock language={lang ?? "text"} text={text} artifactHint={matchingArtifact} chatId={chatId} streaming={streaming} />;
             if (lang?.toLowerCase() !== "svg") return code;
             return <><InlineSvgPreview source={text} complete={!streaming} onReview={chatId && messageId ? review => {
               const state = useWorkStore.getState();

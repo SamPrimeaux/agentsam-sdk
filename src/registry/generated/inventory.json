@@ -6,8 +6,8 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 93,
-    "capabilities": 93,
+    "commands": 94,
+    "capabilities": 96,
     "packages": 63
   },
   "commands": [
@@ -688,13 +688,24 @@
       "operation": null
     },
     {
+      "id": "geaux",
+      "aliases": [],
+      "summary": "Open the engineering companion or run a bounded engineering task",
+      "topic": "work",
+      "usage": [
+        "agentsam geaux",
+        "agentsam geaux --prompt <text> [--model <provider:model>] --json"
+      ],
+      "operation": null
+    },
+    {
       "id": "exec",
       "aliases": [],
       "summary": "Run the existing AgentSam coding agent noninteractively with scoped permissions",
       "topic": "work",
       "usage": [
         "agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json",
-        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] --json"
+        "agentsam exec --prompt <text> --cwd <directory> [--session-id <id>] [--credential-source machine|account_vault] --json"
       ],
       "operation": null
     },
@@ -1423,6 +1434,30 @@
     {
       "id": "workspace.write",
       "description": "Write a bounded UTF-8 file in the selected workspace; updating existing files requires expected_sha256 and host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.stat",
+      "description": "Inspect the type, size and content hash of a scoped workspace path.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.patch",
+      "description": "Apply one exact, unique text replacement to a workspace file after a content-hash freshness check. Requires host approval.",
+      "package": "@inneranimalmedia/agentsam-sdk/capabilities",
+      "cli": null,
+      "agent_callable": "requires-handler-check",
+      "status": "stable"
+    },
+    {
+      "id": "workspace.remove",
+      "description": "Remove one regular workspace file after explicit approval and a content-hash freshness check.",
       "package": "@inneranimalmedia/agentsam-sdk/capabilities",
       "cli": null,
       "agent_callable": "requires-handler-check",
@@ -2436,7 +2471,15 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-communications",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "portable-communications-contract-tests",
+        "tests": [
+          "packages/agentsam-communications/test/communications.test.mjs",
+          "packages/agentsam-communications/test/imessage.test.mjs",
+          "packages/agentsam-communications/test/push.test.mjs",
+          "packages/agentsam-communications/test/resend-webhooks.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -2863,7 +2906,13 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-embeds",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "portable-embed-and-customer-portal-contract-tests",
+        "tests": [
+          "packages/agentsam-embeds/test/embeds.test.mjs",
+          "packages/agentsam-embeds/test/customer-account-portal.test.mjs"
+        ]
       },
       "execution_domains": [
         "browser",
@@ -2959,7 +3008,12 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-fonts",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "font-package-contract-tests",
+        "tests": [
+          "packages/agentsam-fonts/tests/index.test.mjs"
+        ]
       },
       "execution_domains": [
         "browser"
@@ -3514,7 +3568,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/providers/completeful",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "provider-contract-tests",
+        "tests": [
+          "packages/providers/completeful/test/catalog.test.mjs",
+          "packages/providers/completeful/test/openapi.test.mjs",
+          "packages/providers/completeful/test/provider.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -3655,7 +3716,13 @@
       ],
       "evidence": {
         "directory": "packages/agentsam-rc",
-        "readme": "packages/agentsam-rc/README.md"
+        "host_integration": "not-verified",
+        "readme": "packages/agentsam-rc/README.md",
+        "runtime_proof": "standalone-mcp-package-acceptance",
+        "tests": [
+          "packages/agentsam-rc/tests/standalone.test.mjs",
+          "test/acceptance/rc-acceptance.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -4612,7 +4679,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/financial-analytics",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "provider-and-server-isolation-contract-tests",
+        "tests": [
+          "packages/financial-analytics/test/cms-billing-embed.test.mjs",
+          "packages/financial-analytics/test/provider-connect.test.mjs",
+          "packages/financial-analytics/test/server-isolation.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -4665,7 +4739,12 @@
       ],
       "evidence": {
         "directory": "packages/geaux",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "distribution-contract-tests",
+        "tests": [
+          "packages/geaux/test/distribution.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -4967,7 +5046,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/runtime-protocol",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "runtime-operation-contract-tests",
+        "tests": [
+          "packages/runtime-protocol/tests/runtime-operation-contract.test.mjs",
+          "packages/runtime-protocol/tests/runtime-enforcement.test.mjs",
+          "packages/runtime-protocol/tests/dispatch.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",

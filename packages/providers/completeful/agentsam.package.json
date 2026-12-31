@@ -42,7 +42,14 @@
   },
   "evidence": {
     "directory": "packages/providers/completeful",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "provider-contract-tests",
+    "tests": [
+      "packages/providers/completeful/test/catalog.test.mjs",
+      "packages/providers/completeful/test/openapi.test.mjs",
+      "packages/providers/completeful/test/provider.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

@@ -162,6 +162,7 @@ const embeddedGoRuntime = sdkPack.files
 const isEmbeddedGoRuntimeFile = (filePath) =>
   filePath === 'apps/agentsam-go-worker/README.md'
   || filePath === 'apps/agentsam-go-worker/LICENSE'
+  || filePath === 'apps/agentsam-go-worker/agentsam.package.json'
   || filePath === 'apps/agentsam-go-worker/runtime/go.mod'
   || filePath === 'apps/agentsam-go-worker/runtime/go.sum'
   || /^apps\/agentsam-go-worker\/runtime\/.+\.go$/.test(filePath);

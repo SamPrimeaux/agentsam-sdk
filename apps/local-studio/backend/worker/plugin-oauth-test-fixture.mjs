@@ -141,7 +141,10 @@ export function createPluginOAuthTestFixture(options = {}) {
       ) VALUES(?,?,?,'oauth','oauth',?,?,?,1,1,?)
     `).run(
       provider.id,provider.pluginKey,provider.provider,provider.connectUrl,
-      JSON.stringify({oauth_permissions:{
+      JSON.stringify({...(provider.provider==='cloudflare' && provider.pluginKey==='cloudflare' ? {
+        oauth_client_id:env.CLOUDFLARE_OAUTH_CLIENT_ID, oauth_authority:'cloudflare', token_auth_method:'none_pkce',
+        callback_url:'https://agentsam.example/api/connections/cloudflare/callback',
+      } : {}),oauth_permissions:{
         default_scopes:provider.defaults,
         available_scopes:provider.available,
         required_scopes:provider.required,

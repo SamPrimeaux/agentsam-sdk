@@ -366,7 +366,6 @@ async function seedKnownCloudflareResources(env, ownerId, connectionId, cloudfla
 export async function handleCloudflareConnectionRequest(request, env, options = {}) {
   const url = new URL(request.url);
   const pluginOAuthStore = options.pluginOAuthStore || env.pluginOAuthStore || null;
-  const client = resolveCloudflareOAuthClient(env);
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204 });
   }
@@ -415,11 +414,18 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     }
   }
 
+  // A hosted connector supplies its existing DB registration. Standalone
+  // hosts without that adapter retain the explicit environment compatibility path.
+  let registration;
+  try { registration = pluginOAuthStore?.resolveOAuthClient ? await pluginOAuthStore.resolveOAuthClient() : null; }
+  catch { return json({ ok: false, error: 'cloudflare_oauth_registration_unavailable', retryable: true }, 503); }
+  const clientId = pluginOAuthStore?.resolveOAuthClient ? registration?.clientId || '' : String(env.CLOUDFLARE_OAUTH_CLIENT_ID || '');
+  const client = resolveCloudflareOAuthClient(env, { clientId });
   if (!client.productionReady) {
     if (url.pathname === '/api/connections/cloudflare' && request.method === 'GET') {
       return json({
         ok: true,
-        ...cloudflareConnectionSafeStatus(env, null, ownerId),
+        ...cloudflareConnectionSafeStatus(env, null, ownerId, { clientId }),
       });
     }
     if (url.pathname === '/api/connections/cloudflare/start') {
@@ -430,6 +436,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         fixture: client.fixture,
       }, 503);
     }
+    if (pluginOAuthStore?.resolveOAuthClient) return json({ ok:false, error:'cloudflare_oauth_client_missing' },503);
   }
 
   if (!pluginOAuthStore) await ensureTables(env);
@@ -476,12 +483,12 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const connection = env.DB
       ? await loadCloudflareConnectionRecord(env, ownerId)
       : null;
-    return json({ ok: true, ...cloudflareConnectionSafeStatus(env, connection, ownerId) });
+    return json({ ok: true, ...cloudflareConnectionSafeStatus(env, connection, ownerId, { clientId }) });
   }
 
   if (url.pathname === '/api/connections/cloudflare/start' && request.method === 'GET') {
     const returnTo = resolveReturnTo(url);
-    const redirectUri = `${url.origin}${CLOUDFLARE_CALLBACK_PATH}`;
+    const redirectUri = registration?.redirectUri || `${url.origin}${CLOUDFLARE_CALLBACK_PATH}`;
     const capabilityParam = url.searchParams.get('capabilities') || url.searchParams.get('capability') || '';
     const packsParam = url.searchParams.get('packs') || url.searchParams.get('pack') || '';
     const requestedCapabilities = capabilityParam.split(',').map((value) => value.trim()).filter(Boolean);
@@ -517,6 +524,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         ownerId,
         providerKey: 'cloudflare',
         accountIdentifier: existingConnection.connectionId,
+        oauthClientId: clientId,
       })
       : [];
     if (alreadyGranted === null) {
@@ -561,6 +569,10 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       if (!reconnectRequired && (!credential?.bearerToken || credential.accountId !== existingConnection.connectionId))
         return json({ ok: false, error: 'cloudflare_credential_unavailable', retryable: true }, 503);
       if (credential?.bearerToken && credential.accountId === existingConnection.connectionId) {
+        const effectiveScopes = Array.isArray(credential.grantedScopes) ? credential.grantedScopes : alreadyGranted;
+        if (!selection.scopes.every(scope => effectiveScopes.includes(scope))) {
+          return json({ ok: false, error: 'cloudflare_grant_scope_changed', missing_scopes: selection.scopes.filter(scope => !effectiveScopes.includes(scope)) }, 409);
+        }
         // The host may reconcile stale materialized install rows without
         // writing a new OAuth grant or re-enabling user-disabled plugins.
         try { await pluginOAuthStore?.reconcileExistingGrant?.(ownerId); }
@@ -575,7 +587,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         return json({ ok: true, status: 'already_authorized', already_authorized: true,
           connection_id: existingConnection.connectionId,
           capabilities: selection.capabilities, packs: selection.packs,
-          plugin_keys: selection.pluginKeys || [], scopes: alreadyGranted,
+          plugin_keys: selection.pluginKeys || [], scopes: effectiveScopes,
           return_url: returnUrl,
           authorize_url: /^https?:\/\//i.test(returnUrl || '') ? returnUrl : browserHop.toString(),
         });
@@ -596,7 +608,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const saved = pluginOAuthStore
       ? await pluginOAuthStore.saveState({
           state,ownerId,verifier,returnTo,metadata:stateMetadata,
-          redirectUri,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+          redirectUri,clientId,
         }).then(()=>({ok:true}),error=>({ok:false,error:error?.message||"oauth_state_unavailable"}))
       : await saveOAuthState(env, { state,ownerId,verifier,returnTo,metadata:stateMetadata });
     if (!saved.ok) {
@@ -609,7 +621,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       }, 503);
     }
     const authorize = buildAuthorizeUrl({
-      clientId: String(env.CLOUDFLARE_OAUTH_CLIENT_ID),
+      clientId: clientId,
       redirectUri,
       state,
       codeChallenge: challenge,
@@ -648,6 +660,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       // this as an explicit 403 instead of redirecting into a misleading UI.
       return json({ ok: false, error: 'cloudflare_connection_forbidden' }, 403);
     }
+    if (registration && (stored.client_id !== clientId || stored.redirect_uri !== registration.redirectUri || `${url.origin}${url.pathname}` !== registration.redirectUri)) {
+      return settingsRedirect(url, 'error', 'cloudflare_oauth_registration_mismatch', stored.return_to || '');
+    }
     if (!ownerId) ownerId = stored.owner_id;
     if (stored.owner_id !== ownerId) {
       return settingsRedirect(url, 'error', 'cloudflare_connection_forbidden', stored.return_to || '');
@@ -669,8 +684,8 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const tokenParams = {
       grant_type: 'authorization_code',
       code,
-      redirect_uri: `${url.origin}${CLOUDFLARE_CALLBACK_PATH}`,
-      client_id: String(env.CLOUDFLARE_OAUTH_CLIENT_ID),
+      redirect_uri: registration?.redirectUri || `${url.origin}${CLOUDFLARE_CALLBACK_PATH}`,
+      client_id: clientId,
       code_verifier: stored.code_verifier,
     };
     const tokenRes = await fetch(CLOUDFLARE_OAUTH_TOKEN_URL, {
@@ -711,6 +726,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         ownerId,
         providerKey: 'cloudflare',
         accountIdentifier: accountSelection.accountId,
+        oauthClientId: clientId,
       });
       if (previouslyGrantedScopes === null) {
         return settingsRedirect(url, 'error', 'cloudflare_granted_scope_registry_unavailable', stored.return_to || '');
@@ -721,8 +737,12 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     // OAuth may omit 'scope' when the issued grant is identical to the
     // request. The only valid fallback is THIS saved PKCE state's scope set,
     // never current host defaults or a previous token's permissions.
-    const providerScopeStr = typeof tokens.scope === 'string' ? tokens.scope.trim() : '';
-    if (!providerScopeStr && requestedScopes.length === 0) {
+    const providerReportedScope = Object.hasOwn(tokens, 'scope');
+    if (providerReportedScope && (typeof tokens.scope !== 'string' || !tokens.scope.trim())) {
+      return settingsRedirect(url, 'error', 'cloudflare_token_scope_invalid', stored.return_to || '');
+    }
+    const providerScopeStr = providerReportedScope ? tokens.scope.trim() : '';
+    if (!providerReportedScope && requestedScopes.length === 0) {
       return settingsRedirect(url, 'error', 'oauth_requested_scopes_missing', stored.return_to || '');
     }
     const grantedScopeStr = providerScopeStr || requestedScopes.join(' ');
@@ -756,7 +776,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       expiresAt: tokens.expires_in
         ? Math.floor(Date.now() / 1000) + Number(tokens.expires_in)
         : null,
-      clientId: String(env.CLOUDFLARE_OAUTH_CLIENT_ID || ''),
+      clientId,
       capabilitySet,
       requestedPacks,
       requestedPluginKeys,
@@ -915,7 +935,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         try {
           const revokeParams = new URLSearchParams({
             token: cred.bearerToken,
-            client_id: String(env.CLOUDFLARE_OAUTH_CLIENT_ID),
+            client_id: clientId,
           });
           const revokeResponse = await fetch(CLOUDFLARE_OAUTH_REVOKE_URL, {
             method: 'POST',

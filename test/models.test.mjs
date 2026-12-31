@@ -22,6 +22,7 @@ function tempHome(t) {
 test('model inventory reports configured API providers without exposing credentials', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     discoverRemote: false,
     env: {
@@ -111,6 +112,7 @@ test('AI plugin discovery persists compact snapshots in the existing plugin row'
 test('static/reference metadata never invents hosted model availability', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: { OPENAI_API_KEY: 'secret-openai', OLLAMA_BASE_URL: 'http://127.0.0.1:11434' },
     fetchImpl: async () => response({ models: [] }),
@@ -126,6 +128,7 @@ test('static/reference metadata never invents hosted model availability', async 
 test('exact hosted model availability is verified against the provider inventory', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: { OPENAI_API_KEY: 'secret-openai', OLLAMA_BASE_URL: 'http://127.0.0.1:11434' },
     fetchImpl: async () => response({ models: [] }),
@@ -145,6 +148,7 @@ test('Gemini and xAI discovery keep per-key limits from provider metadata', asyn
   const home = tempHome(t);
   const seen = [];
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: {
       GEMINI_API_KEY: 'gem-key',
@@ -198,6 +202,7 @@ test('Cloudflare discovery is scoped to the loaded account and surfaces text-gen
   const seen = [];
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     curateWorkersAi: false,
     env: { CLOUDFLARE_API_TOKEN: 'secret-cf', CLOUDFLARE_ACCOUNT_ID: '44444444444444444444444444444444', OLLAMA_BASE_URL: 'http://127.0.0.1:11434' },
@@ -232,6 +237,7 @@ test('Cursor participates in machine inventory when CURSOR_API_KEY is configured
   const home = tempHome(t);
   const seen = [];
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: {
       CURSOR_API_KEY: 'cursor-secret-key',
@@ -273,6 +279,7 @@ test('missing Cursor credential skips discovery and does not fall back to anothe
   const home = tempHome(t);
   const seen = [];
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: {
       OPENAI_API_KEY: 'secret-openai',
@@ -296,6 +303,7 @@ test('missing Cursor credential skips discovery and does not fall back to anothe
 test('Cursor discovery failure stays attached to Cursor and does not invent OpenAI models', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     env: {
       CURSOR_API_KEY: 'bad-cursor-key',
@@ -319,6 +327,7 @@ test('Cursor discovery failure stays attached to Cursor and does not invent Open
 test('Workers AI curated allowlist intersects live Cloudflare discovery', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     curateWorkersAi: true,
     env: { CLOUDFLARE_API_TOKEN: 'secret-cf', CLOUDFLARE_ACCOUNT_ID: '44444444444444444444444444444444', OLLAMA_BASE_URL: 'http://127.0.0.1:11434' },
@@ -344,6 +353,7 @@ test('Workers AI curated allowlist intersects live Cloudflare discovery', async 
 test('studio vault credential plane never reads machine env when resolver is injected', async t => {
   const home = tempHome(t);
   const status = await collectModelsStatus({
+    disableOsStore: true,
     home,
     credentialPlane: 'studio_vault',
     includeLocal: false,

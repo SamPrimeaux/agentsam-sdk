@@ -105,7 +105,7 @@ export async function collectModelsStatus(options = {}) {
   const curateWorkersAi = options.curateWorkersAi !== false;
 
   const resolveCredential = options.resolveCredential
-    || ((providerId) => resolveProviderCredential(providerId, { env, home: options.home }));
+    || ((providerId) => resolveProviderCredential(providerId, { env, home: options.home, disableOsStore: options.disableOsStore }));
 
   const credentials = new Map();
   for (const provider of API_PROVIDERS) {
@@ -276,7 +276,7 @@ export function renderModelsStatus(status, { includeModels = true } = {}) {
   lines.push('  ' + statusMark(status.local?.online) + '  Ollama · ' + (status.local?.online ? 'on-device' : 'offline'));
   lines.push('', '  ' + pc.bold(all.length + ' distinct available models'));
   if (includeModels) {
-    for (const row of all) lines.push('    ' + row.model.provider + ' · ' + (row.model.label || row.model.provider_model_id) + ' · ' + modelInventoryHint(row));
+    for (const row of all) lines.push('    ' + row.model.provider + ' · ' + (row.model.label || row.model.provider_model_id) + (row.model.label && row.model.label !== row.model.provider_model_id ? ' (' + row.model.provider_model_id + ')' : '') + ' · ' + modelInventoryHint(row));
   }
   if (!all.length && (status.providers || []).some(p => !p.configured)) {
     lines.push('  Tip: Select your preferred provider to continue, or run agentsam providers.');

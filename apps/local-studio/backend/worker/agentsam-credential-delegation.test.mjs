@@ -384,3 +384,60 @@ test('KMS delegation requires an exact ceiling and keeps account subject', async
   assert.equal(widened.status,403);
   assert.equal((await widened.json()).error,'delegation_scope_exceeds_ceiling');
 });
+
+test('hosted workload exchange uses existing delegated authority, issuer keys and resource gate (ASRust refuses fallback)', async () => {
+  const { createHostedWorkloadExchange } = await import('./workload-federation-host.js');
+  const { createAccountOwnedD1OAuthStore } = await import('@inneranimalmedia/agentsam-identity/oauth/account-owned-d1-store');
+  const { generateIssuerSigningKey, importIssuerSigningKey } = await import('@inneranimalmedia/agentsam-identity/oauth/issuer-keys');
+  const { TOKEN_EXCHANGE_GRANT, JWT_TOKEN_TYPE, ACCESS_TOKEN_TYPE } = await import('@inneranimalmedia/agentsam-identity/oauth/workload-federation');
+  const { sqlite, env } = fixture(), t=Math.floor(Date.now()/1000);
+  const root=await authorizeAgentTeam(env,'acct-a',{scopes:['models.list'],delegationMaxTtlSeconds:300});
+  const issuer='https://studio.test', providerIssuer='https://token.actions.githubusercontent.com', audience='dedicated-exchange';
+  const key=await importIssuerSigningKey(await generateIssuerSigningKey({kid:'host-issuer'}));
+  const external=await importIssuerSigningKey(await generateIssuerSigningKey({kid:'github-key'}));
+  const config={issuer,inbound:[{issuer:providerIssuer,subject:'repo:example/project:ref:refs/heads/main',audience,
+    claims:{repository_id:'10',repository_owner_id:'20'},accountId:'acct-a',parentCredentialId:root.id,
+    subjectType:'account',subjectId:'acct-a',scopes:['models.list'],ttlSeconds:90}],
+    outbound:[{accountId:'acct-a',credentialId:root.id,subject:'workload:agent',audience:'openai-workloads',ttlSeconds:90}]};
+  // Same hosted nonce adapter and table shape used by client assertion replay.
+  sqlite.exec('CREATE TABLE oauth_state_nonces (id TEXT PRIMARY KEY, provider TEXT NOT NULL,state_hash TEXT NOT NULL,metadata_json TEXT,expires_at INTEGER,created_at INTEGER,consumed_at INTEGER)');
+  const store=createAccountOwnedD1OAuthStore(env.DB,{dcrOwner:{accountId:'acct-a'},dcrClientIdPrefix:'dcr_'});
+  const fetchImpl=async(url,init)=>{
+    assert.equal(url,'https://token.actions.githubusercontent.com/.well-known/jwks');
+    assert.equal(init.redirect,'error');
+    return Response.json(external.publicJwks);
+  };
+  const args={issuer,key,store,config,fetchImpl};
+  assert.equal(createHostedWorkloadExchange(env,{...args,config:null}),null);
+  assert.equal(createHostedWorkloadExchange(env,{...args,issuer:'https://another-issuer.test'}),null);
+  const exchange=createHostedWorkloadExchange(env,args);
+  const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+  const data=b64({alg:'RS256',kid:'github-key'})+'.'+b64({iss:providerIssuer,sub:config.inbound[0].subject,aud:audience,
+    iat:t,exp:t+35,jti:'fixture-unique-jti',repository_id:'10',repository_owner_id:'20'});
+  const jwt=data+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',external.signingKey,Buffer.from(data))).toString('base64url');
+  const request={grant_type:TOKEN_EXCHANGE_GRANT,subject_token:jwt,subject_token_type:JWT_TOKEN_TYPE,requested_token_type:ACCESS_TOKEN_TYPE,audience:issuer};
+  const minted=await exchange(request);
+  assert.match(minted.access_token,/^brk_/);
+  const fetched=sqlite.prepare('SELECT * FROM agentsam_api_credentials WHERE parent_credential_id=?').get(root.id);
+  assert.equal(fetched.account_id,'acct-a');assert.equal(fetched.parent_credential_id,root.id);
+  assert.ok(fetched.expires_at_unix<=t+35);
+  assert.equal((await gate(env,minted.access_token,'models.list')).ok,true);
+  assert.equal((await gate(env,minted.access_token,'models.invoke')).ok,false);
+  await assert.rejects(exchange(request),/not authorized/); // real OAuth nonce adapter replay check
+  const outbound={grant_type:TOKEN_EXCHANGE_GRANT,subject_token:root.secret_once,subject_token_type:ACCESS_TOKEN_TYPE,requested_token_type:JWT_TOKEN_TYPE,audience:'openai-workloads'};
+  const workload=await exchange(outbound);
+  const [h,c,s]=workload.access_token.split('.');
+  const pub=await crypto.subtle.importKey('jwk',key.publicJwks.keys[0],{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  assert.equal(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',pub,Buffer.from(s,'base64url'),Buffer.from(h+'.'+c)),true);
+  assert.equal(JSON.parse(Buffer.from(c,'base64url').toString()).iss,issuer);
+  assert.equal((await gate(env,workload.access_token,'models.list')).ok,false); // outbound JWT is not bridge credential
+  let calls=0;
+  const bound=createHostedWorkloadExchange({...env,ASRUST:{fetch:async(_,init)=>{
+    calls++;assert.equal(init.headers.authorization,'Bearer '+root.secret_once);
+    return new Response(null,{status:503});
+  }}},args);
+  await assert.rejects(bound(outbound),/unavailable/);assert.equal(calls,1);
+  await revokeStudioCredential(env,{accountId:'acct-a',credentialId:root.id});
+  await assert.rejects(exchange(outbound),/not authorized/);
+  assert.equal((await gate(env,minted.access_token,'models.list')).ok,false);
+});

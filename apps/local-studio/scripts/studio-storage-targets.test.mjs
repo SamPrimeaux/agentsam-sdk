@@ -45,3 +45,19 @@ test("S3 and Google Drive preferences are not misrepresented as tested storage a
   assert.equal(drive.status,"unknown");
   assert.equal(targets.find(t=>t.id==="cloudflare-r2").access,"not_configured");
 });
+
+test("a verified service with no inventory count is not displayed as empty",()=>{
+  const targets=projectSettingsStorageTargets(true,{
+    ok:true,account:{id:"cf_test"},
+    r2:{status:"connected",available:true,count:null},
+    images:{status:"connected",available:true},
+    stream:{status:"empty",available:true,count:0},
+  });
+  const find=id=>targets.find(t=>t.id===id);
+  for (const id of ["cloudflare-r2","cloudflare-images"]) {
+    assert.equal(find(id).access,"verified");
+    assert.match(find(id).detail,/count unavailable/);
+    assert.doesNotMatch(find(id).detail,/0 (buckets|images)/);
+  }
+  assert.match(find("cloudflare-stream").detail,/0 videos/);
+});

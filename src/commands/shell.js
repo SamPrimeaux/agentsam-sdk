@@ -27,7 +27,7 @@ import { consentOptions, identityLine } from '../ui/cli/terminal.js';
 import { renderCliError } from '../../packages/agentsam-errors/src/cli.js';
 import { diagnosticFromError, renderDiagnosticError, usageError, processError } from '../errors/index.js';
 import { createToolError } from '@inneranimalmedia/agentsam-errors';
-import { getModelRecord, mergeModelReference } from '../models/index.js';
+import { getModelRecord, mergeModelReference, resolveProviderPricing } from '../models/index.js';
 import { discoverProviderModels } from '../models/discovery.js';
 import { detectCliProject, findCliProjectRoot, readCliPreferences, updateCliPreferences } from '../lib/cli-preferences.js';
 import { buildContextEconomicsReport, renderContextEconomics } from './context-economics.js';
@@ -42,7 +42,7 @@ import { resolveProviderCredential } from '../lib/provider-credentials.js';
 import { getAccountProviderCredential } from './account-model-inventory.js';
 import { createLocalSession, loadScopedLocalSession, resolveSessionStorageRoot, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
-import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../lib/execution-approvals.js';
+import { executionApprovalRoute, grantExecutionApproval } from '../lib/execution-approvals.js';
 import { runWhoami } from './whoami.js';
 import { runCredentials } from './credentials.js';
 import { runCheatSheet } from './cheat-sheet.js';
@@ -52,6 +52,7 @@ import { runLogin, runLogout } from './account-auth.js';
 import { runHelp } from '../ui/cli/help.js';
 import { hydrateSecureCredentials } from '../security/local-vault.js';
 import { readAccountSession } from '../lib/account-session.js';
+import { hasSpendLimit } from '../agent/spend-control.js';
 import { createCliSpendController } from '../agent/cli-spend-control.js';
 import { startRuntimeRun, finishRuntimeRun, recordRuntimeCompaction } from '../local/runtime-store.js';
 import { tryResolveGitContext } from '../../packages/agentsam-repository/src/git-context.js';
@@ -343,14 +344,32 @@ export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys =
     ...(state.accountFetchImpl ? { accountFetchImpl: state.accountFetchImpl } : {}),
   });
   const excluded = new Set(excludedModelKeys);
-  const option = modelOptions(status).find((row) => row.model && !excluded.has(row.model.model_key));
+  const eligible = (row) => row.model && !excluded.has(row.model.model_key);
+  const scopedStatus = state.acpRunId || state.execCredentialSource === 'account_vault'
+    ? { ...status, availableModels: [], local: null }
+    : state.execCredentialSource === 'machine' ? { ...status, accountInventory: null } : status;
+  const candidates = [...modelOptions(scopedStatus), ...modelOptions(scopedStatus, { all: true })].filter(eligible);
+  const seen = new Set();
+  let option;
+  for (const candidate of candidates) {
+    if (seen.has(candidate.value)) continue;
+    seen.add(candidate.value);
+    if (state.spendControl && state.spendPolicy && hasSpendLimit(state.spendPolicy) && candidate.model.provider !== 'ollama') {
+      const priced = await state.spendControl.priced(candidate.model);
+      if (!resolveProviderPricing(priced) || !Number.isSafeInteger(priced.context_window) || priced.context_window <= 0) continue;
+    }
+    option = candidate;
+    break;
+  }
   if (!option?.model) {
     throw createToolError({
       tool: 'models',
       domain: 'model',
       reason: 'model_unavailable',
       stage: 'resolve',
-      message: 'No verified chat-capable model is available for the configured credentials.',
+      message: state.spendPolicy && hasSpendLimit(state.spendPolicy)
+        ? 'No verified chat model with a provable cost bound is available under the current spend policy. Choose a priced model or configure another provider.'
+        : 'No verified chat-capable model is available for the configured credentials.',
       remediation: { message: 'Add a provider with agentsam providers add <provider>, then retry.' },
     });
   }
@@ -364,6 +383,12 @@ export async function resolveModelForTurn(cwd, state) {
   const { preferences } = selected;
   const automatic = preferences.modelPreference === 'auto' || !preferences.modelPreference;
   let model = selected.model;
+  if (automatic && model && state.spendControl && state.spendPolicy && hasSpendLimit(state.spendPolicy) && model.provider !== 'ollama') {
+    const priced = await state.spendControl.priced(model);
+    if (!resolveProviderPricing(priced) || !Number.isSafeInteger(priced.context_window) || priced.context_window <= 0) {
+      model = await resolveAutomaticModel(cwd, state, [model.model_key]);
+    }
+  }
   if (!model && automatic) model = await resolveAutomaticModel(cwd, state);
 
   if (model.provider === 'ollama') {
@@ -386,7 +411,13 @@ export async function resolveModelForTurn(cwd, state) {
   }
 
   const accountCredentialResolver = state.resolveAccountProviderCredential || getAccountProviderCredential;
-  const accountCredential = await accountCredentialResolver(model.provider, {
+  // A credential-scoped inventory choice must retain its authority during execution.
+  // Hosted ACP always uses the account boundary; an explicitly local CLI choice
+  // may use its own machine key, but never skips account spend admission.
+  const requestedPlane = state.execCredentialSource || model.credential_plane;
+  if (state.acpRunId && state.execCredentialSource === 'machine') throw usageError('Hosted ACP cannot use machine-local provider credentials.', { command: 'agentsam exec' });
+  const plane = state.acpRunId ? 'account_vault' : requestedPlane;
+  const accountCredential = plane === 'machine' ? null : await accountCredentialResolver(model.provider, {
     home: state.home,
     env: state.env || process.env,
     credentialId: model.credential_id || model.credentialId || null,
@@ -399,6 +430,7 @@ export async function resolveModelForTurn(cwd, state) {
     // ambiguity, identity-store and transport failures must remain visible.
     throw new Error(accountCredential.error + ':' + model.provider);
   }
+  if (plane === 'account_vault' && (!accountCredential?.ok || !accountCredential.credential?.value)) throw new Error('account_provider_credential_unavailable:' + model.provider + ':' + (accountCredential?.error || 'not_configured'));
   const machineCredential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
   const credential = accountCredential?.ok && accountCredential.credential?.value
     ? accountCredential.credential
@@ -416,8 +448,8 @@ export async function resolveModelForTurn(cwd, state) {
     if (!live) {
       throw processError('selected_model_not_available_for_credential:' + model.provider + ':' + model.provider_model_id, { command: 'agentsam shell' });
     }
-    model = live;
-    updateCliPreferences(cwd, automatic ? { modelSnapshot: live } : { modelPreference: live.model_key, modelSnapshot: live });
+    model = { ...live, credential_plane: accountCredential?.ok ? 'account_vault' : 'machine', credential_id: credential.credential_id || null };
+    updateCliPreferences(cwd, automatic ? { modelSnapshot: model } : { modelPreference: model.model_key, modelSnapshot: model });
     return {
       preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier },
       model,
@@ -686,13 +718,15 @@ async function approveModelRequest(preflight, state) {
 }
 
 async function approveToolExecution(request, state) {
-  const sideEffects = request?.descriptor?.side_effects || 'none';
-  if (sideEffects === 'none') return true;
-  // `owner`: the signed-in account owner is running their own agent; their session is the approval.
-  if (state.execApprovalMode === 'owner') return true;
-  const key = toolApprovalKey(request.capability_id, request.input);
-  if (isExecutionApproved({ cwd: state.cwd, key }, { home: state.home })) return true;
-  if (!state.interactive && state.execApprovalMode !== 'prompt') {
+  const { status, sideEffects, key } = executionApprovalRoute(request, state);
+  if (status === 'denied') throw createToolError({
+    tool: request?.capability_id || 'tool',
+    reason: 'tool_permission_denied',
+    stage: 'authorize',
+    message: 'Tool execution denied: missing or unrecognized side-effect declaration.',
+  });
+  if (status === 'approved') return true;
+  if (status === 'pending') {
     const pending = createToolError({
       tool: request.capability_id,
       reason: 'tool_approval_required',
@@ -815,17 +849,18 @@ async function ensureShellHookExperience(state) {
 
 async function runInteractiveModelTurn(prompt, state) {
   const hookExperience = await ensureShellHookExperience(state);
+  const spendControl = await createCliSpendController(state);
+  if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
+  const spendPolicy = spendControl ? await spendControl.policy() : null;
+  const modelState = { ...state, spendControl, spendPolicy };
   const resolved = await resolveModelForTurn(state.cwd, state.execModelKey || state.execReasoningEffort || state.execServiceTier
-    ? { ...state, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
+    ? { ...modelState, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
         ...(state.execModelKey ? {model_key:state.execModelKey} : {}),
         ...(state.execReasoningEffort ? {reasoning_effort:state.execReasoningEffort} : {}),
         ...(state.execServiceTier ? {requested_service_tier:state.execServiceTier} : {}),
       } }
-    : state);
+    : modelState);
   const { preferences, model, credential } = resolved;
-  const spendControl = await createCliSpendController(state);
-  if ((state.requireSpendControl || state.acpRunId) && !spendControl) throw new Error('spend_control_required');
-  if (spendControl) await spendControl.policy();
   const provider = createProviderAdapter({
     spendControl,
     modelRecord: model,
@@ -947,7 +982,8 @@ async function runInteractiveModelTurn(prompt, state) {
     authorizeProcedure: async request => (await approveToolExecution({
       capability_id: 'workflow.execute',
       input: { id: request.id, version: request.version, input_sha256: request.input_sha256 },
-      descriptor: { side_effects: request.effect === 'read' ? 'none' : 'project-write' },
+      descriptor: { side_effects: request.effect === 'read' ? 'none'
+        : ['local_write', 'project_write', 'export', 'external_action'].includes(request.effect) ? 'project-write' : undefined },
     }, state)) === true,
   }) : null;
   const capabilityAdapter = createCapabilityAdapter({
@@ -1038,7 +1074,8 @@ async function runInteractiveModelTurn(prompt, state) {
         state.turnOneCaptured = true;
       },
       beforeRequest: (preflight) => approveModelRequest(preflight, state),
-      beforeTool: (request) => approveToolExecution(request, state),
+      beforeTool: (request) => capabilityAdapter.delegatesAuthorization(request.capability_id)
+        ? true : approveToolExecution(request, state),
       emit(event) {
         presenter.handle(event);
         if (event?.type === 'usage.snapshot') state.usageSnapshot = event.payload;
@@ -1539,15 +1576,19 @@ export async function runShell(argv = [], options = {}) {
     const value = (name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1]; };
     const promptFile = value('--prompt-file');
     const directPrompt = value('--prompt');
-    if (Boolean(promptFile) === Boolean(directPrompt)) throw new TypeError('exec requires exactly one of --prompt-file or --prompt');
+    if (Boolean(promptFile) === Boolean(directPrompt)) throw usageError('Supply exactly one of --prompt-file or --prompt. For interactive work, run agentsam shell.', { command: 'agentsam exec --prompt <text>' });
     const requestedCwd = value('--cwd');
     const modelKey = value('--model');
     const approvalMode = value('--approval-mode') || 'pending';
+    const credentialSource = value('--credential-source');
+    if (credentialSource && !['machine', 'account_vault'].includes(credentialSource)) throw usageError('credential-source must be machine or account_vault', { command: 'agentsam exec' });
+    state.execCredentialSource = credentialSource;
     const expectedAccount = value('--expected-account');
     const acpRunId = value('--acp-run-id');
     const requestedSessionId = value('--session-id');
     if (expectedAccount || acpRunId) {
       if (!expectedAccount || !/^[A-Za-z0-9_-]{1,128}$/.test(expectedAccount) || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId)) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
+      if (credentialSource === 'machine') throw usageError('Hosted ACP cannot use machine-local provider credentials.', { command: 'agentsam exec' });
       if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
       state.expectedAccount = expectedAccount;
@@ -1563,7 +1604,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--credential-source', '--expected-account', '--acp-run-id', '--session-id', '--skill', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json' || argv[i] === '--require-spend-control') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
@@ -1594,8 +1635,9 @@ export async function runShell(argv = [], options = {}) {
     const selectedSkill = value('--skill');
     if (selectedSkill) state.execSkill = await resolveExecutionSkill(selectedSkill, new SkillRegistry({ home: state.home }));
     const json = argv.includes('--json');
-    // A headless call cannot click an approval dialog. Existing project grants
-    // and host authorization still apply; unapproved side effects fail closed.
+    // A headless call cannot click an approval dialog. Local exact project
+    // grants apply only to non-hosted runs; owner identity never implies consent.
+    // Hosted ACP side effects require separate, run-bound authorization.
     if (json) state.write = () => {};
     const result = await runInteractiveModelTurn(prompt, state);
     if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw processError('acp_agent_result_missing', { command: 'agentsam shell' });
@@ -1626,6 +1668,7 @@ export async function runShell(argv = [], options = {}) {
     return { exitCode: result.exitCode || (result.handled ? 0 : 2) };
   }
   if (sub) throw usageError(`unknown shell option: ${sub}`, { command: 'agentsam shell' });
+  if (options.skill) state.execSkill = await resolveExecutionSkill(options.skill, new SkillRegistry({ home: state.home }));
 
   if (state.session) {
     state.cwd = path.resolve(state.session.cwd || state.cwd);

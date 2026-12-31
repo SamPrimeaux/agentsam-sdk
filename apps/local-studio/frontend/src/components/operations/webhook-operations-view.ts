@@ -48,7 +48,7 @@ export function deliveryStatusLabel(status: string, attemptCount: number): strin
 }
 
 export function statusTone(status: string): "success" | "error" | "neutral" | "warning" {
-  if (status === "delivered" || status === "succeeded") return "success";
+  if (status === "delivered" || status === "succeeded" || status === "processed") return "success";
   if (status === "failed") return "error";
   if (status === "queued" || status === "processing" || status === "unknown") return "warning";
   return "neutral";
@@ -87,6 +87,9 @@ export function operationErrorMessage(status: number, code?: unknown): string {
     case "database_unavailable": return "Operations storage is temporarily unavailable. Try refreshing.";
     case "webhook_limit_reached": return "You can create up to 10 webhooks. Retire an existing destination first.";
     case "webhook_event_not_supported": return "One or more selected events are not supported. Refresh the event catalog.";
+    case "webhook_secret_invalid": return "Enter a valid signing secret from your provider.";
+    case "webhook_provider_rotation_required": return "Rotate the secret in your provider, then paste the replacement in Edit.";
+    case "webhook_update_conflict": return "This endpoint changed. Refresh and retry the edit.";
     case "webhook_secret_unavailable": return "The configured signing secret is unavailable. Review the webhook authentication settings.";
     case "destination_https_required": return "Use a public HTTPS destination.";
   }

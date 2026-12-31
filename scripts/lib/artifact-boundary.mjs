@@ -3,7 +3,7 @@
  * Findings contain paths and rule names only, never matching bytes. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { scanTextForSecrets } from '../../src/lib/deploy/secret-scan.js';
+import { scanTextForSecrets, scanAssignedSecrets } from '../../src/lib/deploy/secret-scan.js';
 
 const PUBLIC_EXTENSIONS = new Set([
   '.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.png',
@@ -51,6 +51,9 @@ function contentRules(text, relative, surface) {
   // The canonical private Worker artifact verifier uses this schema symbol
   // as a positive witness. It must never occur in a public client bundle.
   if (surface === 'public' && /\bCreateKeyRequestSchema\b/.test(text)) labels.add('private-asrust-codec');
+  // Detect literal Cloudflare/IAM/Vault assignments in every distributed text file,
+  // not just public frontend bundles and dotenv files.
+  for (const finding of scanAssignedSecrets(text, { filename: relative })) labels.add(finding.label);
   if (surface === 'public' || /^\.env\.|^\.dev\.vars\./.test(path.basename(relative))) {
     for (const finding of scanTextForSecrets(text, { filename: surface === 'public' ? relative : '' })) labels.add(finding.label);
     if (/(?:\/\/[#@]|\/\*[#@])\s*sourceMappingURL\s*=\s*data:application\/json(?:;[^,\s]*)?,[^\s]{32,}/i.test(text)) labels.add('inline-source-map');
@@ -79,7 +82,7 @@ export function inspectArtifactBoundary(root, { surface = 'public', files } = {}
     if (stat.isSymbolicLink() || !stat.isFile()) { record(relative, 'non-regular-file'); return; }
     checked++;
     const ext = path.extname(relative).toLowerCase();
-    if (!TEXT_EXTENSIONS.has(ext) && !PUBLIC_EXACT.has(relative) && !/^\.env\./.test(path.basename(relative))) return;
+    if (!TEXT_EXTENSIONS.has(ext) && !PUBLIC_EXACT.has(relative) && !/^\.(?:env|dev\.vars)\./.test(path.basename(relative))) return;
     if (stat.size > MAX_SCAN_BYTES) { record(relative, 'unscanned-large-text'); return; }
     for (const label of contentRules(fs.readFileSync(file, 'utf8'), relative, surface)) record(relative, label);
   };

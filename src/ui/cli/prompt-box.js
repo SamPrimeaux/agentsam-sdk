@@ -38,7 +38,12 @@ export function windowFor(total, selected, rows = MENU_ROWS, offset = 0) {
 export function renderStatusLine({ model = 'auto', cwd = '', reasoning, processing, cols = 80, color = true, brand: brandInput = null } = {}) {
   const brand = resolveCliBrandProfile(brandInput);
   const origin = '  ' + [model, reasoning && reasoning !== 'auto' ? 'effort ' + reasoning : '', processing && processing !== 'default' ? processing : '', cwd].filter(Boolean).join(' · ');
-  const right = cols >= 55 ? '← agent prompt · ? for shortcuts  ' : cols >= 24 ? '/ · ?  ' : '';
+  // A split-pane terminal should prioritize actual execution context over
+  // instructional chrome. Choose the fullest hint that leaves that context
+  // intact, then fall back to a compact keyboard hint at small widths.
+  const hints = ['← agent prompt · ? for shortcuts  ', '/ · ?  ', '?  '];
+  const right = hints.find(hint => visibleWidth(origin) + visibleWidth(hint) + 2 <= cols)
+    || (cols >= 24 ? '?  ' : '');
   const left = fitVisible(origin, Math.max(0, cols - visibleWidth(right) - (right ? 2 : 0)));
   const gap = Math.max(0, cols - visibleWidth(left) - visibleWidth(right));
   return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, TERMINAL_FOREGROUND, color);

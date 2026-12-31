@@ -12,6 +12,19 @@ function strings(values) {
     .filter(Boolean))];
 }
 
+/**
+ * A refresh cannot authorize new permissions. An absent scope field means the
+ * previous authorization is unchanged (RFC 6749 §5.1). An explicit field is
+ * authoritative for narrowing effective permissions, including an empty set.
+ */
+export function reconcileCloudflareRefreshScopes(previousScopes, tokenResponse) {
+  const previous = strings(previousScopes);
+  if (!Object.hasOwn(tokenResponse, 'scope')) return previous;
+  if (typeof tokenResponse.scope !== 'string') return [];
+  const reported = new Set(tokenResponse.scope.split(/[\s,]+/).filter(Boolean));
+  return previous.filter(scope => reported.has(scope));
+}
+
 function normalizePermissions(values) {
   const rows = new Map();
   for (const item of Array.isArray(values) ? values : []) {
@@ -245,6 +258,7 @@ export async function activeGrantedScopes(permissionRegistry, {
   ownerId,
   providerKey = 'cloudflare',
   accountIdentifier = '',
+  oauthClientId,
 } = {}) {
   if (!ownerId || !accountIdentifier) return null;
   const reader = permissionRegistry?.getActiveGrantedScopes;
@@ -254,6 +268,7 @@ export async function activeGrantedScopes(permissionRegistry, {
       ownerId,
       providerKey,
       accountIdentifier,
+      ...(oauthClientId ? { oauthClientId } : {}),
     });
     if (values == null) return null;
     return strings(Array.isArray(values) ? values : String(values).split(/\s+/));

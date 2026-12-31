@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../src/lib/execution-approvals.js';
+import { executionApprovalRoute, grantExecutionApproval, isExecutionApproved, toolApprovalKey } from '../src/lib/execution-approvals.js';
 
 function tempHome(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-approval-home-'));
@@ -46,4 +46,56 @@ test('terminal argument changes and resource mutating inputs require separate ap
    toolApprovalKey('project.delete',{id:'b',confirm_id:'b'}));
  assert.notEqual(toolApprovalKey('agentsam_d1_create',{name:'test-a',confirm_name:'test-a'}),
    toolApprovalKey('agentsam_d1_create',{name:'test-b',confirm_name:'test-b'}));
+});
+
+test('unknown or missing effect declarations are denied even with a local saved grant or owner mode', t => {
+  const home = tempHome(t);
+  const cwd = home;
+  const capability_id = 'workspace.write';
+  const input = { path: 'file.js', content: 'x' };
+  grantExecutionApproval({ cwd, key: toolApprovalKey(capability_id, input) }, { home });
+  for (const descriptor of [undefined, {}, { side_effects: null }, { side_effects: '' },
+    { side_effects: 'unknown' }, { side_effects: 'unexpected-effect' }, { side_effects: [] }]) {
+    for (const execApprovalMode of ['owner', 'pending', 'prompt']) {
+      assert.equal(executionApprovalRoute({ capability_id, input, descriptor },
+        { cwd, home, execApprovalMode, interactive: true }).status, 'denied');
+    }
+  }
+  assert.equal(executionApprovalRoute({ descriptor: { side_effects: 'none' } }).status, 'denied');
+});
+
+test('owner authentication cannot replace action consent; explicit reads and exact local grants remain available', t => {
+  const home = tempHome(t);
+  const cwd = home;
+  const request = { capability_id: 'workspace.write', input: { path: 'file.js', content: 'x' },
+    descriptor: { side_effects: 'filesystem-write' } };
+  const owner = { cwd, home, execApprovalMode: 'owner', interactive: false };
+  assert.equal(executionApprovalRoute(request, owner).status, 'pending');
+  assert.equal(executionApprovalRoute(request, { ...owner, interactive: true }).status, 'prompt');
+  assert.equal(executionApprovalRoute(request, { ...owner, execApprovalMode: 'prompt' }).status, 'prompt');
+  assert.equal(executionApprovalRoute({ ...request, capability_id: 'workspace.read',
+    descriptor: { side_effects: 'none' } }, owner).status, 'approved');
+  grantExecutionApproval({ cwd, key: toolApprovalKey(request.capability_id, request.input) }, { home });
+  assert.equal(executionApprovalRoute(request, owner).status, 'approved');
+  assert.equal(executionApprovalRoute({ ...request, input: { ...request.input, content: 'changed' } }, owner).status, 'pending');
+  assert.equal(executionApprovalRoute(request, { ...owner, cwd: path.join(cwd, 'other') }).status, 'pending');
+});
+
+test('hosted ACP approval does not inherit local saved grants or local prompt authority', t => {
+  const home = tempHome(t);
+  const cwd = home;
+  const request = { capability_id: 'workspace.write', input: { path: 'file.js', content: 'x' },
+    descriptor: { side_effects: 'filesystem-write' } };
+  grantExecutionApproval({ cwd, key: toolApprovalKey(request.capability_id, request.input) }, { home });
+  const state = { cwd, home, acpRunId: 'arun_example', execApprovalMode: 'pending' };
+  assert.equal(executionApprovalRoute(request, state).status, 'pending');
+  assert.equal(executionApprovalRoute(request, { ...state, interactive: true, execApprovalMode: 'owner' }).status, 'pending');
+});
+
+test('SuperBash grants bind all inputs, including execution options', () => {
+  const source = { script: 'echo one', relativeCwd: 'src', timeoutMs: 1000 };
+  const key = toolApprovalKey('sam.superbash', source);
+  assert.notEqual(key, toolApprovalKey('sam.superbash', { ...source, timeoutMs: 2000 }));
+  assert.notEqual(key, toolApprovalKey('sam.superbash', { ...source, scriptArtifactRef: 'artifact' }));
+  assert.equal(key, toolApprovalKey('sam.superbash', { timeoutMs: 1000, relativeCwd: 'src', script: 'echo one' }));
 });

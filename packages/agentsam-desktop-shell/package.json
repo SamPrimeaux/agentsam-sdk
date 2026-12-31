@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-desktop-shell",
-  "version": "2.6.24",
+  "version": "2.6.25",
   "description": "Native AgentSam desktop application shell with Tauri packaging, macOS system menus and permission integration, Swift companion surfaces, runtime sidecars, deep links, and desktop update delivery. Independent project; not affiliated with Tauri.",
   "type": "module",
   "scripts": {

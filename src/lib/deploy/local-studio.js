@@ -45,25 +45,6 @@ export function resolveLocalStudioDeployable(cwd = process.cwd()) {
   };
 }
 
-export function loadOptionalCloudflareEnv(appRoot) {
-  const file = path.join(appRoot, '.env.cloudflare');
-  if (!fs.existsSync(file)) return { loaded: false, vars: {} };
-  const vars = {};
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq < 1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    vars[key] = value;
-  }
-  return { loaded: true, vars };
-}
-
 function hashFile(file) {
   const h = crypto.createHash('sha256');
   h.update(fs.readFileSync(file));
@@ -74,6 +55,9 @@ function walkFiles(dir, acc = []) {
   if (!fs.existsSync(dir)) return acc;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.name === 'node_modules' || ent.name === '.output' || ent.name === '.wrangler' || ent.name === '.git') continue;
+    // Local credential material is never a deployment input, even if present.
+    if (/^\.(?:env|dev\.vars)(?:\.|$)/i.test(ent.name) && !/\.(?:example|sample|template)$/i.test(ent.name)) continue;
+    if (['.npmrc', '.netrc', 'credentials.json', 'service-account.json'].includes(ent.name.toLowerCase())) continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) walkFiles(full, acc);
     else acc.push(full);
@@ -153,19 +137,18 @@ export async function runLocalStudioDeploy({
   if (path.resolve(cwd) === target.repoRoot && !target.wranglerConfig.endsWith(path.join('backend', 'wrangler.jsonc')) && !target.wranglerConfig.endsWith('backend/wrangler.jsonc')) {
     throw new Error('refusing generic repo-root wrangler deploy');
   }
-  const envFile = loadOptionalCloudflareEnv(target.appRoot);
   const fingerprint = computeDeployFingerprint(target.repoRoot);
   const baseline = readBaselineFingerprint(target.appRoot);
   const gitInfo = inspectDeployGit(target.repoRoot);
   const wranglerText = fs.readFileSync(target.wranglerConfig, 'utf8');
-  const healthOrigin = resolveHealthOrigin({ env: { ...process.env, ...envFile.vars }, wranglerConfigText: wranglerText });
+  const healthOrigin = resolveHealthOrigin({ env: process.env, wranglerConfigText: wranglerText });
   const plan = {
     provider: 'cloudflare',
     app: 'local-studio',
     wranglerConfig: path.relative(target.repoRoot, target.wranglerConfig).split(path.sep).join('/'),
     wranglerArgs: target.wranglerArgs,
     cwd: path.relative(target.repoRoot, target.appRoot).split(path.sep).join('/') || '.',
-    envLoaded: envFile.loaded,
+    envLoaded: false,
     fingerprint,
     baseline,
     skip: Boolean(baseline && baseline === fingerprint && !dryRun && !planOnly),
@@ -182,7 +165,6 @@ export async function runLocalStudioDeploy({
   if (!skipSecretScan) {
     plan.secretScan = assertNoDeploySecrets([
       target.wranglerConfig,
-      path.join(target.appRoot, '.env.cloudflare.example'),
       path.join(target.appRoot, 'backend/worker/index.js'),
       path.join(target.repoRoot, 'packages/connectors/cfoa/src/index.js'),
     ]);
@@ -224,7 +206,7 @@ export async function runLocalStudioDeploy({
     plan.git.equal = plan.git.head === plan.git.originMain;
   }
 
-  const env = { ...process.env, ...envFile.vars };
+  const env = { ...process.env };
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const lock = spawnSync(npmCmd, ['run', 'verify:npm10-lock'], { cwd: target.appRoot, env, encoding: 'utf8', shell: process.platform === 'win32' });
   if (lock.status !== 0) throw new Error(lock.stderr || lock.stdout || 'verify:npm10-lock failed');

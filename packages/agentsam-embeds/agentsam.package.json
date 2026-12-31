@@ -42,7 +42,13 @@
   },
   "evidence": {
     "directory": "packages/agentsam-embeds",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "portable-embed-and-customer-portal-contract-tests",
+    "tests": [
+      "packages/agentsam-embeds/test/embeds.test.mjs",
+      "packages/agentsam-embeds/test/customer-account-portal.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

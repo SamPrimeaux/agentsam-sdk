@@ -26,3 +26,20 @@ export function startAnalyticsRequest<T>(
     .then((value) => finish(() => callbacks.success(value as T)), (error) => finish(() => callbacks.failure(error)));
   return () => finish(() => controller.abort());
 }
+
+/** Keep a bounded component-owned cache of successful, exactly keyed read
+ * models. Never persist it or cache failed/unauthorized responses. */
+export function rememberAnalyticsModel<T>(
+  cache: ReadonlyMap<string, T>, key: string, model: T, limit = 12,
+): Map<string, T> {
+  const next = new Map(cache);
+  next.delete(key);
+  next.set(key, model);
+  while (next.size > Math.max(1, limit)) next.delete(next.keys().next().value!);
+  return next;
+}
+export function forgetAnalyticsModel<T>(cache: ReadonlyMap<string, T>, key: string): Map<string, T> {
+  const next = new Map(cache);
+  next.delete(key);
+  return next;
+}

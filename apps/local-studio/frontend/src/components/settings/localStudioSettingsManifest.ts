@@ -113,16 +113,6 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       ],
     },
     {
-      id: "git-prs",
-      label: "Git & PRs",
-      group: "Developer",
-      description: "Repository connection, GitHub App installation and pull-request verification.",
-      icon: "git",
-      views: [
-        { id: "github-app", label: "GitHub App" },
-      ],
-    },
-    {
       id: "codebase",
       label: "Codebase",
       group: "Developer",
@@ -170,7 +160,7 @@ const settingsUnits = new Map(
 
 /** Resolve historical unit names without changing the public settings route IDs. */
 export function normalizeSettingsUnit(value: string | undefined): SettingsUnitId {
-  if (value === "integrations") return "customize";
+  if (value === "integrations" || value === "git-prs") return "customize";
   return settingsUnits.has(value as SettingsUnitId)
     ? (value as SettingsUnitId)
     : "general";
@@ -182,7 +172,7 @@ export function normalizeSettingsView(
   requestedView?: string,
 ): string | undefined {
   const unit = settingsUnits.get(normalizeSettingsUnit(unitId));
-  const view = unitId === "integrations"
+  const view = unitId === "integrations" || unitId === "git-prs"
     ? "plugins"
     : unit?.id === "customize" && requestedView === "panels"
       ? "apps"
@@ -192,5 +182,5 @@ export function normalizeSettingsView(
 
 /** The administrative rail, embedded panes and legacy links use one manifest. */
 export function settingsUnitDefinition(value: string) {
-  return settingsUnits.get(value === "integrations" ? "customize" : value as SettingsUnitId);
+  return settingsUnits.get(value === "integrations" || value === "git-prs" ? "customize" : value as SettingsUnitId);
 }

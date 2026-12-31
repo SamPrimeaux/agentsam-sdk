@@ -28,6 +28,14 @@ test('home screen fills every row above the prompt area and centers the mark', (
   }
 });
 
+test('idle artwork has a restrained theme tone and preserves the exact authored mark', () => {
+  const out = renderHomeScreen({ version: '2.6.24', cwd: '~/demo', cols: 100, rows: 30 });
+  assert.match(out, /\x1b\[38;2;136;136;136m/);
+  assert.doesNotMatch(out, /\x1b\[38;2;34;211;200m/);
+  const mark = pickMark(100, 30);
+  for (const row of mark) assert.ok(strip(out).includes(row));
+});
+
 test('plain output carries no escape codes and names the product and version', () => {
   const out = renderHomeScreen({ version: '1.2.3', cwd: '~/demo', cols: 100, rows: 30, color: false });
   assert.equal(out.includes('\x1b'), false);
