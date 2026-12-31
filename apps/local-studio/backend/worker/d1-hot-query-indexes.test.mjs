@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { listPluginTools } from '../../../../src/plugins/registry.js';
+import { listPluginTools } from '@inneranimalmedia/agentsam-sdk/plugins';
 
 const migration = readFileSync(new URL('../migrations/1506_d1_hot_query_indexes.sql', import.meta.url), 'utf8');
 const rollback = readFileSync(new URL('../migrations-rollback/1506_d1_hot_query_indexes.rollback.sql', import.meta.url), 'utf8');
