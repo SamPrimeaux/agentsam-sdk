@@ -38,6 +38,8 @@ const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p) || retiredP
 
 const clean = (v) => String(v ?? '').trim();
 const cache = new WeakMap();
+const oauthSchemaReadyUntil = new WeakMap();
+const OAUTH_SCHEMA_TTL_MS = 30_000;
 const declaredHost = (origin) => appManifest.hosts?.find(h => h.origin === origin && h.role === 'production');
 /**
  * Public body stays generic (no configuration is disclosed to callers). The reason is a fixed,
@@ -73,17 +75,20 @@ function configured(env) {
 /** Require the account-owned hosted schema before serving any RC OAuth route. */
 export async function isAccountOwnedOAuthSchemaReady(db) {
   if (!db || typeof db.prepare !== 'function') return false;
-  const [schema, registrant] = await Promise.all([
-    db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('oauth_clients', 'oauth_authorizations')").all(),
-    db.prepare("SELECT id FROM accounts WHERE id = ? AND type = 'system' AND status = 'active' LIMIT 1")
-      .bind(CONFIG.registrant_account_id).first(),
-  ]);
+  // Account activation is mutable security state and must be read on every
+  // request. DDL is deployment-scoped and additive during rolling upgrades.
+  // Do not share pending D1 promises across Worker request contexts.
+  const registrant = await db.prepare("SELECT id FROM accounts WHERE id = ? AND type = 'system' AND status = 'active' LIMIT 1")
+    .bind(CONFIG.registrant_account_id).first();
+  if (!registrant) return false;
+  if ((oauthSchemaReadyUntil.get(db) || 0) > Date.now()) return true;
+  // Table names are unique; stop once both definitions have been found.
+  const schema = await db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('oauth_clients', 'oauth_authorizations') LIMIT 2").all();
   const ddl = new Map((schema?.results || []).map((row) => [String(row.name || ''), String(row.sql || '')]));
   const has = (sql, column) => sql.includes(column);
   const clients = ddl.get('oauth_clients') || '';
   const authorizations = ddl.get('oauth_authorizations') || '';
-  return Boolean(registrant)
-    && has(clients, 'owner_account_id')
+  const ready = has(clients, 'owner_account_id')
     && has(clients, 'cimd_auth_metadata_json')
     && has(clients, 'private_key_jwt')
     && !has(clients, 'tenant_id')
@@ -91,6 +96,9 @@ export async function isAccountOwnedOAuthSchemaReady(db) {
     && has(authorizations, 'client_pk')
     && has(authorizations, 'resource_id')
     && !has(authorizations, 'tenant_id');
+  // Failed/missing schemas are never cached; retry after migration.
+  if (ready) oauthSchemaReadyUntil.set(db, Date.now() + OAUTH_SCHEMA_TTL_MS);
+  return ready;
 }
 
 async function build(env, origin, { readSession, loginPath }, key, consentKey, authority) {

@@ -1,8 +1,7 @@
 /**
  * Load budget, 10k concurrent users: session resolution runs on every
- * authenticated request. It must cost the session row plus at most one
- * schema probe — not one probe per optional column (~11 statements
- * before the row itself, as before).
+ * authenticated request. A current schema requires only the session row,
+ * including fresh database binding wrappers. Legacy fallback may probe.
  */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,7 +22,7 @@ function countingDb(sqlite, stats) {
 }
 
 describe('session resolution statement budget', () => {
-  it('getSession costs one schema probe plus the session row, then zero probes', async () => {
+  it('getSession costs exactly one row lookup on current schema', async () => {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(`
       CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT,
@@ -49,13 +48,40 @@ describe('session resolution statement budget', () => {
     const resolved = await adapter.getSession(session.id);
     assert.equal(resolved.user_id, 'au_test');
     const probes = stats.filter(sql => sql.includes('pragma_table_info'));
-    assert.ok(probes.length <= 1, `expected at most 1 schema probe, saw ${probes.length}: ${stats.join(' | ')}`);
-    assert.ok(stats.length <= 2, `expected <=2 statements, saw ${stats.length}`);
+    assert.equal(probes.length, 0);
+    assert.equal(stats.length, 1);
 
-    // 10k further resolutions in the same isolate: no probes at all.
+    // 10k fresh binding wrappers: no schema probes, no reliance on WeakMap identity.
     stats.length = 0;
-    for (let i = 0; i < 10_000; i += 1) await adapter.getSession(session.id);
+    for (let i = 0; i < 10_000; i += 1) await createIamCompatIdentityAdapter(countingDb(sqlite, stats)).getSession(session.id);
     assert.equal(stats.filter(sql => sql.includes('pragma_table_info')).length, 0);
     assert.equal(stats.length, 10_000, 'exactly one statement per session resolution');
   });
+});
+
+it('old session schemas fall back to an allowlisted projection and do not expose new private columns', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE auth_sessions (id TEXT PRIMARY KEY,user_id TEXT,email TEXT,provider TEXT,
+      provider_subject TEXT,display_name TEXT,expires_at INTEGER,revoked_at INTEGER,
+      created_at INTEGER,last_active_at INTEGER,type TEXT,internal_secret TEXT);
+    INSERT INTO auth_sessions (id,user_id,expires_at,type,internal_secret)
+      VALUES ('session','user',unixepoch()+3600,'browser','must-never-escape');
+  `);
+  const stats = [];
+  const adapter = createIamCompatIdentityAdapter(countingDb(sqlite, stats));
+  const row = await adapter.getSession('session');
+  assert.equal(row.user_id, 'user');
+  assert.equal(Object.hasOwn(row, 'internal_secret'), false);
+  assert.equal(stats.filter(sql => sql.includes('pragma_table_info')).length, 1);
+  assert.ok(stats.every(sql => !/SELECT\s+\*/i.test(sql)));
+  sqlite.exec("UPDATE auth_sessions SET revoked_at=unixepoch() WHERE id='session'");
+  assert.equal(await adapter.getSession('session'), null);
+});
+
+it('transport errors do not turn into schema fallbacks', async () => {
+  const adapter = createIamCompatIdentityAdapter({
+    prepare() { throw new Error('D1_ERROR: database unavailable'); },
+  });
+  await assert.rejects(adapter.getSession('session'), /database unavailable/);
 });

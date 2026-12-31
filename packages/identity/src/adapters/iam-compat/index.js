@@ -4,7 +4,7 @@ import { IdentitySchemaError, IDENTITY_STORE_SCHEMA_VERSION } from '../../contra
 import { toUnixSeconds } from '../../core/account-security.js';
 import { newAccountIdentityId, newAuthUserId, newSessionId, newAuthEventId, nowUnix } from '../cloudflare-d1/ids.js';
 import { createAccountSecurityStore } from '../account-security-store.js';
-import { getColumnInfo, getTableColumns, hasColumn, normalizeRevokeReason, timestampForColumn } from '../column-support.js';
+import { getTableColumns, hasColumn, normalizeRevokeReason, timestampForColumn } from '../column-support.js';
 import { DEFAULT_COMPANY_ID, DEFAULT_COMPANY_SLUG, normalizeCompanyRow } from '../../contracts/company.js';
 
 async function runStatements(db, statements) {
@@ -74,7 +74,8 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
           resolvedAccountId ||= userId;
         }
         const outcome = status === 'ok' ? 'ok' : 'failed';
-        const createdAtInfo = await getColumnInfo(db, 'auth_event_log', 'created_at');
+        const eventColumns = await getTableColumns(db, 'auth_event_log');
+        const createdAtInfo = eventColumns.get('created_at');
         const observability = {
           account_id: resolvedAccountId, flow_id: flowId || null, session_id: sessionId || null,
           stage: stage || null, reason_code: reasonCode || null, app_id: appId || null,
@@ -110,7 +111,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
           ['request_id', observability.request_id],
         ];
         for (const [column, value] of optionalEntries) {
-          if (await hasColumn(db, 'auth_event_log', column)) entries.push([column, value]);
+          if (eventColumns.has(column)) entries.push([column, value]);
         }
         const columns = entries.map(([column]) => column);
         await db.prepare(
@@ -323,7 +324,8 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       }
       resolvedAccountId ||= userId || null;
 
-      const createdAtInfo = await getColumnInfo(db, 'auth_sessions', 'created_at');
+      const sessionColumns = await getTableColumns(db, 'auth_sessions');
+      const createdAtInfo = sessionColumns.get('created_at');
       const entries = [
         ['id', id], ['user_id', userId], ['email', email || null],
         ['provider', provider || 'email'], ['provider_subject', providerSubject || null],
@@ -340,7 +342,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       const columns = [];
       const values = [];
       for (const [column, value] of entries) {
-        if (['id', 'user_id', 'expires_at', 'created_at'].includes(column) || await hasColumn(db, 'auth_sessions', column)) {
+        if (['id', 'user_id', 'expires_at', 'created_at'].includes(column) || sessionColumns.has(column)) {
           columns.push(column);
           values.push(value);
         }
@@ -372,18 +374,26 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_id_hash', 'device_name',
         'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
       ];
-      // One schema probe for all optional columns: this runs on every
-      // authenticated request, so per-column probes were ~11 D1
-      // statements before the session row itself (10k load budget).
-      const presentColumns = await getTableColumns(db, 'auth_sessions');
-      const availableColumns = optionalColumns.filter(column => presentColumns.has(column));
-      const projection = [
+      // The current hosted schema supports this explicit projection. Probe
+      // optional columns only if a legacy database rejects that projection;
+      // never catch a transport, authorization, or mandatory-column failure.
+      const baseColumns = [
         'id', 'user_id', 'email', 'provider', 'provider_subject', 'display_name',
-        'expires_at', 'revoked_at', 'created_at', 'last_active_at', 'type', ...availableColumns,
-      ].join(', ');
-      const row = await db.prepare(
-        `SELECT ${projection} FROM auth_sessions WHERE id = ? LIMIT 1`,
+        'expires_at', 'revoked_at', 'created_at', 'last_active_at', 'type',
+      ];
+      const read = columns => db.prepare(
+        `SELECT ${columns.join(', ')} FROM auth_sessions WHERE id = ? LIMIT 1`,
       ).bind(sessionId).first();
+      let row;
+      try {
+        row = await read([...baseColumns, ...optionalColumns]);
+      } catch (error) {
+        const message = String(error?.message || error);
+        const missing = /no such column:\s*(?:auth_sessions\.)?([a-z_][a-z0-9_]*)/i.exec(message)?.[1];
+        if (!missing || !optionalColumns.includes(missing)) throw error;
+        const presentColumns = await getTableColumns(db, 'auth_sessions');
+        row = await read([...baseColumns, ...optionalColumns.filter(column => presentColumns.has(column))]);
+      }
       if (!row) return null;
       if (row.revoked_at) return null;
       const now = nowUnix();
@@ -491,8 +501,9 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
             );
           }
         }
+        const stateColumns = await getTableColumns(db, 'identity_oauth_states');
         for (const [column, value] of optionalEntries) {
-          if (await hasColumn(db, 'identity_oauth_states', column)) {
+          if (stateColumns.has(column)) {
             columns.push(column);
             values.push(value);
           }

@@ -453,13 +453,11 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   if (!plugin && options.materializeCloudflare !== false && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
     // Do not manufacture installations for accounts that never connected
     // Cloudflare. The provider grant is the authority for materialization.
-    let hasGrant = !options.agentToolsOnly;
-    if (options.agentToolsOnly) {
-      try { await resolveCloudflareRuntimeGrant(env, accountId); hasGrant = true; }
-      catch (error) {
-        if (error?.code === 'cloudflare_account_selection_required') hasGrant = true;
-        else if (!['cloudflare_connection_missing','cloudflare_connection_disabled','cloudflare_oauth_client_missing'].includes(error?.code)) throw error;
-      }
+    let hasGrant = false;
+    try { await resolveCloudflareRuntimeGrant(env, accountId); hasGrant = true; }
+    catch (error) {
+      if (error?.code === 'cloudflare_account_selection_required') hasGrant = true;
+      else if (!['cloudflare_connection_missing','cloudflare_connection_disabled','cloudflare_oauth_client_missing'].includes(error?.code)) throw error;
     }
     if (hasGrant) {
       await materializeCloudflarePlugin(env, accountId);

@@ -10,7 +10,7 @@
  * nothing here accepts a user id from request input.
  */
 import { AccountCapabilityError, toUnixSeconds } from '../core/account-security.js';
-import { hasColumn } from './column-support.js';
+import { getTableColumns, hasColumn } from './column-support.js';
 
 function nowUnix() {
   return Math.floor(Date.now() / 1000);
@@ -231,10 +231,8 @@ export function createAccountSecurityStore(db, config) {
           'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_name', 'user_agent',
           'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
         ];
-        const availableColumns = [];
-        for (const column of optionalColumns) {
-          if (await hasColumn(db, T.sessions, column)) availableColumns.push(column);
-        }
+        const presentColumns = await getTableColumns(db, T.sessions);
+        const availableColumns = optionalColumns.filter(column => presentColumns.has(column));
         const projection = ['id', 'type', 'provider', 'created_at', 'last_active_at', 'expires_at', ...availableColumns]
           .join(', ');
         const { results } = await db.prepare(

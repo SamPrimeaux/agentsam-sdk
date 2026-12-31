@@ -332,6 +332,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
     authorizeTool:({tool})=>({allowed:tool.account_id===accountId}),
     requireApproval:()=>false,
   });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations WHERE plugin_id='plg_cloudflare_runtime'").get().n,0);
   const runtimeResult=await runtime.execute('brand.get_context',{}, {accountId});
   assert.deepEqual(runtimeResult,{ok:true,tool:'brand.get_context'});
   const toolHealth=sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
@@ -685,15 +686,19 @@ test('connected agent discovery and dispatch reuse the same OAuth grant even in 
 
 test('connected Cloudflare agent can discover and search provider operations using the single saved grant', async t=>{
   const {DB,sqlite}=dbFixture();t.after(()=>sqlite.close());
-  const env={...envFor(DB),CLOUDFLARE_OAUTH_CLIENT_ID:'fixture-cloudflare-client'};
+  const env=envFor(DB), clientId='fixture-cloudflare-client';
   const cfAccount='a'.repeat(32);
   seedAgentPolicy(sqlite);
   sqlite.prepare("INSERT INTO agentsam_plugins(id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category) VALUES(?,?,?,?,?,?,?,?,?,?)")
     .run('plg_cloudflare_owner','cloudflare','connections','cloudflare','oauth','Cloudflare','http_rest','oauth','https://api.cloudflare.com/client/v4','Developer Platform');
+  sqlite.prepare('UPDATE agentsam_plugins SET config_json=? WHERE id=?').run(JSON.stringify({
+    oauth_client_id:clientId,oauth_authority:'cloudflare',token_auth_method:'none_pkce',
+    callback_url:'https://agentsam.inneranimalmedia.com/api/connections/cloudflare/callback',
+  }),'plg_cloudflare_owner');
   const {plugin,installation}=await ensurePluginOAuthInstallation(env,{accountId,pluginKey:'cloudflare',providerKey:'cloudflare',instanceKey:cfAccount,providerAccountId:cfAccount});
   const expiresAt=Math.floor(Date.now()/1000)+3600;
   await savePluginOAuthGrant(env,{accountId,pluginId:plugin.id,installationId:installation.id,
-    grantKind:'provider',providerKey:'cloudflare',providerAccountId:cfAccount,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    grantKind:'provider',providerKey:'cloudflare',providerAccountId:cfAccount,clientId,
     credentials:{access_token:'fixture-cf-token',refresh_token:'fixture-cf-refresh',expires_at:expiresAt},
     scopes:['workers-scripts.read'],expiresAt});
   const fetcher=async url=>{

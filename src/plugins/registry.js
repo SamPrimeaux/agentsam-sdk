@@ -185,21 +185,23 @@ export async function listPlugins(db, options = {}) {
 export async function listPluginTools(db, options = {}) {
   const accountId = clean(options.accountId);
   const includeDisabledPlugins = options.includeDisabledPlugins === true;
-  // Tools can be account-owned (custom installs) or global registry definitions.
-  // The *installation* is always account-owned. EXISTS avoids duplicated tools
-  // when a provider has several installations, and never leaks another tenant's tools.
+  // Start from the account's distinct installed plugins rather than scanning
+  // the full tool catalog and checking the installation for each candidate.
+  // DISTINCT preserves the old EXISTS semantics for multiple installations.
+  // Global definitions remain visible only via an eligible installation.
   const result = await db.prepare(`
     SELECT t.*, p.transport AS plugin_transport, p.plugin_kind AS plugin_kind
-    FROM agentsam_tools t
-    JOIN agentsam_plugins p ON p.plugin_key = t.plugin_key
-    WHERE t.is_active = 1 AND (t.account_id = ? OR t.account_id IS NULL)
-      AND EXISTS (
-        SELECT 1 FROM agentsam_plugin_installations i
-        WHERE i.plugin_id = p.id AND i.account_id = ?
-          AND (? = 1 OR i.enabled = 1)
-      )
+    FROM (
+      SELECT DISTINCT plugin_id
+      FROM agentsam_plugin_installations
+      WHERE account_id = ? AND (? = 1 OR enabled = 1)
+    ) installed
+    JOIN agentsam_plugins p ON p.id = installed.plugin_id
+    CROSS JOIN (SELECT ? AS account_id UNION ALL SELECT NULL) visibility
+    JOIN agentsam_tools t ON t.plugin_key = p.plugin_key AND t.account_id IS visibility.account_id
+    WHERE t.is_active = 1
     ORDER BY t.connector_priority, t.sort_priority, t.tool_name
-  `).bind(accountId, accountId, includeDisabledPlugins ? 1 : 0).all();
+  `).bind(accountId, includeDisabledPlugins ? 1 : 0, accountId).all();
   return (result?.results || []).map((row) => ({
     ...row, input_schema: json(row.input_schema, {}), output_schema: json(row.output_schema, null),
     handler_config: json(row.handler_config, {}), intent_tags: json(row.intent_tags, []),

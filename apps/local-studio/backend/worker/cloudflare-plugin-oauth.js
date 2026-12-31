@@ -1,4 +1,4 @@
-import { reconcileCloudflareRefreshScopes } from "../../../../packages/connectors/cfoa/src/scope-registry.js";
+import { reconcileCloudflareRefreshScopes } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import {
   consumePluginOAuthState,
   ensurePluginOAuthInstallation,
