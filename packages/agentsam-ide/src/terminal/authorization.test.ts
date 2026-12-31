@@ -31,4 +31,6 @@ test('Desktop dispatches remote, container and sandbox selections through the au
     { runtimeProviderId: 'cloudflare_sandbox' },
   ]) assert.equal(usesHostedTerminalTransport({ hostedWeb: false, ...target }), true);
   assert.equal(usesHostedTerminalTransport({ hostedWeb: true, lane: 'local' }), true);
+  // An invitation to an account-owned local-lane machine is still a remote attach from this desktop.
+  assert.equal(usesHostedTerminalTransport({ hostedWeb: false, lane: 'local', runtimeTransport: 'hosted', runtimeProviderId: 'agentsamd' }), true);
 });

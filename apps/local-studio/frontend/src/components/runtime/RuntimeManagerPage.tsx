@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Cloud, Container, Cpu, Loader2, Monitor, RefreshCw } from "lucide-react";
+import { ArrowRight, Box, Cloud, Container, Cpu, Globe2, Loader2, Monitor, RefreshCw } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { discoverRuntimeProvider, getRuntimeProviderEvidence, listLocalStudioConnections, type LocalStudioConnectionsResponse, type RuntimeProviderEvidence } from "@/lib/connections/client";
@@ -294,7 +294,7 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
   }) : null;
 
   return (
-    <div className={embedded ? "space-y-6" : "mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6 lg:p-8"}>
+    <div className={embedded ? "min-w-0 space-y-6" : "mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6 lg:p-8"}>
       {!embedded ? <header className="flex items-start gap-4">
         <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-card"><Cpu className="size-5" /></div>
         <div className="min-w-0 flex-1">
@@ -306,9 +306,10 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
         </Button>
       </header> : null}
       {discoveryNotes.length ? <div className="mx-auto w-full max-w-3xl space-y-1">{discoveryNotes.map((note) => <p key={note} className="text-xs text-muted-foreground" role="status">{note}</p>)}</div> : null}
+      <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"><span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Globe2 size={21} /></span><div className="min-w-0 flex-[1_1_12rem]"><h2 className="text-sm font-semibold">Device access</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Pair a phone or browser, manage signed-in sessions and verify access from Connections.</p></div><Button type="button" size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/connections" } }))}>Connections <ArrowRight size={14} /></Button></div>
       <MachinesPanel />
-      <CloudflareRuntimePanel returnTo={returnTo} />
-      <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4" open>
+      <details className="mx-auto w-full min-w-0 max-w-3xl rounded-xl border border-border p-3 sm:p-4"><summary className="cursor-pointer text-sm font-medium">Cloudflare infrastructure and metrics</summary><div className="mt-3 min-w-0 max-w-full overflow-x-auto"><CloudflareRuntimePanel returnTo={returnTo} /></div></details>
+      <details className="mx-auto w-full min-w-0 max-w-3xl rounded-xl border border-border p-3 sm:p-4" open>
       <summary className="cursor-pointer text-sm font-medium">Execution providers</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3 pt-3">
         <div><h2 className="text-sm font-semibold">Providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product. Grant, discovery, registration and exec/PTY are shown separately — authorizing a provider approves its tools, with no second approval layer.</p></div>
@@ -332,8 +333,8 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
           const discoveryProvider = runtime.id === "gcp" ? "google_cloud" as const
             : runtime.id.startsWith("cf-") ? "cloudflare" as const : null;
           return (
-            <section key={runtime.id} className="rounded-xl border border-border bg-card p-4">
-              <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
+            <section key={runtime.id} className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
+              <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 lg:flex lg:items-start">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"><Icon className="size-4" /></div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -426,7 +427,7 @@ export function RuntimeManagerPage({ embedded = false, returnTo }: { embedded?: 
                     <p className="mt-2 break-words text-xs text-muted-foreground">Projects: {view.projects.join(", ")}</p>
                   ) : null}
                 </div>
-                <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
+                <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 lg:shrink-0">
                 <button type="button" className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" aria-expanded={expandedRuntime === runtime.id} onClick={() => setExpandedRuntime(value => value === runtime.id ? null : runtime.id)}>
                   {expandedRuntime === runtime.id ? "Hide details" : "Details"}
                 </button>

@@ -18,7 +18,7 @@ export type StudioTerminalSession = {
   shell?: string;
   /** Stable daemon-owned PTY identity; survives UI reloads and socket detach. */
   runtimeSessionId?: string;
-  /** Actual attachment path, not a credential or provider preference. */
+  /** Explicit transport selection, confirmed only when the PTY attaches. Never a credential. */
   runtimeTransport?: "native" | "hosted";
   /** Durable terminal_sessions row id recorded at hosted connect. */
   terminalSessionRecordId?: string;
@@ -49,7 +49,7 @@ type TerminalSessionState = {
   setGridSession(slot: number, id: string): void;
   setSplitView(enabled: boolean): void;
   setSecondarySession(id: string | null): void;
-  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "runtimeProviderId" | "executionLocation" | "isolationMode" | "companionId" | "animationStateId" | "sceneId">>): string;
+  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "runtimeProviderId" | "runtimeTransport" | "executionLocation" | "isolationMode" | "companionId" | "animationStateId" | "sceneId">>): string;
   closeSession(id: string): void;
   renameSession(id: string, title: string): void;
   duplicateSession(id: string): string;
@@ -136,6 +136,7 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
           instanceId: input.instanceId,
           lane: input.lane || "local",
           runtimeProviderId: input.runtimeProviderId,
+          runtimeTransport: input.runtimeTransport,
           executionLocation: input.executionLocation,
           isolationMode: input.isolationMode,
           cwd: input.cwd,
@@ -187,6 +188,7 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
           instanceId: source?.instanceId,
           lane: source?.lane,
           runtimeProviderId: source?.runtimeProviderId,
+          runtimeTransport: source?.runtimeTransport,
           executionLocation: source?.executionLocation,
           isolationMode: source?.isolationMode,
           runtimeLabel: source?.runtimeLabel,

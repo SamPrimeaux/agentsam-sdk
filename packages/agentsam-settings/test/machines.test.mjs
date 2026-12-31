@@ -34,7 +34,8 @@ test('setup copies before advancing and verifies using the account host, not a d
  assert.match(source,/Paste this in Terminal/);
  assert.match(source,/window\.setInterval\(\(\)=>void refresh\(\),3500\)/);
  assert.match(host,/SettingsMachinesPanel host=\{host\}/);
- assert.match(host,/npx @inneranimalmedia\/agentsam-rc@latest remote/);
+ assert.match(host,/npx --package @inneranimalmedia\/agentsam-sdk@latest agentsam remote/);
+ assert.match(client,/npx --package @inneranimalmedia\/agentsam-sdk@latest agentsam remote --server/);
  assert.match(client,/operation: "runtime.verify"/);
  assert.match(client,/execution\?\.ok !== true/);
  assert.match(client,/class MachineProbeError/);
