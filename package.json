@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-sdk",
-  "version": "2.6.24",
+  "version": "2.6.26",
   "description": "AgentSam SDK and CLI for account-aware agent workflows, repository intelligence, machine enrollment, runtime execution, provider integration, and portable application scaffolding.",
   "type": "module",
   "main": "./src/index.js",
