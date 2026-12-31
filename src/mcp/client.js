@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { collectMcpToolPages } from './pagination.js';
 import { assertApprovedBrowserMcpStdio } from './browsermcp.js';
 import { listNativeMcpTools, callNativeMcpTool } from './native-app-server.js';
 import { createRequire } from 'node:module';
@@ -129,8 +130,9 @@ export async function pingMcpServer(serverConfig = {}, options = {}) {
     serverConfig,
     async (client) => {
       // listTools is a cheap post-initialize probe across CF portals
-      const tools = await client.listTools().catch(() => ({ tools: [] }));
-      return { toolCount: tools?.tools?.length ?? 0 };
+      const page = await client.listTools();
+      // A health probe is not a complete inventory when the server paginates.
+      return { toolCount: page.nextCursor === undefined ? page.tools.length : null };
     },
     { timeoutMs: options.timeoutMs || EXECUTION_TIMEOUTS.healthMs, createStdioTransport: options.createStdioTransport },
   );
@@ -189,7 +191,7 @@ export async function listMcpTools(serverConfig = {}, options = {}) {
 
   const connected = await withMcpClient(
     serverConfig,
-    async (client) => client.listTools(),
+    async (client) => ({ tools: await collectMcpToolPages(cursor => client.listTools(cursor === undefined ? {} : { cursor })) }),
     { timeoutMs: options.timeoutMs || EXECUTION_TIMEOUTS.discoveryMs, createStdioTransport: options.createStdioTransport },
   );
 

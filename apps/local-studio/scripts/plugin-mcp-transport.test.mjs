@@ -50,3 +50,12 @@ test('response ID mismatch, unauthorized results and oversized replies fail clos
   await assert.rejects(mcpRequest(endpoint,resource,token,'tools/list',{},mock(rpc=>reply(rpc.id,{large:'x'.repeat(350001)}))),/response_too_large/);
   await assert.rejects(mcpRequest('https://other.example/mcp',resource,token,'tools/list',{},mock(()=>{throw new Error('must not send')})),/endpoint_invalid/);
 });
+
+test('hosted MCP discovery walks over 10 pages and 150 tools without dropping operations',async()=>{
+  const tools=await listRemoteMcpTools(endpoint,resource,token,mock(rpc=>{
+    const offset=Number(rpc.params.cursor??0);
+    return reply(rpc.id,{tools:Array.from({length:100},(_,i)=>({name:'fixture_'+(offset+i)})),...(offset+100<3000?{nextCursor:String(offset+100)}:{})});
+  }));
+  assert.equal(tools.length,3000);
+  assert.equal(tools.at(-1).name,'fixture_2999');
+});
