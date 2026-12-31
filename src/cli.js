@@ -23,7 +23,7 @@ const runDb = lazyCommand('./commands/db.js', 'runDb');
 const runStatus = lazyCommand('./commands/status.js', 'runStatus');
 const runInteractive = lazyCommand('./commands/interactive.js', 'runInteractive');
 const runShell = lazyCommand('./commands/shell.js', 'runShell');
-import { DesktopLaunchError, isDirectoryArg, launchDesktop, parseDesktopOpenArgs } from './cli/desktop-launch.js';
+import { isDirectoryArg, runDesktopOpen } from './cli/desktop-launch.js';
 const runGoap = lazyCommand('./commands/goap.js', 'runGoap');
 const runGoals = lazyCommand('./commands/goals.js', 'runGoals');
 const runBrand = lazyCommand('./commands/brand.js', 'runBrand');
@@ -363,16 +363,6 @@ async function runTuiCommand() {
   }
 }
 
-/** Desktop-first: open/focus AgentSam Local Studio, optionally at a project directory. */
-function runDesktopCommand(args) {
-  try {
-    launchDesktop(parseDesktopOpenArgs(args, { cwd: process.cwd() }));
-  } catch (e) {
-    if (!(e instanceof DesktopLaunchError)) throw e;
-    console.error(e.message);
-    process.exitCode = e.code === 'path_not_found' || e.code === 'path_not_directory' || e.code === 'invalid_path' ? 2 : 1;
-  }
-}
 
 let parsedGlobals;
 try { parsedGlobals = parseGlobalFlags(process.argv.slice(2)); }
@@ -385,11 +375,17 @@ if (parsedGlobals.flags.cwd) {
 const requestedCommand = parsedGlobals.flags.version ? '--version'
   : parsedGlobals.flags.help && !parsedGlobals.command ? '--help'
   : parsedGlobals.command;
-const command = requestedCommand && !requestedCommand.startsWith('-') ? (getCliCommand(requestedCommand)?.id || requestedCommand) : requestedCommand;
+// Keep the old top-level studio spelling as an undiscoverable compatibility
+// redirect; the public product entry point is `agentsam open`.
+const command = requestedCommand === 'studio' ? 'open'
+  : requestedCommand && !requestedCommand.startsWith('-') ? (getCliCommand(requestedCommand)?.id || requestedCommand) : requestedCommand;
 const rest = forwardCommandArgs(parsedGlobals);
 const optionArgs = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
 const helpRequested = optionArgs.includes('--help') || optionArgs.includes('-h');
-const lightweight = ['--version', '-v', '--help', '-h', 'help'].includes(command) || helpRequested;
+// Local app launches and the static command guide require neither account
+// credentials nor secure-storage hydration (including keychain prompts).
+const lightweight = ['--version', '-v', '--help', '-h', 'help', 'open', 'cheat-sheet'].includes(command)
+  || isDirectoryArg(command) || helpRequested;
 if (!lightweight) await hydrateSecureCredentials(process.env);
 
 const catalogEntry = command && !command.startsWith('-') ? getCliCommand(command) : null;
@@ -439,10 +435,13 @@ if (command === 'ast') {
   } else {
     printHelp();
   }
-} else if (command === 'open' || command === 'desktop' || command === 'studio') {
-  runDesktopCommand(rest);
+} else if (command === 'open') {
+  if (requestedCommand === 'studio' && !optionArgs.some(arg => ['--json', '--quiet', '-q'].includes(arg))) {
+    console.error('Use agentsam open to launch AgentSam.');
+  }
+  process.exitCode = runDesktopOpen(rest);
 } else if (isDirectoryArg(command)) {
-  runDesktopCommand([command]);
+  process.exitCode = runDesktopOpen([command, ...rest]);
 } else if (command === 'explain' || command === 'assist' || (command === 'choose' && rest[0] === 'runtime')) {
   const code = await runCatalog(command === 'choose' ? 'choose' : command, command === 'choose' ? rest.slice(1) : rest);
   if (code) process.exitCode = code;

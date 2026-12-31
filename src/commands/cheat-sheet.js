@@ -1,51 +1,57 @@
 /**
- * Canonical Agent Sam cheat-sheet — gcloud-like command groups.
- * Old top-level commands remain as compatibility aliases.
- * Every row shows a copy-pasteable `agentsam …` invocation.
+ * Task-oriented quick guide projected from the canonical CLI catalog.
+ * This is only an ordering of commands and selected usage examples; command
+ * ids, aliases, and top-level summaries are owned by command-catalog.js.
  */
+
+import { getCliCommand } from '../cli/command-catalog.js';
 
 const GROUPS = Object.freeze([
   {
     id: 'work',
     label: 'Work and plans',
     commands: [
-      ['geaux', 'Interactive senior engineering companion'],
+      ['open'],
+      ['open .', 'Open the current project in AgentSam.app'],
+      ['geaux'],
       ['exec --prompt <text>', 'Execute one noninteractive agent task'],
-      ['create', 'Scaffold a project from a preset'],
-      ['add', 'Select a project feature/capability'],
-      ['design', 'Find and read AgentSam design resources'],
-      ['workflows', 'See, create, review and edit your workflows; watch their runs'],
-      ['plan', 'Durable project-local plans and task evidence'],
-      ['goap', 'GOAP blackboard and dry-run sequencing'],
-      ['run', 'Inspect/control local or hosted runs'],
-      ['receipts', 'Inspect operation receipts'],
-      ['deploy-receipt', 'Capture content-addressed deployment evidence'],
+      ['create'],
+      ['add'],
+      ['design'],
+      ['workflows'],
+      ['plan'],
+      ['goap'],
+      ['run'],
+      ['session'],
+      ['resume'],
+      ['receipts'],
+      ['deploy-receipt'],
     ],
   },
   {
     id: 'repository',
     label: 'Repository and intelligence',
     commands: [
-      ['inspect', 'Certified bounded repository snapshot'],
+      ['inspect'],
       ['machine inspect', 'Native deterministic path inspection'],
       ['machine crawl', 'Normalize repository Machine evidence'],
       ['machine mine', 'Evidence-backed implementation reuse candidates'],
       ['brand scan', 'Extract observed brand tokens, colors, components and assets'],
       ['brand resolve', 'Resolve brand roles and confidence'],
       ['brand plan', 'Propose coherence and migration steps'],
-      ['recon', 'Bounded worker evidence packets'],
-      ['codebaseindex', 'Structural ingest and optional embeddings'],
+      ['recon'],
+      ['codebaseindex'],
       ['index status', 'Inspect knowledge generation freshness'],
-      ['search', 'Search published local knowledge'],
-      ['merkle', 'Content-addressed integrity snapshots'],
-      ['security', 'Dependency and execution trust-boundary scan'],
+      ['search'],
+      ['merkle'],
+      ['security'],
     ],
   },
   {
     id: 'capabilities',
     label: 'Capability registry',
     commands: [
-      ['capabilities', 'List protocol capability declarations'],
+      ['capabilities'],
       ['capabilities --inventory --json', 'Joined registry (commands, packages, capabilities)'],
       ['capabilities --inventory --commands --search machine', 'Find actual CLI commands'],
       ['capabilities --inventory --packages --search workbench', 'Find reusable packages'],
@@ -60,17 +66,18 @@ const GROUPS = Object.freeze([
       ['setup runtime --list', 'Show the portable agentsamd runtime target'],
       ['setup runtime --dry-run', 'Plan account registration, pairing, service setup and health checks'],
       ['setup runtime --profile native_host --yes', 'Register/pair this machine, install or reuse agentsamd, and verify health'],
-      ['runtime', 'Manage an AgentSam runtime instance and its connection'],
+      ['runtime'],
+      ['container'],
       ['runtime doctor --json', 'Check runtime health'],
-      ['terminal', 'ExecOS terminal identity/enrollment and terminal sessions (separate from AgentSam RC)'],
-      ['remote', 'Start, inspect, stop and diagnose AgentSam Remote Control on this machine'],
-      ['rc', 'Create/update/pair/rotate/revoke/remove machines and configure tunnels'],
-      ['shell', 'Interactive AgentSam shell'],
-      ['connections', 'Provider and terminal connections'],
-      ['tunnel', 'Cloudflare Tunnel operations via Wrangler'],
-      ['compute', 'Customer Google Cloud compute helpers'],
-      ['google-cloud', 'Customer GCP resources and connection inventory'],
-      ['dockerize', 'Supported container workflows'],
+      ['terminal'],
+      ['remote'],
+      ['rc'],
+      ['shell'],
+      ['connections'],
+      ['tunnel'],
+      ['compute'],
+      ['google-cloud'],
+      ['dockerize'],
     ],
   },
   {
@@ -80,33 +87,33 @@ const GROUPS = Object.freeze([
       ['setup --list', 'List native package setup recipes'],
       ['setup --dry-run', 'Explain native provider mutations before approval'],
       ['setup google.cloud --inventory', 'Read-only gcloud project/IAM/billing inventory'],
-      ['providers', 'Configure/verify external model and infrastructure credentials'],
-      ['models', 'Provider-verified model catalog'],
-      ['cloudflare', 'Explicit Wrangler/provider operations'],
+      ['providers'],
+      ['cloudflare'],
       ['credentials audit', 'Name-only credential inventory and drift'],
-      ['plugins', 'Account/plugin management'],
-      ['plugin', 'Inspect or verify governed plugin products'],
+      ['plugins'],
+      ['plugin'],
     ],
   },
   {
     id: 'data',
     label: 'Data and knowledge',
     commands: [
-      ['db', 'Discover and use account-connected databases; project SQLite is one adapter'],
-      ['index', 'Incremental knowledge index'],
-      ['autorag', 'AutoRAG discovery/configuration helpers'],
+      ['db'],
+      ['index'],
+      ['autorag'],
     ],
   },
   {
     id: 'ai',
     label: 'Model and workflow machinery',
     commands: [
+      ['models'],
       ['models --all', 'Print every available model in one-line rows'],
-      ['hooks', 'Lifecycle sources, dispatch order and receipts'],
-      ['skills', 'Portable reusable skill vocabulary'],
-      ['context', 'Context economics and Git bridge'],
-      ['eval', 'Evaluation fixtures and telemetry'],
-      ['ollama', 'Local model/runtime helpers'],
+      ['hooks'],
+      ['skills'],
+      ['context'],
+      ['eval'],
+      ['ollama'],
     ],
   },
   {
@@ -118,7 +125,10 @@ const GROUPS = Object.freeze([
       ['acp registry', 'Inspect the ACP agent registry'],
       ['acp --help', 'Connect or launch an ACP agent'],
       ['a2a --help', 'Discover peer agents, send and track tasks'],
-      ['mcp', 'Browse MCP connections and tools'],
+      ['mcp'],
+      ['mcp connection list', 'List configured MCP connections'],
+      ['mcp connection status <name>', 'Inspect one configured MCP connection'],
+      ['mcp tools list <server>', 'Discover tools for a configured MCP server'],
       ['mcp factory create', 'Guided MCP project setup'],
       ['mcp discover templates', 'Browse MCP scaffolding presets'],
     ],
@@ -127,12 +137,13 @@ const GROUPS = Object.freeze([
     id: 'identity',
     label: 'Identity and authorization',
     commands: [
-      ['whoami', 'Account identity and credential status'],
-      ['login', 'Browser OAuth session'],
-      ['logout', 'Clear signed-in session'],
-      ['env', 'OS keychain/vault-backed environment loading'],
-      ['api-key', 'Provision account/service credentials, inspect scopes, rotate and revoke'],
-      ['identity', 'Portable OAuth application surfaces'],
+      ['auth'],
+      ['whoami'],
+      ['login'],
+      ['logout'],
+      ['env'],
+      ['api-key'],
+      ['identity'],
     ],
   },
   {
@@ -144,23 +155,23 @@ const GROUPS = Object.freeze([
       ['app validate --all', 'Validate APP contract across the checkout'],
       ['app install <id>', 'Install and verify the declared npm app package'],
       ['app preview <id>', 'Launch APP-provided preview command'],
-      ['cad', 'CAD project and model workflows'],
-      ['merch', 'Merchandising workflows'],
-      ['brand', 'Brand workflows and outputs'],
-      ['robotics', 'Robotics planning and verification primitives'],
-      ['package', 'Package-related commands'],
+      ['cad'],
+      ['merch'],
+      ['brand'],
+      ['robotics'],
+      ['package'],
     ],
   },
   {
     id: 'system',
     label: 'System and verification',
     commands: [
-      ['status', 'Account, models, terminal and deploy state'],
-      ['doctor', 'Local toolchain diagnostic and remedies'],
-      ['update', 'Component update preview'],
-      ['billing', 'Billing relationships (not a cost dashboard flag)'],
-      ['cheat-sheet', 'This executable command guide'],
-      ['explain', 'Inspect supported catalog entries'],
+      ['status'],
+      ['doctor'],
+      ['update'],
+      ['billing'],
+      ['cheat-sheet'],
+      ['explain'],
     ],
   },
 ]);
@@ -175,44 +186,49 @@ export function agentsamInvocations(cmd) {
 }
 
 export function listCheatSheetGroups() {
+  const seen = new Set();
   return GROUPS.map((group) => ({
     id: group.id,
     label: group.label,
-    commands: group.commands.map(([cmd, summary]) => ({
-      cmd,
-      summary,
-      invocations: agentsamInvocations(cmd),
-    })),
-  }));
+    commands: group.commands.flatMap(([cmd, description]) => {
+      const invocations = agentsamInvocations(cmd).filter((invocation) => {
+        if (seen.has(invocation)) return false;
+        const root = invocation.split(/\s+/)[1];
+        const entry = getCliCommand(root);
+        // Removed commands must disappear from discovery, not remain as
+        // stale examples in a second command registry.
+        if (!entry || entry.id !== root) return false;
+        seen.add(invocation);
+        return true;
+      });
+      if (!invocations.length) return [];
+      const root = invocations[0].split(/\s+/)[1];
+      return [{ cmd, summary: description || getCliCommand(root).summary, invocations }];
+    }),
+  })).filter(group => group.commands.length);
 }
 
 export function renderCheatSheet(version) {
   const lines = [
     '',
-    `  Agent Sam cheat-sheet${version ? ` · v${version}` : ''}`,
-    '  Organized hierarchy · each row shows a runnable `agentsam …` command.',
+    `  AgentSam cheat-sheet${version ? ` · v${version}` : ''}`,
+    '  agentsam         Start the interactive coding agent',
+    '',
+    '  Command examples · replace <placeholders> with actual values.',
+    '  Use agentsam help <command> for complete usage.',
     '',
   ];
-  for (const group of GROUPS) {
+  for (const group of listCheatSheetGroups()) {
     lines.push(`  ${group.label}`);
-    for (const [cmd, summary] of group.commands) {
-      const invocations = agentsamInvocations(cmd);
-      const primary = invocations[0] || `agentsam ${cmd}`;
-      lines.push(`    ${primary.padEnd(52)}  ${summary}`);
-      for (const extra of invocations.slice(1)) {
-        lines.push(`    ${extra.padEnd(52)}  (same group)`);
+    for (const command of group.commands) {
+      const [primary, ...extra] = command.invocations;
+      lines.push(`    ${primary.padEnd(52)}  ${command.summary}`);
+      for (const invocation of extra) {
+        lines.push(`    ${invocation.padEnd(52)}  (same group)`);
       }
     }
     lines.push('');
   }
-  lines.push('  Failure follow-through');
-  lines.push('    agentsam credentials remediate -- gcloud edge-cloud service-accounts keys create');
-  lines.push('    agentsam credentials audit --verify --drift --names-only');
-  lines.push('');
-  lines.push('  Docs');
-  lines.push('    docs/contracts/environment-vocabulary.md');
-  lines.push('    docs/AUTH_IDENTITY_CONTRACT.md');
-  lines.push('');
   return lines.join('\n');
 }
 

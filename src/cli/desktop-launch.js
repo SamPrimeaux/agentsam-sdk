@@ -63,10 +63,15 @@ export function resolveProjectDir(arg, { cwd = process.cwd(), home = os.homedir(
 export function parseDesktopOpenArgs(argv = [], options = {}) {
   let projectArg = null;
   let appPath = null;
+  let json = false;
+  let quiet = false;
   let literal = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!literal && arg === '--') { literal = true; continue; }
+    if (!literal && arg === '--json') { json = true; continue; }
+    if (!literal && (arg === '--quiet' || arg === '-q')) { quiet = true; continue; }
+    if (!literal && ['--no-color', '--non-interactive', '--verbose', '--debug'].includes(arg)) continue;
     if (!literal && arg === '--app') {
       if (appPath !== null || !argv[i + 1] || argv[i + 1].startsWith('-')) {
         throw new DesktopLaunchError('invalid_app_path', '--app requires exactly one AgentSam .app bundle path.');
@@ -76,12 +81,21 @@ export function parseDesktopOpenArgs(argv = [], options = {}) {
       throw new DesktopLaunchError('invalid_open_option', `Unknown open option: ${arg}`);
     } else {
       if (projectArg !== null) throw new DesktopLaunchError('invalid_open_option', 'Specify at most one workspace directory.');
+      // Old product names are not launch targets. Explicit directory syntax
+      // remains available for a real directory with either of these names.
+      if (!literal && ['studio', 'local-studio'].includes(arg)) {
+        throw new DesktopLaunchError('invalid_path',
+          'AgentSam is the desktop application. Use: agentsam open\n' +
+          `To open a directory named ${arg}, use: agentsam open ./${arg}`);
+      }
       projectArg = arg;
     }
   }
   return {
     projectDir: resolveProjectDir(projectArg, options),
     appPath: appPath === null ? null : resolveProjectDir(appPath, options),
+    json,
+    quiet,
   };
 }
 
@@ -241,4 +255,38 @@ export function launchDesktop({
     throw new DesktopLaunchError('launch_failed', `Could not launch ${app}: ${e.message}`);
   }
   return { app, projectDir, handoffToken: handoff?.token ?? null };
+}
+
+
+/**
+ * Execute the local desktop entry point. A successful macOS open request
+ * does not certify that the app finished initializing.
+ */
+export function runDesktopOpen(argv = [], {
+  cwd = process.cwd(),
+  launch = launchDesktop,
+  write = text => process.stdout.write(text),
+  writeError = text => process.stderr.write(text),
+} = {}) {
+  const separator = argv.indexOf('--');
+  const optionArgs = separator < 0 ? argv : argv.slice(0, separator);
+  const json = optionArgs.includes('--json');
+  try {
+    const { projectDir, appPath, quiet } = parseDesktopOpenArgs(argv, { cwd });
+    const result = launch({ projectDir, appPath });
+    if (json) {
+      // The one-time handoff token is a capability; never print it.
+      write(JSON.stringify({ ok: true, status: 'launch_requested', app: result.app,
+        projectDir: result.projectDir }) + '\n');
+    } else if (!quiet) {
+      write(`AgentSam launch requested${result.projectDir ? ` · ${result.projectDir}` : ''}\n`);
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof DesktopLaunchError)) throw error;
+    if (json) write(JSON.stringify({ ok: false, code: error.code, message: error.message }) + '\n');
+    else writeError(error.message + '\n');
+    return ['path_not_found', 'path_not_directory', 'invalid_path',
+      'invalid_app_path', 'invalid_open_option'].includes(error.code) ? 2 : 1;
+  }
 }

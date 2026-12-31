@@ -95,7 +95,8 @@ test('explicit desktop path only accepts an AgentSam bundle id and leaves auto-d
   const exec = (_cmd,args) => { assert.equal(args.at(-1),path.join(fs.realpathSync(bundle),'Contents','Info.plist')); return DESKTOP_BUNDLE_ID; };
   const calls = [];
   launchDesktop({...parsed, home:root, platform:'darwin', find:()=>assert.fail('explicit app must not auto discover'),
-    validateApp:p=>validateDesktopApp(p,{exec}), run:(cmd,args)=>calls.push({cmd,args})});
+    validateApp:p=>validateDesktopApp(p,{exec}), readBundleId:p=>{ assert.equal(p,fs.realpathSync(bundle)); return DESKTOP_BUNDLE_ID; },
+    run:(cmd,args)=>calls.push({cmd,args})});
   assert.equal(calls[0].args[1],fs.realpathSync(bundle));
   assert.match(calls[0].args[2],/^agentsamstudio:\/\/open\?handoff=[a-f0-9]{64}$/);
 });
