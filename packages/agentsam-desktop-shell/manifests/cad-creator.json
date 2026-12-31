@@ -7,7 +7,7 @@
   "surface": "app",
   "launch_path": "/cad",
   "deep_link_scheme": "agentsamcad",
-  "identity_provider": "inneranimalmedia",
+  "identity_provider": "agentsam",
   "icon_set": "icons/cad-creator",
   "theme": {
     "primary_color": "#0d1117",

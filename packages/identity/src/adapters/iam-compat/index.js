@@ -238,7 +238,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     async findUserByProvider(provider, providerSubject) {
       const hasDefaultAccountId = await hasColumn(db, 'auth_users', 'default_account_id');
       const accountIdField = hasDefaultAccountId ? 'u.default_account_id' : 'NULL AS default_account_id';
-      const accountJoin = hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
+      const accountJoin = provider.startsWith('sso:') ? 'u.id' : hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
       const row = await db.prepare(
         `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, ${accountIdField},
                 a.status AS account_status, u.created_at, u.updated_at
@@ -284,9 +284,13 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       }
 
       const existing = await db.prepare(
-        `SELECT id FROM account_identities WHERE provider = ? AND provider_subject = ? LIMIT 1`,
+        `SELECT id, account_id FROM account_identities WHERE provider = ? AND provider_subject = ? LIMIT 1`,
       ).bind(provider, providerSubject).first();
       if (existing?.id) {
+        if (provider.startsWith('sso:')) {
+          if (existing.account_id !== accountId) throw new Error('sso_identity_conflict');
+          return existing.id;
+        }
         await db.prepare(
           `UPDATE account_identities SET account_id = ?, email = ?, updated_at = ? WHERE id = ?`,
         ).bind(accountId, email || null, ts, existing.id).run();

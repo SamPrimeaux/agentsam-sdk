@@ -84,7 +84,7 @@ const REQUIRED = [
   'deep_link_scheme',
   'identity_provider',
 ];
-const VALID_IDENTITY_PROVIDERS = ['portable', 'inneranimalmedia', 'google', 'github', 'gcp', 'email', 'google_desktop_and_cloudflare'];
+const VALID_IDENTITY_PROVIDERS = ['portable', 'agentsam', 'inneranimalmedia', 'google', 'github', 'gcp', 'email', 'google_desktop_and_cloudflare'];
 
 for (const field of REQUIRED) {
   if (!manifest[field]) fail(`manifest missing required field: ${field}`);

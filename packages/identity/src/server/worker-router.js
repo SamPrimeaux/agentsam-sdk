@@ -15,6 +15,7 @@ import { getCloudflareAuthUrl, exchangeCloudflareCode } from '../providers/cloud
 import { fetchCloudflareProfile } from '../providers/cloudflare/profile.js';
 import { IDENTITY_ROUTE_IDS } from '../contracts/route-ids.js';
 import { IdentityRoutingError } from '../contracts/identity-store.js';
+import { parseSsoPath, ssoCredentials, ssoAuthorizationUrl, exchangeSsoCode, fetchSsoProfile, verifySsoIdToken, ssoNonce, ssoStateCookie, ssoStateMatches, emailMatchesDomain } from '../oauth/sso.js';
 import { resolveOAuthCredentialLane, GITHUB_OAUTH_CALLBACK_PATH, GITHUB_OAUTH_STATE_PREFIX } from '../oauth/credentials.js';
 import {
   AccountCapabilityError,
@@ -798,6 +799,23 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     return oauthCallback(request, env, identity, adapter, 'cloudflare', lane);
   }
 
+  // ── Single sign-on: providers come from the host, never from code ────────
+  if (path === '/api/oauth/sso/providers' && method === 'GET') {
+    const providers = options.sso ? await options.sso.list().catch(() => []) : [];
+    return jsonResponse({ ok: true, providers });
+  }
+  const sso = method === 'GET' ? parseSsoPath(path) : null;
+  if (sso) {
+    let definition = null;
+    try { definition = await options.sso?.load(sso.id); } catch { /* reported as not configured */ }
+    const creds = ssoCredentials(definition, { id: sso.id, origin: url.origin });
+    if (!creds) return Response.redirect(`${url.origin}${loginPath()}?error=oauth_not_configured`, 302);
+    const provider = `sso:${sso.id}`;
+    return sso.action === 'start'
+      ? oauthStart(request, env, identity, adapter, provider, creds)
+      : oauthCallback(request, env, identity, adapter, provider, creds);
+  }
+
   // Auth HTML shells — identity pages only (Worker ASSETS binding, not R2).
   const authPages = new Set([
     loginPath(),
@@ -881,9 +899,11 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
       } : {}),
     });
 
-    const redirectUri = dedicatedGithub ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
+    const redirectUri = dedicatedGithub || creds.sso ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
     let authUrl;
-    if (provider === 'google') {
+    if (creds.sso) {
+      authUrl = ssoAuthorizationUrl(creds, { state, codeChallenge, nonce: await ssoNonce(state) });
+    } else if (provider === 'google') {
       authUrl = getGoogleAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else if (provider === 'cloudflare') {
       authUrl = getCloudflareAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
@@ -898,6 +918,7 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     const headers = new Headers({ Location: authUrl, 'Cache-Control': 'no-store' });
     const deviceCookie = authDeviceCookieHeader(authContext, request);
     if (deviceCookie) headers.set('Set-Cookie', deviceCookie);
+    if (creds.sso) headers.append('Set-Cookie', ssoStateCookie(state));
     return new Response(null, { status: 302, headers });
   } catch {
     await adapter.logAuthEvent({
@@ -944,7 +965,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   if (providerError || !code || !state) {
     return fail(providerError ? 'provider_denied' : (!state ? 'callback_state_missing' : 'callback_code_missing'), 'provider_callback');
   }
-  if (!saved || saved.provider !== provider) {
+  if (!saved || saved.provider !== provider || (creds.sso && !ssoStateMatches(request, state))) {
     return fail('oauth_state_invalid', 'state_validation');
   }
   if (!creds?.clientId) return fail('provider_not_configured', 'provider_exchange');
@@ -954,11 +975,17 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     ...authContext, stage: 'provider_callback',
     durationMs: authFlowDurationMs(saved.created_at), request,
   });
-  const redirectUri = dedicatedGithub ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
+  const redirectUri = dedicatedGithub || creds.sso ? creds.redirectUri : `${url.origin}/api/oauth/${provider}/callback`;
   let token;
   let profile;
   try {
-    if (provider === 'google') {
+    if (creds.sso) {
+      token = await exchangeSsoCode(creds, { code, codeVerifier: saved.code_verifier });
+      if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
+      const claims = await verifySsoIdToken(creds, token.id_token, await ssoNonce(state));
+      profile = await fetchSsoProfile(creds, token.access_token);
+      if (profile?.sub !== claims.sub) return fail('provider_subject_mismatch', 'identity_resolution');
+    } else if (provider === 'google') {
       token = await exchangeGoogleCode({ code, codeVerifier: saved.code_verifier, clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri });
       if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
       profile = await fetchGoogleProfile(token.access_token);
@@ -977,7 +1004,13 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   if (!profile) return fail('provider_profile_unavailable', 'identity_resolution');
 
   let normalized;
-  if (provider === 'google') {
+  if (creds.sso) {
+    // OIDC subject is authoritative. A verified email must belong to the proven domain.
+    if (typeof profile.sub !== 'string' || profile.email_verified !== true || !emailMatchesDomain(profile.email, creds.sso.domain)) {
+      return fail('provider_profile_incomplete', 'identity_resolution');
+    }
+    normalized = { subject: String(profile.sub), email: profile.email, name: profile.name || profile.email };
+  } else if (provider === 'google') {
     normalized = { subject: profile.sub, email: profile.email, name: profile.name };
   } else if (provider === 'cloudflare') {
     const subject = profile.sub || profile.email;
@@ -1003,7 +1036,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     });
   } catch (error) {
     console.error('[identity] oauth_provision_failed', provider, String(error?.message || error).slice(0, 160));
-    return fail(error?.code === 'account_not_active' ? 'account_not_active' : 'identity_resolution_failed', 'identity_resolution');
+    return fail(['account_not_active', 'sso_explicit_link_required'].includes(error?.code) ? error.code : 'identity_resolution_failed', 'identity_resolution');
   }
 
   return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });

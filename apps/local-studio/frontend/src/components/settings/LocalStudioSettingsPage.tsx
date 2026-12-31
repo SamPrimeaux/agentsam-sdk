@@ -1,4 +1,4 @@
-import { PasskeysSettings } from "./PasskeysSettings";
+import { SecurityIdentitySettings } from "./SecurityIdentitySettings";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import "@inneranimalmedia/agentsam-settings/frontend/styles.css";
 import { useCallback, useEffect } from "react";
@@ -113,7 +113,7 @@ export function LocalStudioSettingsPage({
         } as never);
       }}
       renderCustomView={(unit, view) => {
-        if (unit === "general" && view === "security") return <PasskeysSettings />;
+        if (unit === "general" && view === "security") return <SecurityIdentitySettings />;
         if (unit === "keys" && view === "services") return <SettingsKeysPage view={view} host={settingsHost} />;
         if (unit === "keys") return <LiveKeysSettingsPage view={view} embedded />;
         if (unit === "connections") return <ConnectionsSettings view={view} code={connectionCode} onCodeHandled={clearConnectionCode} />;
