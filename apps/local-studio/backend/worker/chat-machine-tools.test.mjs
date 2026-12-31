@@ -51,7 +51,7 @@ test('edit maps to the registered file tool and drops unknown arguments', async 
 test('approval requests are surfaced with their id', async () => {
   const d = deps({ receipt: { ok: false, error: 'approval_required', approval_id: 'appr_1' } });
   const out = await runChatMachineTool({}, 'acct_a', { tool: 'machine_run', args: { command: 'ls' } }, d);
-  assert.deepEqual(out, { ok: false, error: 'approval_required', approval_id: 'appr_1' });
+  assert.deepEqual(out, { ok: false, error: 'approval_required', approval_id: 'appr_1', connection_id: 'conn_1' });
 });
 
 test('unknown tools never execute', async () => {

@@ -144,7 +144,7 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
       return {
         ok: false,
         error: receipt.error || 'machine_tool_failed',
-        ...(receipt.approval_id ? { approval_id: receipt.approval_id } : {}),
+        ...(receipt.approval_id ? { approval_id: receipt.approval_id, connection_id: connectionId } : {}),
       };
     }
     return { ok: true, connection_id: connectionId, ...shape(tool, receipt.result, args) };
