@@ -75,6 +75,7 @@ export function hostedTerminalConnectBody(input: {
   executionLocation?: string;
   isolationMode?: string;
   cwd?: string;
+  shell?: string;
   runtimeSessionId?: string;
   terminalSessionRecordId?: string;
 }): Record<string, unknown> {
@@ -91,6 +92,7 @@ export function hostedTerminalConnectBody(input: {
   if (input.executionLocation) body.execution_location = input.executionLocation;
   if (input.isolationMode) body.isolation_mode = input.isolationMode;
   if (input.cwd) body.cwd = input.cwd;
+  if (input.shell) body.shell = input.shell;
   // Reconnect: ask ExecOS/daemon to re-attach the same PTY, and name the
   // durable terminal_sessions row so the backend touches that record.
   if (input.runtimeSessionId) body.session_id = input.runtimeSessionId;
@@ -400,4 +402,14 @@ export function terminalWorkspaceMismatch(
   const folder = normalize(root);
   const cwd = normalize(session.cwd);
   return cwd === folder || cwd.startsWith(folder === "/" ? "/" : folder + "/") ? null : "folder";
+}
+
+
+/** Only an explicit requested shell requires proof of its executable in the attach frame. */
+export function terminalShellMatches(requested?: string, reported?: string): boolean {
+  const expected = requested?.trim();
+  if (!expected) return true;
+  if (!reported) return false;
+  if (expected.includes("/") || expected.includes("\\")) return expected === reported;
+  return reported.split(/[\/\\]/).pop() === expected;
 }

@@ -114,6 +114,11 @@ test('packed/local stdio works without account, SDK, daemon or Go and executes r
   await call('rc.session.input', { ...sid, data: 'exit 0', enter: true });
   await eventually(async () => result(await call('rc.session.list', { status: 'closed' })), v => v.sessions.some(s => s.session_id === sid.session_id));
   assert.ok(!(await result(await call('rc.session.list', { status: 'active' }))).sessions.some(s => s.session_id === sid.session_id));
+  if (process.platform !== 'win32') {
+    const selected = result(await call('rc.session.start', { ...c, cwd: home, shell: '/bin/sh' }));
+    assert.equal(selected.shell, '/bin/sh');
+    await call('rc.session.close', { session_id: selected.session_id });
+  }
   const closable = result(await call('rc.session.start', { ...c, cwd: home }));
   await call('rc.session.close', { session_id: closable.session_id });
   await eventually(async () => result(await call('rc.session.list', { status: 'closed' })), v => v.sessions.some(s => s.session_id === closable.session_id));

@@ -591,7 +591,7 @@ func PersistentPTYHandler(checkAuth PTYAuthChecker, manager *PTYSessionManager) 
 		sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
 		var session *managedPTYSession
 		if sessionID == "" {
-			created, err := manager.Create(r.URL.Query().Get("cwd"), intQuery(r, "cols", 80), intQuery(r, "rows", 24))
+			created, err := manager.create(r.URL.Query().Get("cwd"), intQuery(r, "cols", 80), intQuery(r, "rows", 24), nil, r.URL.Query().Get("shell"))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return

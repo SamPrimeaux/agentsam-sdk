@@ -28,6 +28,27 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         MenuItem::with_id(app, "quick_capture", "Quick Capture", true, None::<&str>)?;
     let update_item =
         MenuItem::with_id(app, "check_update", "Check for Updates", true, None::<&str>)?;
+    let new_terminal = MenuItem::with_id(
+        app,
+        "shell.new_terminal",
+        "New Terminal",
+        true,
+        None::<&str>,
+    )?;
+    let profiles = MenuItem::with_id(
+        app,
+        "shell.execution_profiles",
+        "Terminal Profiles…",
+        true,
+        None::<&str>,
+    )?;
+    let launcher = MenuItem::with_id(
+        app,
+        "folder.open_with",
+        "Open Workspace In…",
+        true,
+        None::<&str>,
+    )?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     // Same canonical permissions owner as the app menu: probed labels,
     // click opens the real Apple Settings pane.
@@ -44,7 +65,16 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let permissions = permissions.build()?;
     let menu = Menu::with_items(
         app,
-        &[&open_item, &quick_capture_item, &update_item, &permissions, &quit_item],
+        &[
+            &open_item,
+            &quick_capture_item,
+            &new_terminal,
+            &profiles,
+            &launcher,
+            &update_item,
+            &permissions,
+            &quit_item,
+        ],
     )?;
 
     TrayIconBuilder::with_id("agentsam-notification-tray")
@@ -56,6 +86,11 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "quick_capture" => crate::quick_capture::trigger(app),
             "check_update" => request_update_check(app),
+            id @ ("shell.new_terminal" | "shell.execution_profiles" | "folder.open_with") => {
+                if let Some(window) = focus_or_open_window(app) {
+                    crate::menu::emit_command(app, window.label(), id);
+                }
+            }
             id if crate::macos_permissions::handle_action(id) => {}
             "quit" => {
                 app.exit(0);

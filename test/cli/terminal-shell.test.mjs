@@ -9,7 +9,7 @@ import { ensureShellSession, runInShellSession } from '../../src/lib/terminal/sh
 
 // A stand-in for agentsamd's /v1/pty/sessions API: same routes, same request and
 // response shapes, one fake shell that echoes what it is typed like a real PTY.
-function fakeDaemon({ output = () => ({ text: '', status: 0 }) } = {}) {
+function fakeDaemon({ output = () => ({ text: '', status: 0 }), shellOverride } = {}) {
   const sessions = new Map();
   const calls = [];
   let n = 0;
@@ -21,7 +21,7 @@ function fakeDaemon({ output = () => ({ text: '', status: 0 }) } = {}) {
     assert.equal(init.headers?.['X-Agentsamd-Token'] ?? init.headers?.get?.('X-Agentsamd-Token'), 'test-token', 'every call is authenticated');
     if (u.pathname === '/v1/pty/sessions' && (init.method || 'GET') === 'GET') return json(200, { ok: true, sessions: [...sessions.values()].map((s) => s.snap) });
     if (u.pathname === '/v1/pty/sessions' && init.method === 'POST') {
-      const shell = `/usr/bin/${body.shell || 'bash'}`;
+      const shell = shellOverride || (body.shell?.startsWith('/') ? body.shell : `/usr/bin/${body.shell || 'bash'}`);
       const found = body.reuse && [...sessions.values()].find((s) => s.snap.shell === shell && s.snap.cwd === body.cwd && s.snap.state === 'running');
       if (found) return json(200, { ok: true, session: found.snap, reused: true });
       const id = `pty_${++n}`;
@@ -132,4 +132,21 @@ test('as a hook, the project directory comes from the hook envelope on stdin', a
     stdin: Readable.from([JSON.stringify({ schema: 'agentsam.hook.v1', hook: 'session_start', cwd: project })]),
   });
   assert.equal(JSON.parse(lines[0]).metadata.shell_session.cwd, project);
+});
+
+test("explicit shell selection refuses obsolete daemon's silent fallback and closes a proven new PTY", async () => {
+  const { dir, env } = home();
+  const daemon = fakeDaemon({ shellOverride: "/bin/zsh" });
+  await assert.rejects(ensureShellSession({ shell: "/opt/homebrew/bin/nu", cwd: dir, home: dir, env, fetchImpl: daemon.fetchImpl }),
+    error => error.code === "terminal_shell_mismatch");
+  assert.equal(daemon.sessions.size, 0);
+});
+
+test("interactive Nu sessions do not receive incompatible POSIX command markers", async () => {
+  const { dir, env } = home();
+  const daemon = fakeDaemon();
+  const session = await ensureShellSession({ shell: "nu", cwd: dir, home: dir, env, fetchImpl: daemon.fetchImpl });
+  await assert.rejects(runInShellSession({ sessionId: session.id, command: "ls", home: dir, env, fetchImpl: daemon.fetchImpl }),
+    error => error.code === "terminal_command_status_unsupported");
+  assert.equal(daemon.calls.some(call => call.includes('/input')), false);
 });

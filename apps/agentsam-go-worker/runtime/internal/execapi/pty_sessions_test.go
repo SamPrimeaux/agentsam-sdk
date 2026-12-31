@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -294,5 +295,48 @@ func TestPTYSessionDetachKeepsProcessCloseKillsIt(t *testing.T) {
 	}
 	if snap := session.snapshot(); snap.State != "closed" {
 		t.Fatalf("close must mark closed, state=%q", snap.State)
+	}
+}
+
+func TestPTYWebSocketSelectsRequestedShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	manager := NewPTYSessionManager()
+	defer manager.CloseAll()
+	server := httptest.NewServer(PersistentPTYHandler(func(token string) bool { return token == "test-token" }, manager))
+	defer server.Close()
+	exercised := 0
+	for _, name := range []string{"bash", "fish", "nu"} {
+		executable, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/pty?token=test-token&cwd=" + url.QueryEscape(t.TempDir()) + "&shell=" + url.QueryEscape(executable)
+			conn, _, err := websocket.DefaultDialer.Dial(endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, message, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var attached map[string]any
+			if err := json.Unmarshal(message, &attached); err != nil {
+				t.Fatal(err)
+			}
+			if attached["type"] != "session_attached" || attached["shell"] != executable {
+				t.Fatalf("requested %s, received %#v", executable, attached)
+			}
+			id, ok := attached["session_id"].(string)
+			if !ok || !manager.Close(id) {
+				t.Fatal("new PTY was not recorded")
+			}
+		})
+		exercised++
+	}
+	if exercised == 0 {
+		t.Skip("none of the tested shells are installed")
 	}
 }

@@ -126,12 +126,6 @@ fn unavailable(app: &AppHandle, id: &str, title: &str) -> tauri::Result<MenuItem
 }
 
 fn shell_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
-    let profiles = SubmenuBuilder::new(app, "Use Profile")
-        .item(&action(app, "shell.profile.cms", "Theme Default", None)?)
-        .item(&action(app, "shell.profile.local", "Local", None)?)
-        .item(&action(app, "shell.profile.remote", "Remote", None)?)
-        .item(&action(app, "shell.profile.sandbox", "Sandbox", None)?)
-        .build()?;
     SubmenuBuilder::new(app, "Shell")
         .item(&action(
             app,
@@ -139,7 +133,12 @@ fn shell_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             "New Terminal",
             Some("CmdOrCtrl+Alt+T"),
         )?)
-        .item(&action(app, "shell.new_tab", "New Tab", Some("CmdOrCtrl+T"))?)
+        .item(&action(
+            app,
+            "shell.new_tab",
+            "New Tab",
+            Some("CmdOrCtrl+T"),
+        )?)
         .item(&action(app, "shell.new_command", "New Command…", None)?)
         .item(&action(
             app,
@@ -168,11 +167,10 @@ fn shell_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             Some("CmdOrCtrl+Alt+Right"),
         )?)
         .separator()
-        .item(&profiles)
         .item(&action(
             app,
-            "shell.use_profile_default",
-            "Use Profile as Default",
+            "shell.appearance",
+            "Terminal Appearance…",
             None,
         )?)
         .item(&action(
@@ -198,6 +196,70 @@ fn shell_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             app,
             "shell.open_workspace",
             "Open Terminal Workspace",
+            None,
+        )?)
+        .build()
+}
+
+fn session_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    SubmenuBuilder::new(app, "Session")
+        .item(&action(app, "shell.inspect", "Terminal Inspector…", None)?)
+        .item(&action(app, "shell.restart", "Restart Session…", None)?)
+        .item(&action(app, "shell.duplicate", "Duplicate Session", None)?)
+        .separator()
+        .item(&action(app, "shell.split", "Split Terminal", None)?)
+        .item(&action(app, "shell.grid", "Toggle Terminal Grid", None)?)
+        .build()
+}
+
+fn scripts_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    SubmenuBuilder::new(app, "Scripts")
+        .item(&action(app, "shell.repl.python", "Python REPL", None)?)
+        .item(&action(app, "shell.repl.node", "JavaScript REPL", None)?)
+        .item(&action(
+            app,
+            "shell.repl.sdk_python",
+            "AgentSam Python SDK REPL",
+            None,
+        )?)
+        .build()
+}
+
+fn profiles_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    let profiles = SubmenuBuilder::new(app, "Appearance Preset")
+        .item(&action(app, "shell.profile.cms", "Theme Default", None)?)
+        .item(&action(
+            app,
+            "shell.profile.local",
+            "Local (appearance)",
+            None,
+        )?)
+        .item(&action(
+            app,
+            "shell.profile.remote",
+            "Remote (appearance)",
+            None,
+        )?)
+        .item(&action(
+            app,
+            "shell.profile.sandbox",
+            "Sandbox (appearance)",
+            None,
+        )?)
+        .build()?;
+    SubmenuBuilder::new(app, "Profiles")
+        .item(&action(
+            app,
+            "shell.execution_profiles",
+            "Manage Terminal Profiles…",
+            None,
+        )?)
+        .separator()
+        .item(&profiles)
+        .item(&action(
+            app,
+            "shell.use_profile_default",
+            "Use Appearance as Default",
             None,
         )?)
         .build()
@@ -269,6 +331,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "folder.open_in_terminal",
             "Open Folder in Terminal…",
             Some("CmdOrCtrl+Shift+O"),
+        )?)
+        .item(&action(
+            app,
+            "folder.open_with",
+            "Open Workspace In…",
+            None,
         )?)
         .separator()
         .close_window()
@@ -398,6 +466,9 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &edit_menu,
             &view_menu,
             &shell_menu(app)?,
+            &session_menu(app)?,
+            &scripts_menu(app)?,
+            &profiles_menu(app)?,
             &window_menu,
             &help_menu,
         ])

@@ -483,3 +483,17 @@ test('enrollment with only exec can create, attach, use and close a session via 
   assert.equal(operations.length, 3);
   assert.equal(env.DB.prepare('SELECT capabilities_json FROM terminal_instances WHERE id=?').bind('tinst_imac').first().capabilities_json, '{"exec":true}');
 });
+
+test('hosted create forwards requested shell and refuses silent substitution before recording', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ method: init.method, body: init.body ? JSON.parse(init.body) : null });
+    if (init.method === 'POST') return jsonResponse(201, { ok: true, reused: false, session: { id: 'pty_requested', cwd: '/', shell: '/bin/zsh' } });
+    return jsonResponse(200, { ok: true, closed: true });
+  };
+  await assert.rejects(createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live', shell: '/opt/homebrew/bin/nu' }, { vaultResolveImpl, daemonFetchImpl: fetchImpl }), /terminal_shell_mismatch/);
+  assert.equal(calls[0].body.shell, '/opt/homebrew/bin/nu');
+  assert.equal(calls[0].body.reuse, false);
+  assert.equal(calls[1].method, 'DELETE');
+});

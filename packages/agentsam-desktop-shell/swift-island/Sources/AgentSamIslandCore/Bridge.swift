@@ -32,6 +32,8 @@ public enum IslandCommand {
         "settings.open",
         "app.check_updates",
         "shell.new_terminal",
+        "shell.execution_profiles",
+        "folder.open_with",
         "view.open_terminal",
     ]
 
@@ -243,6 +245,8 @@ public enum IslandMenu {
             .command(title: "New Chat", command: "chat.new", keyEquivalent: nil),
             .separator,
             .command(title: "New Terminal", command: "shell.new_terminal", keyEquivalent: nil),
+            .command(title: "Terminal Profiles…", command: "shell.execution_profiles", keyEquivalent: nil),
+            .command(title: "Open Workspace In…", command: "folder.open_with", keyEquivalent: nil),
             .command(title: "Open Terminal", command: "view.open_terminal", keyEquivalent: nil),
             .separator,
             .command(title: "Settings…", command: "settings.open", keyEquivalent: nil),

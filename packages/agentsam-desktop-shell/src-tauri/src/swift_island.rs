@@ -38,6 +38,8 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "settings.open",
     "app.check_updates",
     "shell.new_terminal",
+    "shell.execution_profiles",
+    "folder.open_with",
     "view.open_terminal",
 ];
 

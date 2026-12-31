@@ -14,6 +14,8 @@ const { terminalSessionDisplayTitles, useTerminalSessionStore } = await import("
 const store = useTerminalSessionStore;
 beforeEach(() => {
   store.setState({
+    executionProfiles: [],
+    defaultExecutionProfileId: undefined,
     sessions: [{
       id: "term_local_1", title: "Terminal", connectionId: "runtime-auto",
       lane: "local", ptySlot: 0, state: "disconnected",
@@ -219,4 +221,31 @@ test("persisted terminal layout restores its session identities and ratios witho
   assert.equal(restored.gridFirstRowFraction, 0.42);
   assert.deepEqual(restored.sessions.map(s => [s.id, s.runtimeSessionId, s.state]), [[first, "pty_first", "disconnected"], [second, "pty_second", "disconnected"]]);
   assert.equal(restored.sessions[1].runtimeTransport, "native");
+});
+
+test("real shell selection survives new sessions and duplication", () => {
+  const id = store.getState().createSession({ shell: "/opt/homebrew/bin/nu", cwd: "/repo", connectionId: "conn_a", lane: "local" });
+  const copy = store.getState().duplicateSession(id);
+  const session = store.getState().sessions.find(item => item.id === copy);
+  assert.equal(session?.shell, "/opt/homebrew/bin/nu");
+  assert.equal(session?.cwd, "/repo");
+  assert.equal(session?.connectionId, "conn_a");
+  assert.equal(session?.runtimeSessionId, undefined);
+});
+test("saved execution profile is distinct from appearance and default can be overridden", () => {
+  const state = store.getState();
+  state.saveExecutionProfile({ id: "nu", name: "Nushell", shell: "/opt/homebrew/bin/nu", cwd: "/repo" });
+  state.setDefaultExecutionProfile("nu");
+  const first = state.createSession();
+  assert.equal(store.getState().sessions.find(item => item.id === first)?.shell, "/opt/homebrew/bin/nu");
+  const custom = state.createSession({ shell: "/bin/bash", cwd: "/different" });
+  assert.equal(store.getState().sessions.find(item => item.id === custom)?.shell, "/bin/bash");
+  state.deleteExecutionProfile("nu");
+  assert.equal(store.getState().defaultExecutionProfileId, undefined);
+  assert.equal(store.getState().sessions.find(item => item.id === first)?.shell, "/opt/homebrew/bin/nu");
+});
+test("closing the last session creates a fresh viewport identity", () => {
+  store.getState().closeSession("term_local_1");
+  assert.notEqual(store.getState().activeSessionId, "term_local_1");
+  assert.equal(store.getState().sessions.length, 1);
 });

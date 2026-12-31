@@ -112,11 +112,11 @@ export function createLocalAdapter({ cwd = process.cwd() } = {}) {
     }
     const { spawn: spawnPty } = await import('@lydell/node-pty');
     const session_id = 'local-session-' + randomUUID();
-    const shell = localShell();
+    const shell = a.shell?.trim() || localShell();
     const directory = a.cwd ? localPath(a.cwd) : cwd;
     const cols = a.cols || 80;
     const rows = a.rows || 24;
-    const terminal = spawnPty(shell, process.platform === 'win32' ? [] : ['-i'], { name: 'xterm-256color', cols, rows, cwd: directory, env: process.env });
+    const terminal = spawnPty(shell, a.shell || process.platform === 'win32' ? [] : ['-i'], { name: 'xterm-256color', cols, rows, cwd: directory, env: process.env });
     const record = { session_id, state: 'active', cwd: directory, shell, cols, rows, pid: terminal.pid, created_at: new Date().toISOString(),
       terminal, buffer: Buffer.alloc(0), base: 0 };
     sessions.set(session_id, record);
