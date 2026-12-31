@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { resolveAgentProfile, agentProfileReceipt } from '../src/agent/profile.js';
-import { runAgentSamTurn, capabilityFunctionName } from '../src/agent/responses-runner.js';
-import { buildInstructionReport } from '../src/commands/context.js';
+import { resolveAgentProfile, agentProfileReceipt } from '../../src/agent/profile.js';
+import { runAgentSamTurn, capabilityFunctionName } from '../../src/agent/responses-runner.js';
+import { buildInstructionReport, runContext } from '../../src/commands/context.js';
 
 function fixture(t) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-profile-'));
@@ -183,4 +183,16 @@ test('conversation discovery does not force headless coding bootstrap', async t 
   await h.run({ agentProfile: { context: 'conversation', tools: 'discover' }, headlessCoding: true, prompt: 'Explain cache coherence' });
   assert.ok(h.requests[0].tools.some(tool => tool.name === capabilityFunctionName('capability.search')));
   assert.ok(!h.requests[0].tools.some(tool => tool.name === capabilityFunctionName('workspace.list')));
+});
+
+test('context rejects malformed options with actionable canonical usage diagnostics', async () => {
+  for (const args of [['--agent-profile'], ['--agent-profile', 'brief'], ['--unknown'], ['--cwd', '--json'], ['--remote']]) {
+    await assert.rejects(runContext(args), error => {
+      assert.equal(error.exitCode, 2);
+      assert.equal(error.envelope.reason, 'input_invalid');
+      assert.equal(error.cliContext.command, 'agentsam context');
+      assert.equal(error.cliHints.next, 'Run the command with --help.');
+      return true;
+    });
+  }
 });

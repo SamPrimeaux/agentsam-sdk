@@ -6,6 +6,7 @@ import { resolveAgentProfile, agentProfileReceipt } from '../agent/profile.js';
 import { resolveAccountApiKey, describeAccountSession } from '../lib/account-session.js';
 import { resolveCurrentAppContext } from '../lib/app-authority.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 function parseArgs(argv = []) {
   const options = { json: false, cwd: process.cwd(), remote: 'origin' };
@@ -14,14 +15,16 @@ function parseArgs(argv = []) {
     if (arg === '--json') options.json = true;
     else if (arg === '--instructions') options.instructions = true;
     else if (arg === '--agent-profile') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('--agent-profile requires a preset name');
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw usageError('--agent-profile requires a preset name', { command: 'agentsam context' });
       options.agentProfile = argv[++i];
     }
-    else if (arg === '--cwd') options.cwd = argv[++i] || options.cwd;
-    else if (arg === '--remote') options.remote = argv[++i] || options.remote;
-    else throw new Error(`unknown context option: ${arg}`);
+    else if (arg === '--cwd' || arg === '--remote') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw usageError(`${arg} requires a value`, { command: 'agentsam context' });
+      options[arg.slice(2)] = argv[++i];
+    }
+    else throw usageError(`unknown context option: ${arg}`, { command: 'agentsam context' });
   }
-  if (options.agentProfile !== undefined && !options.instructions) throw new Error('--agent-profile requires --instructions');
+  if (options.agentProfile !== undefined && !options.instructions) throw usageError('--agent-profile requires --instructions', { command: 'agentsam context' });
   return options;
 }
 

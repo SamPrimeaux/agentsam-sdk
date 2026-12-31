@@ -1,5 +1,5 @@
 /** Bounded Streamable HTTP MCP sessions for catalog-authorized plugins. */
-import { collectMcpToolPages } from '../../../../src/mcp/pagination.js';
+import { collectMcpToolPages } from '../../../../packages/runtime-protocol/src/mcp-pagination.js';
 import { EXECUTION_TIMEOUTS, mcpToolTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 const LIMIT=350_000;
 const VERSIONS=new Set(['2025-11-25','2025-06-18','2025-03-26','2024-11-05']);

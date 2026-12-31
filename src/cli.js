@@ -514,7 +514,7 @@ if (command === 'ast') {
     await runContext(rest);
   } catch (e) {
     reportCliError(e);
-    process.exit(1);
+    process.exitCode = e?.exitCode || 1;
   }
 } else if (command === 'status') {
   try {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectMcpToolPages} from '../../src/mcp/pagination.js';
+import {collectMcpToolPages} from '../../packages/runtime-protocol/src/mcp-pagination.js';
 test('opaque empty cursor is a valid continuation and not an end-of-list marker',async()=>{
   const seen=[];
   const list=await collectMcpToolPages(async cursor=>{
