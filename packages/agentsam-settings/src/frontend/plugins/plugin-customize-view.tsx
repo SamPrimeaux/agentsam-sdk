@@ -29,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -52,9 +53,9 @@ import { cx, PreferenceRow, Toggle, Tooltip } from "../settings-view-primitives"
 function PublisherMark({url,className = "size-4"}: {url?: string | null; className?: string}) {
   if (!url) return null;
   const mask = `url("${url}")`;
-  return <span role="img" aria-label="Plugin publisher mark" className={cx("inline-block shrink-0 bg-current",className)}
-    style={{WebkitMaskImage:mask,maskImage:mask,WebkitMaskRepeat:"no-repeat",maskRepeat:"no-repeat",
-      WebkitMaskPosition:"center",maskPosition:"center",WebkitMaskSize:"contain",maskSize:"contain"}}/>;
+  const maskBinding = {"--publisher-mask": mask};
+  return <span role="img" aria-label="Plugin publisher mark" className={cx("inline-block shrink-0 bg-current [mask-image:var(--publisher-mask)] [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain] [-webkit-mask-image:var(--publisher-mask)] [-webkit-mask-position:center] [-webkit-mask-repeat:no-repeat] [-webkit-mask-size:contain]",className)}
+    style={maskBinding as CSSProperties}/>;
 }
 
 
@@ -298,7 +299,7 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
       className="flex max-h-[min(92dvh,820px)] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
       <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-6">
         <div className="min-w-0"><h2 id="add-custom-mcp-title" className="text-[17px] font-semibold tracking-[-0.025em]">Add custom MCP server</h2><p id="add-custom-mcp-description" className="mt-1 text-[11px] leading-5 text-muted-foreground">Register a remote MCP server as an account-owned AgentSam plugin.</p></div>
-        <button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"><X className="size-4"/></button>
+        <Tooltip text="Close dialog"><button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"><X className="size-4"/></button></Tooltip>
       </header>
       <form id="add-custom-mcp-form" onSubmit={submit} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
         <div className="space-y-4">
@@ -732,10 +733,10 @@ export function PluginCustomizeView({
             </p>
             <span className="mt-2 inline-block text-[10px] text-[var(--settings-success-ink)]">Connected · {focusedPlugin.toolCount} registered tools</span>
           </div>
-          <button type="button" disabled={workspaceBusy} onClick={()=>void openWorkspace(focusedPlugin.id)}
-            className="ml-auto rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground" aria-label="Refresh workspace">
+          <span className="ml-auto"><Tooltip text="Refresh workspace"><button type="button" disabled={workspaceBusy} onClick={()=>void openWorkspace(focusedPlugin.id)}
+            className="rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground" aria-label="Refresh workspace">
             <RefreshCw className={cx("size-4",workspaceBusy&&"animate-spin")}/>
-          </button>
+          </button></Tooltip></span>
         </header>
         {workspaceBusy ? <p className="text-[12px] text-muted-foreground">Reading your authorized plugin workspace…</p> : null}
         {workspaceError ? <p role="alert" className="rounded-xl border border-amber-500/30 p-4 text-[12px] text-[var(--settings-warning-ink)]">
@@ -1204,7 +1205,7 @@ export function PluginCustomizeView({
                 </> : null}
                 {!(installed.installationKey==="catalog-v1" && !["connected","disabled"].includes(installed.setupStatus)) && host.setPluginEnabled ?
                   <PreferenceRow label="Enabled" description="Controls participation in the active runtime."
-                    trailing={<Toggle enabled={installed.enabled} onChange={value=>void run(()=>host.setPluginEnabled!(installed.id,value))}/>} />
+                    trailing={<Toggle label="Enabled" enabled={installed.enabled} onChange={value=>void run(()=>host.setPluginEnabled!(installed.id,value))}/>} />
                   : null}
               </> : null}
             </div>

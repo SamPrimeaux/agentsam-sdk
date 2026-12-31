@@ -39,28 +39,33 @@ export function PreferenceRow({
 }
 
 export function Toggle({
+  label,
   enabled,
   onChange,
 }: {
+  label: string;
   enabled: boolean;
   onChange?: (enabled: boolean) => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={enabled}
-      onClick={() => onChange?.(!enabled)}
-      className={cx(
-        "relative h-5 w-9 rounded-full border transition-colors",
-        enabled ? "border-foreground/20 bg-foreground" : "border-border bg-muted",
-      )}
-    >
-      <span
+    <Tooltip text={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={enabled}
+        onClick={() => onChange?.(!enabled)}
         className={cx(
-          "absolute left-0 top-0.5 size-4 rounded-full transition-transform",
-          enabled ? "translate-x-[17px] bg-background" : "translate-x-0.5 bg-muted-foreground",
+          "relative h-5 w-9 rounded-full border transition-colors",
+          enabled ? "border-foreground/20 bg-foreground" : "border-border bg-muted",
         )}
-      />
-    </button>
+      >
+        <span
+          className={cx(
+            "absolute left-0 top-0.5 size-4 rounded-full transition-transform",
+            enabled ? "translate-x-[17px] bg-background" : "translate-x-0.5 bg-muted-foreground",
+          )}
+        />
+      </button>
+    </Tooltip>
   );
 }

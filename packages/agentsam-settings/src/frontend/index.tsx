@@ -876,14 +876,14 @@ function WidgetCustomizeView({
                   {selected.installed && host.setWidgetVisible ? (
                     <PreferenceRow label="Shown on New Tab"
                       description="Hide the widget without uninstalling it."
-                      trailing={<Toggle enabled={selected.visible} onChange={(value) => void setVisible(value)} />}
+                      trailing={<Toggle label="Shown on New Tab" enabled={selected.visible} onChange={(value) => void setVisible(value)} />}
                     />
                   ) : null}
                   {selected.installed && host.updateWidget ? (
                     <>
                       <PreferenceRow label="Pinned"
                         description="Keep this widget ahead of unpinned widgets."
-                        trailing={<Toggle enabled={Boolean(selected.pinned)}
+                        trailing={<Toggle label="Pinned" enabled={Boolean(selected.pinned)}
                           onChange={value => void perform(() => host.updateWidget!(selected.id, {pinned:value}))} />}
                       />
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 py-3">
@@ -2355,6 +2355,7 @@ function NotificationsView({
                 description={row.description}
                 trailing={
                   <Toggle
+                    label={row.label}
                     enabled={profile.channels[row.id]}
                     onChange={(enabled) => {
                       const next = { ...profile, channels: { ...profile.channels, [row.id]: enabled } };
@@ -2389,6 +2390,7 @@ function NotificationsView({
               description={item.description}
               trailing={
                 <Toggle
+                  label={item.label}
                   enabled={item.enabled}
                   onChange={(enabled) => {
                     const next = {
