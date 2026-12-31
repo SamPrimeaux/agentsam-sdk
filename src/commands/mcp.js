@@ -183,7 +183,14 @@ export function parseMcpArgs(argv = []) {
 
 function writeMcpHelp(route, args, write) {
   if (args.json) write(JSON.stringify(mcpHelpData(route), null, 2) + '\n');
-  else write(renderMcpHelp(route));
+  else {
+    write(renderMcpHelp(route));
+    if (route.kind === 'root' && args.help) {
+      const presets = listKnownServers().map(server => server.name || server.server_key).filter(Boolean);
+      const bundles = listCloudflareMcpBundles().map(bundle => bundle.name).filter(Boolean);
+      write('  Known server presets: ' + [...new Set([...presets, ...bundles])].join(', ') + '\n');
+    }
+  }
 }
 
 function interactiveMcp(args, options) {

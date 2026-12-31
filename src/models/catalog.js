@@ -360,6 +360,8 @@ export function mergeModelReference(snapshot) {
     && Number(snapshot.max_output_tokens) > 0;
 
   const providerVerified = snapshot.availability === 'available' && snapshot.availability_source === 'provider_api';
+  const providerReasoning = providerVerified && Array.isArray(snapshot.reasoning_efforts)
+    && (snapshot.reasoning_efforts.length !== 1 || snapshot.reasoning_efforts[0] !== 'auto' || snapshot.capabilities?.reasoning_effort === false);
   return Object.freeze({
     ...snapshot,
     ...reference,
@@ -376,10 +378,10 @@ export function mergeModelReference(snapshot) {
     max_output_tokens_source: providerMaxOutput
       ? 'provider_api'
       : reference.max_output_tokens ? 'sdk_reference' : snapshot.max_output_tokens_source || 'unknown',
-    reasoning_efforts: providerVerified && Array.isArray(snapshot.reasoning_efforts) ? snapshot.reasoning_efforts : reference.reasoning_efforts?.length
+    reasoning_efforts: providerReasoning ? snapshot.reasoning_efforts : reference.reasoning_efforts?.length
       ? reference.reasoning_efforts
       : snapshot.reasoning_efforts || Object.freeze(['auto']),
-    default_reasoning_effort: providerVerified && Object.hasOwn(snapshot, 'default_reasoning_effort') ? snapshot.default_reasoning_effort : reference.default_reasoning_effort || snapshot.default_reasoning_effort || null,
+    default_reasoning_effort: providerReasoning && Object.hasOwn(snapshot, 'default_reasoning_effort') ? snapshot.default_reasoning_effort : reference.default_reasoning_effort || snapshot.default_reasoning_effort || null,
     service_tiers: providerVerified && Array.isArray(snapshot.service_tiers) ? snapshot.service_tiers : reference.service_tiers?.length ? reference.service_tiers : snapshot.service_tiers || Object.freeze(['default']),
     capabilities: Object.freeze(providerVerified ? { ...(reference.capabilities || {}), ...(snapshot.capabilities || {}) } : { ...(snapshot.capabilities || {}), ...(reference.capabilities || {}) }),
     pricing: reference.pricing || snapshot.pricing || null,
@@ -402,7 +404,7 @@ export function calculateModelCost(model, usage = {}, options = {}) {
   const publishedTier = record.pricing.published_tiers?.[serviceTier];
   const tierMultiplier = record.pricing.service_tier_multipliers?.[serviceTier]
     ?? (typeof publishedTier === 'number' ? publishedTier
-      : publishedTier ? (Date.now() < Date.parse(publishedTier.effective_to || 0) ? publishedTier.multiplier : (publishedTier.thereafter ?? publishedTier.multiplier)) : undefined);
+      : publishedTier ? ((options.asOf == null ? Date.now() : new Date(options.asOf).getTime()) < Date.parse(publishedTier.effective_to || 0) ? publishedTier.multiplier : (publishedTier.thereafter ?? publishedTier.multiplier)) : undefined);
   if (!Number.isFinite(tierMultiplier)) throw new RangeError(`unsupported service tier for ${record.provider_model_id}: ${serviceTier}`);
 
   const threshold = (record.pricing.thresholds || []).find((row) => totalInput > row.input_tokens_gt) || null;

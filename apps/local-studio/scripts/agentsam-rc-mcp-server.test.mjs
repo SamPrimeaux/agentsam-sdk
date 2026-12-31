@@ -775,7 +775,10 @@ test('RC terminal resolver uses the persisted tool policy and required capabilit
   assert.equal(resolved.tool.tool_key, 'agentsam_terminal_local');
   assert.equal(resolved.tool.requires_approval, undefined);
   assert.equal(resolved.tool.requires_confirmation, undefined);
-  assert.equal(resolved.decision.needsApproval, true);
+  assert.equal(resolved.decision.needsApproval, false, 'auto policy overrides legacy tool approval flags');
+  sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?").run(A);
+  assert.equal((await resolveAuthorizedTerminalTool(env, A, 'local', { prefix: 'rc' })).decision.needsApproval, true,
+    'explicit account Ask policy still requires approval');
   assert.equal(resolved.tool.risk_level, 'high');
   assert.equal(resolved.tool.connector_access_class, 'write');
   assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);

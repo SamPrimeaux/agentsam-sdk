@@ -37,7 +37,14 @@
   },
   "evidence": {
     "directory": "packages/runtime-protocol",
-    "purpose_source": "package.json"
+    "purpose_source": "package.json",
+    "runtime_proof": "runtime-operation-contract-tests",
+    "tests": [
+      "packages/runtime-protocol/tests/runtime-operation-contract.test.mjs",
+      "packages/runtime-protocol/tests/runtime-enforcement.test.mjs",
+      "packages/runtime-protocol/tests/dispatch.test.mjs"
+    ],
+    "host_integration": "not-verified"
   },
   "review_required": [
     "runtime-readiness"

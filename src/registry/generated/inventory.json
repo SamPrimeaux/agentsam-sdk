@@ -2471,7 +2471,15 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-communications",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "portable-communications-contract-tests",
+        "tests": [
+          "packages/agentsam-communications/test/communications.test.mjs",
+          "packages/agentsam-communications/test/imessage.test.mjs",
+          "packages/agentsam-communications/test/push.test.mjs",
+          "packages/agentsam-communications/test/resend-webhooks.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -2898,7 +2906,13 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-embeds",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "portable-embed-and-customer-portal-contract-tests",
+        "tests": [
+          "packages/agentsam-embeds/test/embeds.test.mjs",
+          "packages/agentsam-embeds/test/customer-account-portal.test.mjs"
+        ]
       },
       "execution_domains": [
         "browser",
@@ -2994,7 +3008,12 @@
       "commands": [],
       "evidence": {
         "directory": "packages/agentsam-fonts",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "font-package-contract-tests",
+        "tests": [
+          "packages/agentsam-fonts/tests/index.test.mjs"
+        ]
       },
       "execution_domains": [
         "browser"
@@ -3549,7 +3568,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/providers/completeful",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "provider-contract-tests",
+        "tests": [
+          "packages/providers/completeful/test/catalog.test.mjs",
+          "packages/providers/completeful/test/openapi.test.mjs",
+          "packages/providers/completeful/test/provider.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -3690,7 +3716,13 @@
       ],
       "evidence": {
         "directory": "packages/agentsam-rc",
-        "readme": "packages/agentsam-rc/README.md"
+        "host_integration": "not-verified",
+        "readme": "packages/agentsam-rc/README.md",
+        "runtime_proof": "standalone-mcp-package-acceptance",
+        "tests": [
+          "packages/agentsam-rc/tests/standalone.test.mjs",
+          "test/acceptance/rc-acceptance.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -4647,7 +4679,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/financial-analytics",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "provider-and-server-isolation-contract-tests",
+        "tests": [
+          "packages/financial-analytics/test/cms-billing-embed.test.mjs",
+          "packages/financial-analytics/test/provider-connect.test.mjs",
+          "packages/financial-analytics/test/server-isolation.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -4700,7 +4739,12 @@
       ],
       "evidence": {
         "directory": "packages/geaux",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "distribution-contract-tests",
+        "tests": [
+          "packages/geaux/test/distribution.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",
@@ -5002,7 +5046,14 @@
       "commands": [],
       "evidence": {
         "directory": "packages/runtime-protocol",
-        "purpose_source": "package.json"
+        "host_integration": "not-verified",
+        "purpose_source": "package.json",
+        "runtime_proof": "runtime-operation-contract-tests",
+        "tests": [
+          "packages/runtime-protocol/tests/runtime-operation-contract.test.mjs",
+          "packages/runtime-protocol/tests/runtime-enforcement.test.mjs",
+          "packages/runtime-protocol/tests/dispatch.test.mjs"
+        ]
       },
       "execution_domains": [
         "node",

@@ -42,10 +42,12 @@ if [ -n "$build_only" ]; then
   exit 0
 fi
 
+git fetch -q origin main
+[ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Release source changed during build; refusing publication." >&2; exit 1; }
 tag="local-studio-v$version"
 if gh release view "$tag" >/dev/null 2>&1; then
-  gh release upload "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" --clobber
-else
-  gh release create "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" \
-    --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."
+  echo "Release $tag already exists; bump the desktop version rather than replacing published assets." >&2
+  exit 1
 fi
+gh release create "$tag" "$out/$name" "$out/$dmg" "$out/SHA256SUMS.txt" \
+  --target "$(git rev-parse HEAD)" --title "AgentSam $version" --notes "AgentSam.app for macOS ($arch)."

@@ -343,7 +343,9 @@
     "docs/agentsam-remote-control",
     "docs/agentsam-remote-control/**",
     "!**/target/**",
-    "!packages/identity/tests/**"
+    "!packages/identity/tests/**",
+    "!**/node_modules",
+    "!**/node_modules/**"
   ],
   "workspaces": [
     "packages/primetech-procedures",
