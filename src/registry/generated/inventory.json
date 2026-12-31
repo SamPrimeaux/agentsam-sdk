@@ -720,7 +720,8 @@
         "agentsam open",
         "agentsam open .",
         "agentsam open <directory> [--app <bundle-path>] [--json]",
-        "agentsam open --app <bundle-path>"
+        "agentsam open --app <bundle-path>",
+        "agentsam open --migration-status [--json]"
       ],
       "operation": null
     },

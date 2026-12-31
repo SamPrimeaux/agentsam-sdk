@@ -99,7 +99,7 @@ test('launchDesktop uses argv and passes only the one-time token to the discover
   const find = () => '/Applications/AgentSam.app';
   const home = path.join(tmp, 'launch-home');
   const token = 'b'.repeat(64);
-  launchDesktop({ platform: 'darwin', find, run });
+  launchDesktop({ platform: 'darwin', find, run, home });
   launchDesktop({ platform: 'darwin', find, run, home, projectDir: '/tmp/a b', token });
   assert.deepEqual(calls[0].args, ['-a', '/Applications/AgentSam.app']);
   assert.deepEqual(calls[1].args, ['-a', '/Applications/AgentSam.app', `agentsamstudio://open?handoff=${token}`]);
@@ -124,7 +124,7 @@ test('launchDesktop reports missing app and unsupported platform actionably', ()
   assert.throws(() => launchDesktop({ platform: 'darwin', find: () => null }),
     (e) => e instanceof DesktopLaunchError && e.code === 'app_not_installed' && /Terminal agent/.test(e.message));
   assert.throws(() => launchDesktop({ platform: 'linux' }), (e) => e.code === 'unsupported_platform');
-  assert.throws(() => launchDesktop({ platform: 'darwin', find: () => '/x.app', run: () => { throw new Error('boom'); } }),
+  assert.throws(() => launchDesktop({ platform: 'darwin', find: () => '/x.app', home: path.join(tmp, 'failed-launch-no-state'), run: () => { throw new Error('boom'); } }),
     (e) => e.code === 'launch_failed');
 });
 
