@@ -44,7 +44,7 @@ test('an installed package never compiles Machine during inspection', (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-installed-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   // The shipped layout: resolver plus crate sources, and no .git beside them.
-  for (const file of ['src/commands/machine-binary.js', 'src/commands/machine-runtime.js', 'native/agentsam-machine/Cargo.toml']) {
+  for (const file of ['src/commands/machine-binary.js', 'src/commands/machine-runtime.js', 'src/cli/desktop-launch.js', 'native/agentsam-machine/Cargo.toml']) {
     fs.mkdirSync(path.dirname(path.join(temp, file)), { recursive: true });
     fs.copyFileSync(path.join(root, file), path.join(temp, file));
   }
@@ -52,7 +52,7 @@ test('an installed package never compiles Machine during inspection', (t) => {
   fs.writeFileSync(path.join(temp, 'cargo'), '#!/bin/sh\n', { mode: 0o755 });
   const resolve = () => spawnSync(process.execPath, ['--input-type=module', '-e',
     `import(${JSON.stringify(pathToFileURL(path.join(temp, 'src/commands/machine-binary.js')).href)}).then(m => console.log(m.resolveMachineBinary().kind))`,
-  ], { encoding: 'utf8', env: { PATH: `${temp}:${process.env.PATH}`, AGENTSAM_HOME: path.join(temp, 'home') } }).stdout.trim();
+  ], { encoding: 'utf8', env: { PATH: `${temp}${path.delimiter}${process.platform === 'win32' ? process.env.SystemRoot + '/System32' : '/usr/bin:/bin'}`, AGENTSAM_HOME: path.join(temp, 'home') } }).stdout.trim();
 
   assert.equal(resolve(), 'missing');
   fs.mkdirSync(path.join(temp, '.git'));

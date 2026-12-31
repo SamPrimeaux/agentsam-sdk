@@ -413,6 +413,9 @@ if (agentsamdSidecar) {
 }
 // With --config-only nothing was built, so a sidecar the manifest requires on
 // this OS is declared from the manifest instead of from what exists on disk.
+const manifestRequiresAppServer = (manifest.native?.sidecars || []).some(
+  (sidecar) => sidecar.id === 'agentsam-app-server' && sidecar.required_on.includes(targetOs(swiftIslandTriple)),
+);
 const manifestRequiresHelper = (manifest.native?.sidecars || []).some(
   (sidecar) => sidecar.id === 'agentsam-rc-helper' && sidecar.required_on.includes(targetOs(swiftIslandTriple)),
 );
@@ -485,6 +488,7 @@ const config = {
             // fails without it), so it is always declared here. Go stays the
             // default; Rust runs only on the advanced Runtime choice.
             'binaries/agentsamd-rust',
+            ...(manifestRequiresAppServer ? ['binaries/agentsam-app-server'] : []),
             'binaries/node',
             // Swift island rides along only when prepare-sidecars built it
             // for this target (macOS + Swift toolchain); otherwise the
@@ -505,6 +509,7 @@ const config = {
             ...(targetFamily === 'desktop'
               ? {
                   'generated/runtime/cad/': 'runtime/cad/',
+                  ...(manifestRequiresAppServer ? { 'generated/runtime/native/app-server.json': 'runtime/native/app-server.json' } : {}),
                   '../../agentsam-database-editor/scripts/local-sqlite-bridge.mjs':
                     'runtime/database/scripts/local-sqlite-bridge.mjs',
                   '../../agentsam-database-editor/src/adapters/sqlite.js':

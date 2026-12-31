@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { createHash } from 'node:crypto';
 import { agentsamdBuildLdflags } from '../../../src/go/build-metadata.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -115,6 +116,38 @@ const rustOutput = path.join(OUT_DIR, 'agentsamd-rust-' + target + ext);
 copyFileSync(rustBuilt, rustOutput);
 if (goos !== 'windows') chmodSync(rustOutput, 0o755);
 console.log('[prepare-sidecars] ready: ' + rustOutput);
+
+// The native app protocol is one executable; MCP/RMCP are linked libraries,
+// not separately installed daemons. It is required for the AgentSam bundle.
+console.log('[prepare-sidecars] building agentsam-app-server for ' + target);
+const appServerBuild = spawnSync('cargo', [
+  'build', '--release', '--locked', '--manifest-path', RUST_DAEMON_MANIFEST,
+  '-p', 'agentsam-app-server', '--bin', 'agentsam-app-server', '--target', target,
+], { stdio: 'inherit', env: process.env });
+if (appServerBuild.status !== 0) fail('native app-server build failed for ' + target);
+const appServerBuilt = path.join(cargoTargetDir, target, 'release', 'agentsam-app-server' + ext);
+if (!existsSync(appServerBuilt)) fail('native app-server binary not found: ' + appServerBuilt);
+const appServerOutput = path.join(OUT_DIR, 'agentsam-app-server-' + target + ext);
+copyFileSync(appServerBuilt, appServerOutput);
+if (goos !== 'windows') chmodSync(appServerOutput, 0o755);
+// Signed resource provenance. Record the Cargo-lock digest here; executable
+// digests are measured AFTER signing by verify-app-bundle (signing changes bytes).
+const cargoMeta = spawnSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', RUST_DAEMON_MANIFEST], { encoding: 'utf8' });
+const source = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
+const dirty = spawnSync('git', ['status', '--porcelain', '--', 'native/agentsam-machine'], { cwd: REPO_ROOT, encoding: 'utf8' });
+if (cargoMeta.status !== 0 || source.status !== 0 || dirty.status !== 0) fail('cannot establish native app-server build provenance');
+const appPackage = JSON.parse(cargoMeta.stdout).packages.find(pkg => pkg.name === 'agentsam-app-server');
+const machinePackage = JSON.parse(cargoMeta.stdout).packages.find(pkg => pkg.name === 'agentsam-machine-cli');
+if (!appPackage || !machinePackage) fail('native package metadata missing');
+const provenanceDir = path.join(SHELL_ROOT, 'src-tauri/generated/runtime/native');
+mkdirSync(provenanceDir, { recursive: true });
+writeFileSync(path.join(provenanceDir, 'app-server.json'), JSON.stringify({
+  schema: 'agentsam.native.app-server.v1', version: appPackage.version, machine_version: machinePackage.version, target,
+  source_commit: source.stdout.trim(), source_dirty: Boolean(dirty.stdout.trim()),
+  cargo_lock_sha256: createHash('sha256').update(readFileSync(path.join(path.dirname(RUST_DAEMON_MANIFEST), 'Cargo.lock'))).digest('hex'),
+}, null, 2) + '\n');
+console.log('[prepare-sidecars] ready: ' + appServerOutput);
+
 
 
 // The JS bridges are part of the packaged desktop product. Bundle a Node

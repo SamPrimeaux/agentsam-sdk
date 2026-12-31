@@ -166,6 +166,16 @@
         "role": "runtime-implementation"
       },
       {
+        "id": "agentsam-app-server",
+        "macos_signing_suffix": "app-server",
+        "required_on": [
+          "macos",
+          "windows",
+          "linux"
+        ],
+        "role": "runtime-dependency"
+      },
+      {
         "id": "node",
         "required_on": [
           "macos",

@@ -47,7 +47,7 @@ function usage() {
     '  Inspect is read-only and network-free by default.',
     '  Large detail is externalized under <target>/.agentsam/machine/runs/<run_id>/.',
     '  Generated and cache trees are summarized unless --include-generated is set.',
-    '  Install/update use the crates.io distribution and require Cargo.',
+    '  Install/update prefer verified native components bundled with AgentSam; legacy standalone Machine installs use crates.io and Cargo.',
     '',
   ].join('\n');
 }
@@ -103,7 +103,7 @@ function parseArgs(argv = []) {
 
 function installedResolution() {
   const resolution = resolveMachineBinary();
-  if (resolution.kind === 'missing') throw processError('agentsam-machine is not installed.',{command:'agentsam machine',reason:'precondition_failed',hints:{next:'Run agentsam machine install (builds with Cargo; takes a few minutes).'}});
+  if (resolution.kind === 'missing') throw processError('agentsam-machine is not installed.',{command:'agentsam machine',reason:'precondition_failed',hints:{next:'Run agentsam machine install (uses verified AgentSam bundle when available; legacy standalone installs require Cargo).'}});
   return resolution;
 }
 

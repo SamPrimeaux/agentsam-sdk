@@ -36,6 +36,15 @@ test('both Tauri config paths declare the Rust sidecar', () => {
   assert.match(buildBrand, /'binaries\/agentsamd-rust',/);
 });
 
+test('app-server is mandatory and uses sealed provenance rather than separate MCP daemons', () => {
+  assert.match(prepare, /'-p', 'agentsam-app-server', '--bin', 'agentsam-app-server'/);
+  assert.match(prepare, /native app-server build failed/);
+  assert.ok(tauriConf.bundle.externalBin.includes('binaries/agentsam-app-server'));
+  assert.equal(tauriConf.bundle.resources['generated/runtime/native/app-server.json'], 'runtime/native/app-server.json');
+  assert.ok(!tauriConf.bundle.externalBin.includes('binaries/agentsam-mcp'));
+  assert.ok(!tauriConf.bundle.externalBin.includes('binaries/agentsam-rmcp-client'));
+});
+
 test('Go is the default daemon and Rust is an explicit persisted choice', () => {
   assert.match(agentsamdRs, /impl Default for DaemonImplementation \{\s*fn default\(\) -> Self \{\s*DaemonImplementation::Go/);
   assert.match(agentsamdRs, /desktop-daemon\.json/);

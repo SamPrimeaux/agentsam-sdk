@@ -20,6 +20,11 @@ function fakeApp({ omit = [], plist = {}, info = {}, signed = true, entitled = [
     writeFileSync(file, '#!/bin/sh\n' + entry.id + '\n');
     chmodSync(file, 0o755);
   }
+  const provenance = path.join(app, 'Contents/Resources/runtime/native/app-server.json');
+  if (!omit.includes('app-server-provenance')) {
+    mkdirSync(path.dirname(provenance), { recursive: true });
+    writeFileSync(provenance, JSON.stringify({ schema: 'agentsam.native.app-server.v1', version: '0.1.0', machine_version: '0.1.1', target: 'aarch64-apple-darwin', source_commit: 'a'.repeat(40), source_dirty: false, cargo_lock_sha256: 'b'.repeat(64) }));
+  }
   const plists = new Map();
   for (const agent of launchAgents.filter((a) => !omit.includes(a.id))) {
     const file = path.join(app, agent.path);
@@ -70,11 +75,15 @@ test('a complete, signed bundle passes and records digests only', () => {
   assert.equal(result.ok, true);
   assert.match(result.evidence.executables['agentsam-rc-helper'], /^[0-9a-f]{64}$/);
   assert.equal(result.evidence.signature_valid, true);
+  assert.equal(result.evidence.app_server.version, '0.1.0');
+  assert.match(result.evidence.executables['agentsam-app-server'], /^[0-9a-f]{64}$/);
   assert.doesNotMatch(JSON.stringify(result.evidence), /Authority|@/);
 });
 
 test('a bundle missing the RC helper or its LaunchAgents plist fails by name', () => {
   for (const [omit, pattern] of [
+    [['agentsam-app-server'], /required sidecar missing from the app: agentsam-app-server/],
+    [['app-server-provenance'], /app-server build provenance missing or invalid/],
     [['agentsam-rc-helper'], /required sidecar missing from the app: agentsam-rc-helper/],
     [['agentsam-rc'], /background-service file missing for agentsam-rc/],
   ]) {
