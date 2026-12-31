@@ -1,0 +1,10 @@
+[package]
+name = "agentsam-app-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agentsam-mcp = { path = "../mcp" }
+agentsam-rmcp-client = { path = "../rmcp-client" }
+serde_json.workspace = true
