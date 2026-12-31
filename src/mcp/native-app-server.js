@@ -4,7 +4,7 @@
  */
 import { spawn } from 'node:child_process';
 import { getMcpDir } from './authority.js';
-import * as managedRuntime from '../commands/machine-runtime.js';
+import { resolveManagedAppServer } from '../commands/machine-runtime.js';
 
 export const APP_SERVER_PROTOCOL = 'agentsam.app.v1';
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024 + 16 * 1024;
@@ -132,8 +132,7 @@ async function requestDiscovery(binary, params, options = {}) {
 export async function listNativeMcpTools(server, options = {}) {
   const params = nativeDiscoveryParams(server, options);
   if (!params) return null;
-  const resolve = options.resolveNativeAppServer || managedRuntime.resolveManagedAppServer;
-  if (typeof resolve !== 'function') return null; // prototype workspace before packaging integration
+  const resolve = options.resolveNativeAppServer || resolveManagedAppServer;
   let runtime;
   try { runtime = resolve({ env: options.env || process.env }); }
   catch { return failure('native_app_server_resolution_failed'); }
