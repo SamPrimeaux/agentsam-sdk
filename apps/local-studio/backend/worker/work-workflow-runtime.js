@@ -130,6 +130,7 @@ export function matchesSchema(value, schema = {}) {
   const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
   if (types.length && !types.includes(type) && !(types.includes('integer') && Number.isInteger(value))) return false;
   if (schema.enum && !schema.enum.some(item => Object.is(item, value))) return false;
+  if (typeof value === 'number' && (!Number.isFinite(value) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) return false;
   if (typeof value === 'string' && (value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? Infinity))) return false;
   if (typeof value === 'string' && schema.format === 'date-time' && !Number.isFinite(Date.parse(value))) return false;
   if (Array.isArray(value)) return value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? Infinity)
@@ -143,7 +144,7 @@ export function matchesSchema(value, schema = {}) {
 export function supportedSchema(schema, depth = 0) {
   if (typeof schema === 'boolean') return true;
   if (!object(schema) || depth > 12) return false;
-  const supported = new Set(['type', 'enum', 'anyOf', 'format', 'required', 'properties', 'additionalProperties', 'items', 'minLength', 'maxLength', 'minItems', 'maxItems', 'title', 'description', 'default']);
+  const supported = new Set(['type', 'enum', 'anyOf', 'format', 'required', 'properties', 'additionalProperties', 'items', 'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'title', 'description', 'default']);
   if (Object.keys(schema).some(key => !supported.has(key))) return false;
   if (schema.format && schema.format !== 'date-time') return false;
   if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') return false;
@@ -151,6 +152,8 @@ export function supportedSchema(schema, depth = 0) {
   if (schema.enum !== undefined && (!Array.isArray(schema.enum) || schema.enum.some(item => typeof item === 'object' && item !== null))) return false;
   if (schema.required !== undefined && (!Array.isArray(schema.required) || !schema.required.every(key => typeof key === 'string'))) return false;
   if (['minLength','maxLength','minItems','maxItems'].some(key => schema[key] !== undefined && (!Number.isSafeInteger(schema[key]) || schema[key] < 0))) return false;
+  if (['minimum','maximum'].some(key => schema[key] !== undefined && !Number.isFinite(schema[key]))) return false;
+  if (schema.minimum !== undefined && schema.maximum !== undefined && schema.minimum > schema.maximum) return false;
   return (schema.anyOf === undefined || (Array.isArray(schema.anyOf) && schema.anyOf.every(part => supportedSchema(part, depth + 1))))
     && (schema.items === undefined || supportedSchema(schema.items, depth + 1))
     && (schema.properties === undefined || (object(schema.properties) && Object.values(schema.properties).every(part => supportedSchema(part, depth + 1))));
