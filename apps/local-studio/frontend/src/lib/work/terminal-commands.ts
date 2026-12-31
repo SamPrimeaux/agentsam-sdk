@@ -9,6 +9,7 @@ import { getTauriInvoke } from "@/lib/desktop/tauri";
 import { navigateApp } from "@/lib/work/navigate";
 import { useWorkStore } from "@/lib/work/store";
 import { resolveTerminalHostPlacement } from "@/lib/work/terminal-host";
+import { selectTerminalProject, terminalWorkspaceStart } from "@/lib/work/terminal-attach";
 import {
   TERMINAL_PROFILES,
   resolveSessionAppearance,
@@ -48,11 +49,6 @@ function targetSession() {
   return sessions.find((s) => s.id === id) ?? activeTerminalSession();
 }
 
-function workspaceCwd(): string | undefined {
-  const { projects, activeProjectId } = useWorkStore.getState();
-  return projects.find((p) => p.id === activeProjectId)?.workspaceRoot || undefined;
-}
-
 /** Make the terminal visible somewhere (drawer unless it already lives in the side panel / page). */
 export function ensureTerminalVisible() {
   const state = useWorkStore.getState();
@@ -68,7 +64,7 @@ export function ensureTerminalVisible() {
 
 export function shellNewTerminal(input: { cwd?: string; title?: string } = {}): string {
   ensureTerminalVisible();
-  return useTerminalSessionStore.getState().createSession({ cwd: input.cwd ?? workspaceCwd(), title: input.title });
+  return useTerminalSessionStore.getState().createSession({ ...terminalWorkspaceStart(selectTerminalProject(useWorkStore.getState()), input.cwd), title: input.title });
 }
 
 /** Same connection and cwd as the focused tab; carries profile and a11y prefs, not custom colors. */
