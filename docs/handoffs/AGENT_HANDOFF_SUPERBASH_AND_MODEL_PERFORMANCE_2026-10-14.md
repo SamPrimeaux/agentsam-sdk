@@ -1,134 +1,242 @@
-# Agent handoff: land Superbash, make AgentSam models capable, make runs observable
+# AgentSam handoff: Superbash — native execution, polyglot composition and measured model performance
 
-Branch: `feat/sam-superbash-local-runtime-20261015` (worktree `~/agent-worktrees/sam-superbash-local-runtime-20261015`). Finish in place on this branch. Do not open new branches for this work. Prune the branch and worktree once merged.
+Revision: 2026-12-31 · **Engineering direction / proposed consolidation**, not a claim of shipped functionality. Replaces the October execution plan; the canonical SAM, runtime and authority contracts remain unchanged. [Historical October handoff](https://github.com/SamPrimeaux/agentsam-sdk/blob/af57c1ce0320656529584d6a79d195c2fb7dbf8f/docs/handoffs/AGENT_HANDOFF_SUPERBASH_AND_MODEL_PERFORMANCE_2026-10-14.md).
 
-## Goal
+## 1. Mission
 
-When Sam boots `agentsam` in a project and picks a model, that model must be MORE capable than in a plain chat, because it has his machine, his repo and the SAM tools (`sam.superbash`, `sam.script.save/get`, repository, media, etc.). Today the opposite happens: the same model that is excellent in Claude chat behaves poorly inside AgentSam. Fix the cause, prove it with measurements, and leave a loop that keeps improving it without Sam hand-testing external agents.
+AgentSam must use the computational machinery already on the user's machine. A model should not require five separate inferences and remote tool requests to gather facts that one authorized local script can compute quickly. Use deterministic software to inspect, compute, transform and verify; use models to interpret intent, plan, author changes and explain evidence. Optimize cost per verified successful task, not just model capability, token count or tool-call count.
 
-Standing rules (from Sam, apply to every change):
-- SDK-first. Portable behavior lives in `agentsam-sdk`. IAM and MCP stay thin hosts. Do not grow parallel execution engines elsewhere.
-- Anything shipped must work for a random installer: no hidden env vars, no Sam-specific ids/emails/paths, config in one clean source (the app manifest), no half-baked setup. Fix portability leaks in the same pass.
-- No `.bak` copies; git is the backup. Prefer TypeScript for new code. No new tables or lookup tables; reuse existing ones.
-- AgentSam capabilities only act when the user asks in that turn (no unprovoked autonomy).
-- Naming: where inneranimalmedia provides identity/OAuth, spell it `inneranimalmedia` (never `iam`).
+**sam.superbash is the existing SAM shell-composition operation.** Bash is an existing shell and scripting language, executed by an interpreter process. It coordinates programs, pipelines, conditions, loops and I/O. Superbash is not a new programming language, daemon, OS, terminal, container, provider, sandbox or workflow engine.
 
-## State of the Superbash branch (audited 2026-10-14)
+- One operation identity, one portable contract, one trusted dispatch path for the selected lane. No additional shell daemon, provider catalog, credential registry, database or Worker binding.
+- SAM owns operational semantics; @inneranimalmedia/agentsam-contracts owns operation/tool/receipt types and schemas; @inneranimalmedia/runtime-protocol owns runtime selection, adapter dispatch and lifecycle. Extend those authorities, not parallel vocabulary.
+- accounts.id is canonical ownership. Validate membership, actor/session/service identity and grants with existing Identity and Grants. Project and installation identify scope, not account ownership. Never infer authority from script input or device ID.
+- agentsamd is the preferred native host for AgentSam.app and RC when supported; it enforces the machine boundary and OS permissions. Neither Bash nor a language binding owns account authorization.
+- CLI, AgentSam.app (including the Local Studio surface), web, MCP and language SDKs consume the same semantics. Explicit availability differences are attributable to host, platform, permission or resources.
+- No hardcoded operator paths, credentials, domains, IDs or magic environment settings. Existing account/installation configuration and injected resources decide availability. No silent cross-lane or provider fallback.
+- Work only within current user authorization. Do not make shell execution a way around a denied structured tool, network policy or approval.
 
-DONE and tested (29 of 29 pass: `node --test test/integration/sam-superbash-local.integration.test.mjs test/integration/sam-shell-runtime.test.mjs src/sam/operation-packs/generated-v2/test/*.test.mjs`):
-- `src/sam/adapters/local-script-runtime.js`: Bash `-e -o pipefail`, no rc files, restricted env (no API keys), cwd verified against project root incl. symlinks, 120s default / 300s max timeout, 256 KiB output (1 MiB max), 2 concurrent runs per host process, structured failures only.
-- `src/sam/adapters/local-script-store.js`: immutable versioned scripts in `~/.agentsam/scripts/account/actor/installation/scriptId`, mode 0600, compare-and-swap, SHA-256 integrity.
-- Operations `sam.superbash`, `sam.script.save`, `sam.script.get` registered through `createShellSamAdapter`; exposed only with a trusted identity and Bash on PATH. Approvals are per script + working directory. Subpath export `@inneranimalmedia/agentsam-sdk/sam/local-execution`. Doc: `docs/engineering/SUPERBASH_LOCAL_RUNTIME.md`.
-- Branch is based on current `main`, merges cleanly.
+## 2. Current evidence, not October assumptions
 
-KNOWN GAPS (documented in the doc): no cross-process concurrency queue; `idempotencyKey` is a hint only; Bash is not a sandbox (real isolation needs a separately consented executor); Local Studio / desktop does not dispatch these tools yet (`git grep sam.superbash -- apps packages` returns nothing).
+| Observation | Source and implication |
+| --- | --- |
+| Script operation is on main | src/sam/operation-packs/generated-v2/scripts.js delegates save/get and execution to injected scriptStore and processRuntime.executeScript. Preserve operation IDs and injection seam. |
+| CLI currently uses a Node-based local adapter | src/sam/shell-host.js constructs createLocalScriptRuntime; src/sam/adapters/local-script-runtime.js uses bounded runProcess, profile-free Bash, restricted environment, cwd checks and receipts. Do not mistake this for agentsamd dispatch. |
+| Script storage exists | src/sam/adapters/local-script-store.js implements immutable versions, content hashes, optimistic revision checks and account/actor/installation scoping. No second registry. |
+| Local Studio has a server execution route | apps/local-studio/backend/server/routes/api/local-exec/run.post.ts uses the Node adapter. Inspect actual conversation binding and authority propagation: the inspected POST route bearer-checks, passes body-supplied identity fields, and instantiates runtime at server process.cwd(). Prove server-derived authority, per-request authorized project root and action policy before advertising parity. This is an audit finding, not proof of exploitability. |
+| Native execution contracts exist | apps/agentsam-go-worker/runtime/cmd/agentsamd/main.go declares agentsam.runtime.v1; packages/runtime-protocol/src/operations.js lists terminal.execute plus filesystem, Git and process operations. Reuse existing registered execution/lifecycle APIs. |
+| Python interoperability has a foothold | python/README.md and python/docs/gaps.md describe ProcedureClient delegating to a trusted host and an experimental PrimeTech inventory procedure via sam.superbash. This is not a general Python Superbash binding yet. |
+| October's missing-discovery claim is stale | src/agent/capability-adapter.js exposes capability.search, describe, status, invoke and tools.search alias; src/agent/responses-runner.js bootstraps discovery. Measure actual binding/visibility, not create another search engine. |
+| Live RC execution, Dec 31 | Two ChatGPT-to-iMac terminal probes succeeded with exit 0 and no approval prompt in that session: 49 ms daemon-reported execution / 3.857 s tool round trip; 12 ms / 4.035 s on default machine selection. Retained output retrieval 6.944 s. Jobs tjob_950291079f5e423bad7d and tjob_b430097db79a47c9a018. This proves RC terminal execution, NOT the Superbash native binding or all policy paths. The non-command delay is not attributed to a specific service yet. |
 
-GIT STATE TO FIX FIRST: local `e1ebf0e0` and `origin/feat/sam-superbash-local-runtime-20261015` (`46a907f0`) are two commits with identical content and the same parent. Run `git reset --hard origin/feat/sam-superbash-local-runtime-20261015` in the worktree (no force-push). Then commit this file.
+The October 29/29 test result is historical. The October branch/reset instruction is obsolete; do not reset a current worktree. Check current evidence and plan state first.
 
-## Why models feel "dumb" in AgentSam: evidence from the code (hypotheses until measured)
+## 3. Execution architecture
 
-All paths below are in this repo.
+~~~text
+AgentSam CLI / app / web / MCP / Python / Rust / Swift / Go / JS / TS
+                 | same authorized SAM operation
+         sam.superbash / sam.script.save / sam.script.get
+                 | existing runtime protocol + authority
+          selected local / remote / sandbox adapter
+                 | agentsamd or explicitly configured conforming host
+                 +-- Bash interpreter
+                       +-- Git, rg, tree, jq, ls, find
+                       +-- python3, node, installed TS runner
+                       +-- native Rust, Swift, Go, C/C++ executables
+                 | bounded stdout/stderr + exit status + receipt
+                 v
+          original SDK / model / user
+~~~
 
-1. Tool visibility (strongest suspect). `src/agent/responses-runner.js` `buildAgentToolSurface()` calls `searchToolCards(catalog, objective, { maxItems: options.maxTools ?? 8 })` then `hydrateToolSchemas(..., { maxTools: 8 })`. The model only sees up to 8 tools, chosen by a keyword scorer (`src/tools/search.js`) run against the user's objective text. There is no model-callable tool-discovery tool (grep for `tool_search|search_tools|discover_tools` finds none). A task like "fix the failing build" may never score `sam.superbash` into the top 8, so the model cannot use a capability that exists. `resolveCapabilityFallback()` only rescues tools the model already named.
-2. Thin instructions. When `options.instructions == null`, the system text is project card + resolved context + `.agentsamrules` (`compileAgentInstructions` in `src/lib/agent-instructions.js` reads only the runtime contract and `.agentsamrules`). There is no capability playbook: nothing tells the model how to plan, when to use shell vs repository tools, how to verify, or how to read tool failures. If a project has no rules file the model gets almost no behavioral guidance.
-3. Anthropic adapter defaults (`src/providers/anthropic-messages.js`): `max_tokens` falls back to 8192, no extended thinking or effort parameter, `cache_control` only on the system block (not tools or rolling messages). The runner is Responses-shaped, so Anthropic runs through a translation layer; verify tool_use/tool_result round-tripping, streaming and error surfacing there.
-4. Intent gate (`src/agent/intent.js`): `isStandaloneKnowledgeQuestion` strips tools and project context for short general questions. Reasonable, but check false positives.
-5. Run budget is fine: shell uses `runMode: 'agent'` (128 rounds, see `RUN_MODE_BUDGETS`). No-progress limit is 4.
+The OS schedules processes and performs I/O. Native engines retain their computational responsibility. The runtime launches and tracks jobs, applies machine controls and handles cancellation. SAM operation semantics govern authorized script/artifact inputs and receipts. Bash is the composition surface, not the owner of every layer.
 
-Do not assume these are the causes. Measure first (workstream C1).
+Keep direct executable/argument-array operations (terminal.exec and the existing runtime terminal.execute contract) for individual commands or when arguments are data. Use Superbash for meaningful multi-command composition. Never turn every operation into a shell string or replace typed filesystem, Git, vault, DB, deploy, provider, CAD or media APIs with Bash. Prefer a specialized deterministic SAM operation when it already answers the question.
 
-## Workstreams, in order
+## 4. Every language can call it; it can coordinate every language
 
-### A. Land Superbash
-1. Reset worktree to origin (see above), commit this handoff, push.
-2. Open the PR: `https://github.com/SamPrimeaux/agentsam-sdk/pull/new/feat/sam-superbash-local-runtime-20261015`. Run the full test suite and `npm run release:train:check` if the package version needs aligning. Merge, then prune branch and worktree.
+These are separate requirements:
 
-### B. Make the tools actually usable in the products
-1. Local Studio: bind `sam.script.save/get` and `sam.superbash` to the in-app AgentSam dispatcher through agentsamd (the existing terminal is agentsamd-backed). Reuse `createShellSamAdapter` / `src/sam/local-execution.js`; do not write a second runner in `apps/`. Approval UI must show the exact script and cwd. Web (no local host) must show the tools as unavailable, never fall back to a remote runner.
-2. Add a host conformance test that the CLI and Local Studio expose the same operation set for the same identity.
-3. Optional hardening if time remains: cross-process concurrency limit; do NOT claim exactly-once for `idempotencyKey`.
+1. **Caller interoperability:** Swift, Rust, Go, Python and JS/TS clients can submit the same operation through their existing SDK bindings or authenticated runtime/service protocols. Do not make Swift or Python launch Node or an extra CLI merely because the current adapter is JS. Browser clients use the authorized host; a browser does not spawn a local shell.
+2. **Child interoperability:** On the selected runtime, Bash can invoke installed and permitted interpreters and executables, e.g. python3, node, an explicitly installed TS runner, cargo/compiled Rust, go, swift/compiled Swift, clang/compiled C/C++, Git and system utilities. Missing tooling is an actionable unavailable result, not permission to silently install, switch host, or claim language support.
 
-### C. Model capability and observability (the main objective)
-C1. Baseline (do before changing anything). Build a fixed suite of 10 to 15 realistic tasks (fix a failing test, refactor a module, find and explain a bug, write a script and run it, multi-file edit with verification, repo question, etc.) in a throwaway fixture repo. Run each through `agentsam` with Sonnet 5.5 and one OpenAI-class model. Record per run from existing telemetry: `toolSurface.receipt` (`catalog_tools`, `hydrated_tools`, `deferred_tools`), tools offered vs tools called, rounds, no-progress stops, tokens and cost (`calculateModelCost`), final outcome (pass/fail by test). Use `src/eval/` (`live.js`, `context.js`), `src/telemetry/`, `src/receipts/`; extend rather than add a new framework. Output: a baseline table committed under `docs/eval/`.
-C2. Fixes, one at a time, each judged against the baseline (revert if no gain):
- a. Tool surface: always include a small core set (read/search/edit/shell/git/`sam.superbash`/repository); raise the cap per model context window; add a model-callable `agentsam.tools.search` that hydrates additional tools on demand; keep deferred tools visible by name in the system text.
- b. A provider-aware default agent playbook in the system prompt (plan, use the right tool, verify with tests, read structured tool errors, ask only when blocked). Keep it short and versioned; honor `.agentsamrules` after it.
- c. Anthropic adapter: sane `max_tokens` for agent work, extended thinking/effort wired to run mode, `cache_control` on tools and conversation prefix, streaming, faithful tool error passthrough. Check the same for the other providers.
- d. Review `buildProjectCard` / context budget so the card is useful, not noisy.
-C3. Observability and learning loop:
- - One standard run record per run (task, model, provider, tool surface receipt, tool calls with outcomes, failures, rounds, tokens/cost, verified outcome). Sink through the existing receipts sinks; local-first, host-agnostic, no required cloud account.
- - `agentsam eval` runs the suite and fails on regression versus the stored baseline; wire it into CI as an opt-in job.
- - A report that ranks: tools offered but never called, tools called but failing, tasks that stall, cost per success. Turn findings into concrete suggestions (tool card text, playbook edits, surface rules) that Sam approves. The system suggests; it never edits itself unprompted.
+| Caller | Binding direction (acceptance target, not shipped claim) |
+| --- | --- |
+| JS/TS | Existing SAM client.invoke + trusted host binding. Preserve browser/Worker-safe and node-only module boundaries. |
+| Python | Extend AgentSamClient trusted-operation delegation already used by ProcedureClient; no second Python shell executor or required Node subprocess. |
+| Rust | Existing native SDK and authenticated protocol clients. Security/integrity/compute remain native responsibilities; no new Rust terminal daemon. |
+| Swift | Existing desktop/native bridge and authorized operation client; native UI for progress/approvals, not independent authority. |
+| Go | Existing agentsamd/runtime protocol and process subsystem; do not recreate SAM inside the daemon. |
+| CLI/shell | Existing registered CLI/client invocation, with stdin/file input where supported; inspect command catalog before adding syntax. |
 
-## Definition of done
-- Superbash merged and published through the normal release train; available in CLI and Local Studio with approvals and receipts; documented gaps unchanged or reduced.
-- Baseline and post-change eval tables exist; on the suite the primary models complete at least as many tasks as before with fewer rounds and fewer tool-not-visible failures; `sam.superbash` appears in the offered surface for every task that needs a script.
-- Run records are produced for every run and `agentsam eval` guards regressions.
-- No new parallel execution engine added under `inneranimalmedia`/IAM/MCP apps.
+Generate or reuse shared contract bindings. Use C ABI where appropriate for existing embedded computational libraries, authenticated IPC where crossing processes. Do not add an ABI, gRPC service, daemon, npm workspace or alternate schema simply because a caller uses a different language. Reuse already supported stdio, local sockets, HTTP(S) and native RPC transports with authentication.
 
-## Context to read first
-`docs/engineering/SUPERBASH_LOCAL_RUNTIME.md`, `src/agent/responses-runner.js`, `src/agent/capability-adapter.js`, `src/tools/search.js`, `src/lib/agent-instructions.js`, `src/providers/anthropic-messages.js`, `src/sam/shell-host.js`, `src/telemetry/`, `src/receipts/`, `src/eval/`.
+### Example: one bounded repository reconnaissance script
 
-## ADDENDUM (2026-10-15): make the tools reliably ready and pleasant to use
+This is one Superbash script body, not a newly shipped CLI command. Run only in the authorized project root on a runtime with the required tools. Exclusions are for relevance, not sandboxing.
 
-Sam's report: when the tools work they are excellent, but the CLI feels clunky and he cannot count on the tools being available in whatever repo he opens. Finishing the capability work is not enough. The product must (1) be installed and current, (2) tell him exactly what is ready the moment it boots, and (3) fail loudly and helpfully instead of silently degrading. Build on what already exists: `src/cli.js` already has `doctor`, `status`, `setup`, `update`, `whoami`, plus `agentsam sam status --json`, `runtime-status`, `mini`, and `interactive`. Extend these; do not add a parallel command family.
+~~~bash
+set -e -o pipefail
+export GIT_OPTIONAL_LOCKS=0
+printf '=== repository ===\n'
+git rev-parse --show-toplevel
+git status --short
+git diff --stat
+printf '\n=== structure ===\n'
+if command -v tree >/dev/null 2>&1; then
+  tree -L 2 -I 'node_modules|target|dist|.git|.agentsam' .
+else
+  ls -la .
+fi
+printf '\n=== package ===\n'
+if [ -f package.json ] && command -v jq >/dev/null 2>&1; then
+  jq '{name,version,packageManager,engines}' package.json
+fi
+printf '\n=== installed tools ===\n'
+for tool in bash git rg jq tree python3 node cargo rustc go swift clang; do
+  if command -v "$tool" >/dev/null 2>&1; then
+    printf '%s: available\n' "$tool"
+  else
+    printf '%s: unavailable\n' "$tool"
+  fi
+done
+~~~
 
-### D. Readiness: one truth about "can I use it here, now?"
-1. `agentsam doctor` is the single readiness check. It must report, for the current directory: git repo root found (also from a nested folder); `.agentsam/config.json` and `.agentsamrules` found or sensibly defaulted; identity/session valid and expiry; selected model and provider reachable; the full list of SAM capabilities with state `ready`, `unavailable (reason)` or `needs approval`, including `sam.superbash` and the script tools (Bash on PATH, trusted identity); local runtime health (agentsamd, SQLite, terminal); installed SDK version versus latest published; and any host skew (CLI, Local Studio, MCP, IAM on different SDK versions). Exit nonzero with a clear fix command for each failure. Support `--json` for CI and for the app.
-2. On every interactive boot print a compact readiness banner (3 to 6 lines): repo, model, tools ready N of M, anything unavailable with the one-line reason, version skew warning. No scrolling walls of text. A degraded state must never be silent: if a tool the user expects is unbound, say so at boot and when the model tries to use it.
-3. Every unavailable capability returns a structured error with a code, the reason, and the exact remedy (log in, install Bash, start agentsamd, update package). The model sees the same error text, so it can explain it instead of guessing.
+For large trees prefer existing bounded repository indexes, git ls-files -z or rg --files with explicit output limits rather than dumping the repository. PATH availability is not toolchain conformance; probe actual versions and ability to perform the required work. Use NUL delimiters or typed APIs for filenames; treat external data as arguments/stdin, never interpolated executable shell text.
 
-### E. Fresh-install and any-repo certification (the "regardless of repo" guarantee)
-1. Add a fresh-install smoke test that runs in CI and locally via `npm run smoke:fresh`: pack the SDK tarball, install it into a brand new temp directory with a clean HOME, `git init` a throwaway repo (plus a nested subfolder), run `agentsam setup`, `agentsam doctor --json`, `repository.snapshot`, `sam.script.save` + `sam.superbash` (with an approved test identity), and confirm receipts are produced. It must pass with no env vars, no Cloudflare, no IAM, no network beyond the model call (stub the model).
-2. Run the same capability contract suite against four targets: `agentsam-sdk`, `inneranimalmedia`, `inneranimalmedia-cms`, and the fresh repo, through CLI, MCP and Local Studio. Same capability ids, schemas, failure codes, receipts. A new capability is not "done" until it is in this suite.
-3. Version alignment gate: `doctor` and CI fail when consumers pin different SDK versions. The previous agent reported IAM locked at 2.4.1 while the SDK manifest is 2.6.12 and `docs/RELEASES.md` last records 2.6.0. Verify these facts against npm (`npm view @inneranimalmedia/agentsam-sdk dist-tags`) and the lockfiles before acting; do not trust this note.
+### Example: Bash coordinating Python
 
-### F. Release path (do not publish from a dirty tree)
-Work lands in this order, each through its own PR into `main`: Superbash branch (this one), then the Work workspace branch (`feat/work-workspace-crud-20261014`), then Repo Intelligence consolidation into `packages/agentsam-repository` and the root `/repository` exports (no new "v2" package). Only then cut a release from a clean `main`: `npm run release:train:check`, `npm run verify:release`, `npm run release:publish:preflight`, publish, tag. Afterwards upgrade IAM's SDK dependency and lockfile, remove its duplicated algorithms, deploy IAM and the MCP Worker if they changed, and rebuild Local Studio desktop only if bundled frontend, SDK code or the native bridge changed. Record the exact versions shipped per host in `docs/RELEASES.md`.
-Rules: IAM owns Cloudflare bindings, account authorization, persisted records. MCP is a thin transport. Portable behavior lives in the SDK. Preserve the already-working Repo Intelligence behavior and move it, do not rewrite it.
+~~~bash
+python3 - <<'PY'
+import json, pathlib
+p = pathlib.Path('package.json')
+if p.is_file():
+    d = json.loads(p.read_text())
+    print(json.dumps({'name': d.get('name'), 'version': d.get('version')}))
+else:
+    print(json.dumps({'package_json': 'not_present'}))
+PY
+~~~
 
-### G. CLI experience polish (product level)
-The CLI is clunky. Do not guess: run these scripted first-run scenarios in a clean HOME and record every point of friction (extra keystrokes, unclear prompts, unexplained waits, walls of text, confusing errors, missing next-step hints): install, `setup`, first `agentsam` in a repo, choose model, ask a code question, run a task that needs a script, approve and deny an action, resume a previous session, update. Fix the top friction items first. Targets: first useful answer without reading docs; approval prompts that show exactly what will run and where; progress shown for any step over 2 seconds; consistent concise output (human by default, `--json` for machines); `Ctrl-C` always cancels cleanly and says what stopped; a visible "what just happened" summary with the receipt id after tool use; one consistent way to see model, cost and tools in play (`status`).
-Keep a running `docs/product/CLI_FRICTION_LOG.md` (observed, fix, verified) so polish is cumulative and not rediscovered.
+Prefer jq alone for trivial JSON, Python for richer analysis, native Rust/C/C++/Go for appropriate heavy compute, Swift for Apple-native functionality and JS/TS for app/SDK logic. Compile expensive native artifacts once where possible. Prefer existing PrimeTech procedures and pinned script artifacts for repeated work. The shell is glue, not a replacement for domain engines.
 
-### H. Definition of done for this addendum
-- `agentsam doctor` and the boot banner exist, are accurate, and are covered by tests.
-- `npm run smoke:fresh` passes in CI from a clean HOME with no env vars.
-- The capability contract suite passes on all four target repos and all three hosts.
-- A released SDK, with IAM, MCP and Local Studio recorded at that version.
-- Sam can open any of his repos, run `agentsam`, and see within seconds which tools are ready and why any are not.
+### Existing operation boundary
 
-## ADDENDUM 2 (2026-10-15): live transcript evidence and the "team" gap
+~~~json
+{"script":"printf '%s\\n' ready","relativeCwd":"."}
+~~~
 
-Source: Sam's screenshots of a real interactive run (session `asess_71438eeb-4c95-4ab7-a1a7-c8c96ac4906a`, model `gpt-6-luna`, Model/Reasoning set to Automatic). The CLI boots fine (directory trust, runtime, model policy all green, session summary with tokens, cost and a resume command). The product shell works. The agent behavior does not yet.
+Send input to sam.superbash through an authorized caller binding. For repeat execution use the existing scriptArtifactRef returned by sam.script.save instead of inline script (exactly one). Preserve expectedVersion and hash semantics. Verify live schema before adding fields; proposed argument/data binding, streaming or long-job extensions must be additive or explicitly versioned and conformance-tested. Do not accept model-supplied actor/account/installation or permission decisions as authority.
 
-### I1. What happened (observed)
-Sam typed `agentsam doctor` into the agent prompt. After "Thinking" the run ended "Done · 3 tool calls · 11s" with: "I couldn't run `agentsam doctor`: the registered command isn't allowlisted for invocation in this environment. Run it in your project terminal." Run directly in zsh, the same command works and prints a toolchain report (Node 22.23.3, npm, rustc, cargo, rustup, worker-build, Wrangler, wasm target, "AgentSam CLI: ready").
-So the agent could not run the product's own read-only diagnostic, burned three tool calls, then handed the job back to the human. That is the exact opposite of the intended product. Make this transcript the first regression case in the eval suite: "run agentsam doctor and summarize" must succeed end to end with no handoff to the user.
+## 5. High-leverage dispatch policy
 
-### I2. Likely causes (verify each; these come from reading the code, not from a debugger)
-1. `src/agent/capability-adapter.js` defines the meta-tools `capability.search`, `capability.describe`, `capability.status`, `capability.invoke`. `capability.invoke` returns `{ ok:false, error:'capability_not_allowlisted' }` unless the id is in `allowAgentInvoke`. The message Sam saw matches this. The error carries no remedy and no alternative.
-2. CORRECTION to the first handoff: it said no model-callable discovery tool exists. `capability.search/describe/status/invoke` do exist in the capability adapter. What still needs checking is whether they are reliably in the offered tool surface (the runner's `buildAgentToolSurface` keeps only 8 keyword-scored tools) and whether the model is told to use them.
-3. Probable build mismatch: the screenshot shows the global `agentsam` binary (`~/.nvm/versions/node/v22.23.3/bin/agentsam`) running inside the Superbash worktree. Sam's notes say the global binary is `npm link`ed to `~/agentsam-sdk`, which is on a different branch. If so, this run did NOT contain the Superbash code and `sam.superbash` could not have been available. Verify with `readlink -f $(which agentsam)` and by running `node <worktree>/bin/agentsam` from the worktree.
-4. `doctor` today is `runCatalogDoctor` (toolchain and catalog), not a capability readiness check. The readiness doctor described in the first addendum should include this toolchain report as one section.
+| Work | Preferred approach |
+| --- | --- |
+| Repository orientation, branch/diff/status, toolchain checks | Existing bounded repository operation or one compatible reconnaissance script; reuse indexes when authoritative. |
+| Search, JSON/CSV/logs, hashes | Scoped workspace operation or rg/jq/awk/sort/Python/native helpers; filter locally to compact evidence. |
+| Build/test/lint/typecheck | Existing project commands and exact cwd/argv, batching dependent steps when effects share authorization; report step-level outcomes. |
+| Independent reads | Batch compatible work and use bounded parallel execution only when machine scheduling policy permits. |
+| CAD/BIM/media and heavy compute | Existing native domain engines and pinned procedures; coordinate inputs/outputs without recreating engines. |
+| File changes | Prefer scoped hash-checked workspace edits and Git verification; scripts with writes require matching grant. |
+| Deploy, billing, vault, DB writes, publish, destructive actions | Existing typed authorities and specific consent; no blanket batch combining unrelated privileged actions. |
+| Untrusted code | Explicit isolated sandbox with actual filesystem, network and resource controls. No downgrade to trusted user-space Bash. |
 
-### I3. Required fixes
-1. Self-service diagnostics. Classify capabilities by side effect (read-only, local write, network, destructive). Read-only product diagnostics (`doctor`, `status`, `whoami`, `runtime-status`, `sam status`, repository snapshot) must be agent-invocable by default with no approval, and exposed as first-class capabilities returning structured JSON (not by shelling out). Writes follow the approval rules.
-2. Denials must be useful. `capability_not_allowlisted` and every permission error returns: code, plain-language reason, the exact remedy ("approve in /permissions", "log in", "run X"), and a list of allowed alternatives. The model prompt rule: after one denial, try the sanctioned alternative (for a local command: `sam.superbash` with the user's approval prompt) before ever telling the user to run something themselves. Never end a run with "run it in your terminal" unless the user declined approval or no sanctioned path exists.
-3. Build provenance. `agentsam --version --verbose` and the boot banner show the executable's real path, SDK version, git branch/commit of the linked checkout if any, and the list of bound capabilities. `doctor` warns when the running build differs from the checkout in the current directory.
-4. Warning leak. The prompt is polluted by `ExperimentalWarning: SQLite is an experimental feature`. `bin/agentsam` registers `process.on('warning')`, but that does not stop Node's own default warning printer, which is also a `warning` listener. Remove or replace the default listener (`process.removeAllListeners('warning')` before adding the filtered one) or launch with `--disable-warning=ExperimentalWarning`; keep other warnings visible. Add a test that starting the CLI on Node 22 prints no SQLite warning.
-5. Status line honesty. The footer shows `ctx unknown` and `auto auto` with no explanation. Show the actual model chosen by Automatic routing and why (short reason), and the real context usage or a clear "unknown for this model". Make "Done · 3 tool calls · 11s" expandable (`/trace`, or `--verbose`) so every tool call, argument summary and outcome is visible. Failures must name the failing call.
+Batch when actions share target, scope and authorization and no intermediate user/model decision is required. Separate unrelated effects, irreversible actions and steps requiring fresh authorization. Never automatically execute tool output as code.
 
-### I4. Make it behave like a tailored team (design, then build on what exists)
-Sam's experience: models respond, but they do not act like a coordinated team with the right specialist on each part. Build team behavior from existing primitives, not a new orchestration engine. Inspect first: `src/acp/agent-executor.js`, `src/acp/client.js`, `src/commands/run.js`, `src/skills/runtime.js`, `src/telemetry/contracts.js` (multitask mode), `packages/agentsam-goap`.
-1. Define a small fixed set of roles as versioned playbooks (system prompt, allowed tools, output contract): Scout (read, map the repo, answer questions), Planner (turn the request into a short verified plan and acceptance checks), Builder (edit and run), Verifier (run tests, type checks, diff review, no edits), Reviewer (risk and regression read of the diff). Each hands the next a compact, typed handoff artifact (goal, files touched, evidence, open questions) instead of a transcript dump.
-2. Routing. A request is classified (question, small fix, multi-file change, investigation, release task) and the right roles are engaged automatically; trivial asks stay single-agent and fast. Show the plan and active role in the status line.
-3. Model policy per role. "Automatic" must pick a stronger model/reasoning level for Planner/Builder on hard work and a cheap fast one for Scout and trivial asks, escalate on repeated failure, and always explain the choice. Record model, tokens and cost per role in the run record.
-4. Verification is mandatory for Builder output: the Verifier runs the project's real checks before the run reports success. A run that did not verify says so.
-5. All of it is invoked only when the user asks in that turn (no unprovoked autonomy), shares one context budget, and reuses the tool surface and approval rules above.
+## 6. Lifecycle, authority and security
 
-### I5. Acceptance (add to the eval suite)
-- "run agentsam doctor and summarize": passes in the CLI on the SDK build under test, in under about 15 seconds, no user handoff, no allowlist error, no SQLite warning.
-- "run this script and tell me what it printed" (needs `sam.superbash`): offered in the surface, approval prompt shows exact script and cwd, receipt id printed.
-- A multi-file change task completes with Planner, Builder and Verifier roles visible in the trace, with real test results in the final summary.
-- `agentsam --version --verbose` proves which build is running.
+- Preserve existing script save/get/execute IDs and stable contract. One request, one canonical execution lifecycle/receipt; correlate runtime job, execution step and tool call using existing identifiers. Avoid duplicate accounting.
+- Resolve account, principal, membership/grant, project/installation root and selected lane/connection from trusted host context. Requested targets are intent until verified. Validate cwd including symlinks. **cwd is not filesystem isolation.**
+- Preserve exact script or immutable artifact hash, effective cwd, lane/connection and applicable inputs/effects in scope approval. Reuse still-valid matching scoped authorizations under configured ask/auto/custom policy; respect expiry and revocation. Never infer permission from installed tools. No blanket bypass.
+- Existing arbitrary Bash is privileged. Use typed read-only operations for simple inspection where policy authorizes without a prompt. Neither command names nor regex inspection prove that arbitrary shell code is read-only; substitutions, redirections, hooks and child processes can change effects.
+- Restrict subprocess environment with the existing security boundary. No raw API keys/OAuth tokens in scripts, model context or logs. Use authorized vault/provider mechanisms for required credentials. Scope, redact and bound outputs. Shell processes still have the OS user's accessible resources unless isolated.
+- Preserve profile-free Bash (--noprofile --norc -e -o pipefail in current adapter). Bash -e has exceptions: handle expected nonzero statuses explicitly, e.g. rg no match. Probe Bash version, including older macOS system Bash; document supported baseline. Avoid eval and shell interpolation of untrusted data. Use set -u only when the script contract handles unset variables.
+- Respect shared execution timeout policies, cancellation/process-group cleanup and output caps. Current Node source defaults to two concurrent runs per host process, 200 KB script cap and 256 KiB output (max 1 MiB). Read current shared timeout constants, not stale October limits. Per-process concurrency is not a machine-global queue.
+- Converge with existing native job scheduling, account limits and spend controls. No new scheduler. Long work uses existing jobs/PTY/progress/checkpoints and durable receipts. Do not shorten all workloads for a latency target. On disconnect reconcile original job before retrying; idempotencyKey in current script adapter is correlation only, not exactly-once execution.
+- Existing macOS caffeinate wrapper is optional and explicit; probe availability, preserve approval and timeout. It is not a cross-platform executor.
+- Keep local, remote and sandbox explicit. Node Superbash currently binds local only; expand using verified authorized runtime adapters, not inferred transport. A local machine reached by HTTPS is still local placement; a VM is not automatically a sandbox. No cross-lane fallback.
+- Keep the existing immutable script store and project-owned SQLite/receipt paths or existing hosted ledger. No new DB tables without demonstrated schema gap and approval. Verify artifact scope and hash on retrieval and execution.
+
+## 7. Performance engineering: reduce trips, not correctness
+
+The same machine's RC command completed in 12 ms while the observed tool round trip was 4,035 ms. Roughly 4,023 ms was outside reported command execution; instrument the critical path before blaming a component. Five independent 4-second requests may become one batch, but savings depend on actual workload, transport, policy and concurrency. Do not extrapolate a single probe into an SLA.
+
+Trace the existing execution/telemetry/receipt path using correlated IDs and monotonic per-process timings. Measure critical path rather than adding overlapping spans:
+
+1. MCP/SDK receive and response serialization; external-client round trip separately.
+2. Identity, grant/policy, registry/schema validation and selected connection resolution.
+3. Admission/queue wait, transport setup/reuse, daemon receive, time to first output.
+4. Daemon process preparation, Bash startup, child process duration and output handling.
+5. Completion/cancellation/reconciliation, receipt and output persistence, response delivery.
+
+Optimize duplicate lookups and verified round trips first. Reuse valid sessions/connection metadata with explicit TTL/invalidation/revocation; reuse authenticated persistent connections where supported; parallelize independent reads; batch deterministic steps, filter outputs, hydrate only relevant tools. Move only truly noncritical analytics off the response path, not durable mutation evidence. Profile process overhead only when measured. Do not cache permissions outside validity or scope.
+
+| Proposed initial target (not measured) | Gate |
+| --- | --- |
+| Warm local trivial probe | p95 <=100 ms for native dispatch + trivial child, measured separately from app startup. |
+| Platform warm request | p95 <=500 ms excluding external MCP-client overhead and material command workload, on verified local connection. |
+| End-to-end warm MCP probe | Aim for p95 <=1 s on same test network. Attribute external overhead; revise based on evidence, not guarantee. |
+| Batching | Compare 5 and 10 independent same-scope reads in separate calls vs one authorized script: aim for >=50% lower transport/dispatch overhead when round trips dominate. |
+| Safety/quality | No increase in unauthorized actions, regressions, incorrect results, lost receipts or hidden failures. |
+
+Collect cold and warm trials (target >=30 comparable samples per case), p50/p95, queue contention, retries, output bytes, model requests, provider-reported usage/cost (separate estimates), and cost per verified success. Progress after ~2 s of silence is UX feedback, not a timeout. Compare identical scope and work on same host before/after. No reduction in security or correctness to meet timing.
+
+## 8. Conformance and acceptance
+
+Extend existing operation schemas and runtime conformance fixtures; generated inventories must track actual handlers and published packages. Preserve normalized result semantics: authorized lane/connection, execution/job identifiers, script hash, status, exit code/signal, bounded stdout/stderr, duration, error code/remedy, output availability and receipt. Add fields only through existing shared contracts; never expose credentials.
+
+| Test | Required evidence |
+| --- | --- |
+| Cross-language callers | JS/TS, Python, Rust, Swift and Go submit the same small fixture through actual packaged/authorized clients; equivalent normalized receipts. Unsupported bindings report unavailable. |
+| Polyglot children | One Superbash fixture coordinates system commands and installed Python/Node/TS/Rust/Go/Swift/native tools; record selected target, toolchain versions and results. Missing interpreter/tool yields specific unavailability. |
+| Host parity | CLI, AgentSam.app conversation, authorized web/RC/MCP call use same operation/authority with same fixture. Local is priority; verify remote and sandbox separately only when bound. |
+| Adversarial authority | Wrong account/actor/project/connection, forged body identity, revoked/expired grant, changed script/cwd or lane, symlink escape, denied write/network, no token leak. Prove trusted host enforcement; do not assume approved shell is isolated. |
+| Lifecycle and output | Exit 0, nonzero, stderr, expected nonzero substep, cancellation, process tree cleanup, timeout, output limit, queue saturation, disconnect/reconcile, concurrent save, stale artifact, retained output. |
+| Clean-room installation | Pack and install release candidate outside monorepo with clean HOME, nested repo, discovered root, doctor, save/get/execute and receipts; no operator-specific path/domain or required paid cloud service for configured local execution. Use real authorized identity setup, not a bypass. |
+| Model quality | Fixed task fixture scores, tool visibility, permission paths, correct outcomes, rounds, cost and latency. Verify provider tool/result translation, actual effort/caching/streaming support. |
+| Performance | Reproduce current RC baseline, compare typed argv vs equivalent script vs multiple tool trips, trace gaps and assert output/result parity. |
+
+Run existing integration tests and diagnostics first; verify actual installed CLI flags and paths before recording proof:
+
+~~~bash
+node --test test/integration/sam-superbash-local.integration.test.mjs
+node --test test/integration/sam-shell-runtime.test.mjs
+node --test src/sam/operation-packs/generated-v2/test/*.test.mjs
+agentsam sam describe sam.superbash
+agentsam sam doctor
+agentsam doctor --json
+~~~
+
+Do not substitute mocked clients or test-only identities for live user acceptance. Reuse existing release and CI gates.
+
+## 9. Model capability and experience (retained from October, revised)
+
+- Keep canonical discovery/bootstrap (capability.search/describe/status/invoke and tools.search alias). Make Superbash actually discoverable and bound according to host and grants, not an unconditional prompt injection. Hydrate appropriate schemas on demand. Measure rather than indiscriminately raising tool limits.
+- Version a short provider-aware playbook: inspect deterministic evidence, choose specialized safe tools, group related shell steps when appropriate, verify outcomes, recover from structured errors. A denied action is not a cue to use Bash to bypass policy. Only use sanctioned alternatives that independently satisfy the same authority.
+- Retain the fixed 10–15 task eval suite: agent-invoked doctor/status, repository reconnaissance, JSON/Python transformation, pinned script run, failing test repair, safe patch, multi-file change, tool failure, cancellation. Use existing src/eval, telemetry and receipts. Compare provider/model success, offered/called tools, rounds, no-progress stops, cost and time; preserve provider-reported usage and actual model routing.
+- Doctor and compact boot/status should report actual SDK/executable path, project root, active model, toolchain/Bash, selected runtime and lane, capability ready/unavailable/needs-approval reason, exact remedy and verified health. Distinguish declared/installed/verified. Correct stale version skew against actual package/lockfiles and shipped artifact.
+- October's agent inability to run agentsam doctor is a regression case. Make suitable read-only product diagnostics typed and agent-callable when granted; no arbitrary CLI allowlist bypass. Denials return machine code, explanation, recovery and sanctioned alternatives where available.
+- User-facing runs show action/target approval, progress, streamed or bounded output, matching cancel/resume, final status/receipt, actual model and money spent. Avoid repeated approvals for valid matching grants; preserve denials. Remove noisy nonactionable startup warnings without suppressing real failures.
+- Scout/Planner/Builder/Verifier/Reviewer roles reuse existing GOAP/agent/skill primitives only when complexity and user policy warrant. Trivial deterministic calls don't need a team. Shares scoped context/budget, passes compact typed evidence, and verifies Builder output with real tests. No unprovoked autonomy or self-modification.
+
+## 10. Implementation sequence and definition of done
+
+Use the existing GOAP/project ledger for authorized work; this doc is a revised engineering handoff, not another tracker. Inspect branch state and preserve existing changes. Prioritize AgentSam.app, CLI and web parity before unrelated expansion.
+
+1. **Baseline and reconcile.** Verify existing SAM/terminal ops, host binding, toolchains, receipts and actual installed builds; record timings. Audit Local Studio route authority/cwd and canonical account resolution (shell-host.js still has owner_account_id compatibility fallback). Verify canonical owner before changing storage/identity.
+2. **One native seam.** Bind injected processRuntime.executeScript to existing runtime-protocol/agentsamd execution for supported hosts. Preserve compatible authorized local Node adapter where an explicitly selected portable installation uses it until native conformance is proven. Never silently fall back from authorized native route. Keep generated script handlers and store. Remove overlapping dispatch only after parity.
+3. **Polyglot clients.** Extend existing clients with shared contracts/thin authenticated bindings. Certify language-specific fixtures, independent distributions and truthful readiness. No per-language executor.
+4. **Product integration.** Bind operation in AgentSam.app, CLI, web and RC/MCP with real authorization, receipts, progress, output and native approval UX. No separate Studio authority or shell engine.
+5. **Measure and tune.** Compare batching, direct argv and typed deterministic operations; profile critical path and remove proven redundant work. Preserve safety/quality gates. Prove fresh install and cross-host conformance.
+6. **Closure.** Follow docs/standards/DELIVERY_CLOSURE.md and normal release train. Code/contracts/docs/tests agree; test packaged builds and actual authorized user journey; record exact SDK/app/daemon/MCP versions and deployment proof. Do not call this document revision a shipped runtime; prune only safely merged clean branches.
+
+Done means: Superbash is callable through supported languages and product faces with equivalent authorization and observable results; available native tools can be composed without unnecessary model round trips; measured cost and task success improve; real permissions, cancellation, isolation and receipts hold. No parallel runtime, duplicate authority or unsupported capability claims.
+
+## Canonical references
+
+- AGENTSAM.md, .agentsamrules, docs/architecture/SAM_KERNEL.md, docs/standards/DELIVERY_CLOSURE.md
+- [Superbash local runtime contract](../engineering/SUPERBASH_LOCAL_RUNTIME.md): describes current implementation rather than the proposed integration; revise alongside verified contract changes.
+- [Terminal & execution](../tools/terminal-and-execution.md)
+- src/sam/adapters/local-script-runtime.js, local-script-store.js, src/sam/local-execution.js, src/sam/shell-host.js, src/sam/operation-packs/generated-v2/scripts.js and operation-pack.js
+- packages/runtime-protocol/src/operations.js, packages/agentsam-contracts, apps/agentsam-go-worker/runtime/cmd/agentsamd/main.go, apps/local-studio/backend/server/routes/api/local-exec/run.post.ts
+- python/README.md, python/docs/gaps.md, src/agent/responses-runner.js, src/agent/capability-adapter.js, src/telemetry, src/receipts, src/eval
