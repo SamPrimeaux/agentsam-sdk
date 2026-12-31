@@ -1,0 +1,113 @@
+/* The terminal toolbar responds to its split pane, not the full desktop. */
+.studio-terminal-pane {
+  container-name: studio-terminal;
+  container-type: inline-size;
+}
+
+.studio-terminal-toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 3px 5px;
+  gap: 4px;
+}
+
+.studio-terminal-session-strip {
+  display: flex;
+  flex: 1 1 0%;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overscroll-behavior-x: contain;
+}
+
+.studio-terminal-tab {
+  flex: 0 0 auto;
+  max-width: min(236px, 90cqi);
+}
+
+.studio-terminal-tab-select {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.studio-terminal-tab-label {
+  flex: 0 0 auto;
+  max-width: min(132px, 50cqi);
+}
+.studio-terminal-tab-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-terminal-tab-close {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  border-radius: 5px;
+  opacity: 0;
+}
+.studio-terminal-tab[data-active="true"] .studio-terminal-tab-close,
+.studio-terminal-tab:hover .studio-terminal-tab-close,
+.studio-terminal-tab:focus-within .studio-terminal-tab-close {
+  opacity: 1;
+}
+.studio-terminal-tab-close:hover {
+  background: var(--muted);
+}
+.studio-terminal-tab-select:focus-visible,
+.studio-terminal-tab-close:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.studio-terminal-toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.studio-terminal-layout-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
+
+/* One scrollable session row and one controls row at every compact width.
+   A long title or restored list of many sessions must not consume the viewport. */
+@container studio-terminal (max-width: 560px) {
+  .studio-terminal-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .studio-terminal-session-strip {
+    flex: 0 0 auto;
+  }
+  .studio-terminal-toolbar-actions {
+    justify-content: safe flex-end;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+  }
+}
+
+@media (hover: none) {
+  .studio-terminal-tab-close { opacity: 1; }
+}

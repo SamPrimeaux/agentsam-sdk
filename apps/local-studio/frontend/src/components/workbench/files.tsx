@@ -29,7 +29,7 @@ import { WorkspaceGate } from '@/components/workbench/workspace-gate';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { RemoteFilesSource } from '@/components/workbench/remote-files-source';
-import { useTerminalSessionStore } from '@/lib/work/terminal-sessions';
+import { terminalSessionDisplayTitles, useTerminalSessionStore } from '@/lib/work/terminal-sessions';
 import { TerminalPane } from '@/components/workbench/deferred-surfaces';
 import { IconAction } from '@/components/ui/icon-action';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
@@ -131,6 +131,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const deleteProjectFile = useWorkStore(state => state.deleteFile);
   const selectProject = onProjectSelect ?? setActiveProject;
   const terminalSessions = useTerminalSessionStore(state => state.sessions);
+  const displayTerminalTitles = useMemo(() => terminalSessionDisplayTitles(terminalSessions), [terminalSessions]);
   const activeTerminalSessionId = useTerminalSessionStore(state => state.activeSessionId);
   const setActiveTerminalSession = useTerminalSessionStore(state => state.setActiveSession);
   const createTerminalSession = useTerminalSessionStore(state => state.createSession);
@@ -343,7 +344,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
           <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Sessions</div>
           {terminalSessions.map(session => (
             <DropdownMenuItem key={session.id} onSelect={() => openTerminalSession(session.id)}>
-              <span className="min-w-0 flex-1 truncate">{session.title}</span>
+              <span className="min-w-0 flex-1 truncate">{displayTerminalTitles.get(session.id) || session.title}</span>
               <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">{session.state}</span>
               {session.id === activeTerminalSessionId ? <span className="ml-1 text-[10px] text-primary">Active</span> : null}
             </DropdownMenuItem>

@@ -57,3 +57,21 @@ test('Terminal retry is limited to the failed session and does not reload the ap
  assert.match(retry,/session\.state === "connecting" \|\| session\.state === "connected"/);
  assert.match(runtime,/session\.state !== "error" && session\.state !== "exited"/);
 });
+
+test('Terminal session strip stays separate from its fixed action group and responds to its own width',()=>{
+ const terminal=read('../frontend/src/components/workbench/terminal.tsx');
+ const css=read('../frontend/src/components/workbench/terminal-pane.css');
+ assert.match(terminal,/className="studio-terminal-session-strip"/);
+ assert.match(terminal,/className="studio-terminal-toolbar-actions"/);
+ assert.match(terminal,/aria-pressed=\{session.id === resolvedSessionId\}/);
+ assert.match(css,/container-name:\s*studio-terminal/);
+ assert.match(css,/@container studio-terminal \(max-width: 560px\)/);
+ assert.match(css,/\.studio-terminal-session-strip\s*\{[^}]*overflow-x:\s*auto/);
+ assert.doesNotMatch(css,/flex-wrap:\s*wrap/);
+});
+test('Code workspace names the actual split-pane container used by responsive rules',()=>{
+ const css=read('../frontend/src/components/workbench/code-workspace.css');
+ assert.match(css,/\.code-workspace\s*\{[^}]*container-name:\s*code-workspace/);
+ assert.match(css,/@container code-workspace \(max-width: 900px\)/);
+ assert.match(css,/@container code-workspace \(max-width: 640px\)/);
+});

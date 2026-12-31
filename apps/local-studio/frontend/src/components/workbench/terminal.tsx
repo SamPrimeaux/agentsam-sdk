@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
 import { Columns2, Copy, Grid2X2, Maximize2, PanelTop, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
@@ -7,11 +7,12 @@ import { navigateApp } from "@/lib/work/navigate";
 import { queueChatImages } from "@/lib/content/chat-drop-queue";
 import { toast } from "sonner";
 import { attachSharedTerminal, closeSharedTerminalSession, detachSharedTerminal, getSharedTerminalRun, retrySharedTerminal } from "@/lib/work/terminal-runtime";
-import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
+import { terminalSessionDisplayTitles, useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
 import { TerminalIcon, CloudTerminalIcon } from "@/lib/icons/terminal-icon";
 import { selectTerminalProject, terminalHeaderRoute, terminalWorkspaceMismatch, terminalWorkspaceStart } from "@/lib/work/terminal-attach";
+import "./terminal-pane.css";
 
 /**
  * Identifies a terminal by text, not color alone: profile name (when not the theme
@@ -27,8 +28,8 @@ function SessionIdentity({ sessionId, cwd }: { sessionId: string; cwd?: string }
         className="size-2.5 shrink-0 rounded-sm border border-border"
         style={{ background: appearance.theme.background }}
       />
-      {appearance.profileId !== "cms" ? <span className="text-[10px] uppercase opacity-80">{appearance.profileLabel}</span> : null}
-      {folder ? <span className="max-w-24 truncate text-[10px] opacity-70">{folder}</span> : null}
+      {appearance.profileId !== "cms" ? <span className="studio-terminal-tab-meta text-[10px] uppercase opacity-80">{appearance.profileLabel}</span> : null}
+      {folder ? <span className="studio-terminal-tab-meta max-w-24 truncate text-[10px] opacity-70">{folder}</span> : null}
     </>
   );
 }
@@ -61,6 +62,25 @@ export function TerminalPane({
   const setActiveSession = useTerminalSessionStore((s) => s.setActiveSession);
   const resolvedSessionId = sessionId || activeSessionId;
   const selectedSession = sessions.find(session => session.id === resolvedSessionId);
+  const displayTitles = useMemo(() => terminalSessionDisplayTitles(sessions), [sessions]);
+  const sessionStripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const strip = sessionStripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!strip || !active) return;
+    const reveal = () => {
+      const bounds = strip.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
+      else if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [resolvedSessionId, sessions.length]);
   const project = useWorkStore(selectTerminalProject);
   const pending = useWorkStore((s) => s.pendingCommands);
   const secondarySession = splitView && !gridView
@@ -96,68 +116,73 @@ export function TerminalPane({
   }, [pending, resolvedSessionId]);
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-background" data-terminal-session={resolvedSessionId}>
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border px-1 py-0.5">
-        {sessions.map((session) => (
-          <div key={session.id} className="group flex h-7 min-w-0 max-w-full items-center rounded-md pr-1 font-mono text-xs text-muted-foreground data-[active=true]:bg-muted data-[active=true]:text-foreground" data-active={session.id === resolvedSessionId}>
-            <button
-              type="button"
-              className="flex min-w-0 items-center gap-2 px-2"
-              onClick={() => setActiveSession(session.id)}
-              title={terminalHeaderRoute(session).label + ' · ' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
-              data-terminal-route={terminalHeaderRoute(session).kind}
-            >
-              {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
-              <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
-              <span className="truncate">{session.title}</span>
-              <SessionIdentity sessionId={session.id} cwd={session.cwd} />
-            </button>
-            <button type="button" className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" aria-label={'Close ' + session.title} onClick={() => { void closeSharedTerminalSession(session.id); closeSession(session.id); }}>
-              <X className="size-3" />
-            </button>
-          </div>
-        ))}
-        <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="New terminal" onClick={() => createSession(terminalWorkspaceStart(project))}>
-          <Plus className="size-3.5" />
-        </Button>
-        <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Duplicate terminal cwd" onClick={() => duplicateSession(resolvedSessionId)}>
-          <Copy className="size-3.5" />
-        </Button>
-        <TerminalAppearancePopover sessionId={resolvedSessionId} />
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <IconAction size="icon-sm" variant="ghost" label="Single terminal" hint="Focus on the selected terminal" aria-pressed={!splitView && !gridView} onClick={() => { setGridView(false); setSplitView(false); }}>
-            <PanelTop className="size-3.5" />
-          </IconAction>
-          <IconAction
-            size="icon-sm" variant="ghost"
-            label="Split two terminals"
-            aria-pressed={splitView && !gridView}
-            hint="Run two independent PTY sessions in adjacent panes"
-            onClick={() => {
-              if (splitView && !gridView) { setSplitView(false); return; }
-              const other = sessions.find((session) => session.id !== resolvedSessionId);
-              if (other) setSecondarySession(other.id);
-              else {
-                const previous = resolvedSessionId;
-                createSession(terminalWorkspaceStart(project));
-                setSecondarySession(previous);
-              }
-              setSplitView(true);
-            }}
-          ><Columns2 className="size-3.5" /></IconAction>
-          <IconAction
-            size="icon-sm" variant="ghost"
-            label={gridView ? "Close tiled terminals" : "Tile terminal sessions"}
-            aria-pressed={gridView}
-            hint="Monitor up to five independent agents, shells, and servers"
-            onClick={() => setGridView(!gridView)}
-          ><Grid2X2 className="size-3.5" /></IconAction>
-          {variant !== "page" && <IconAction size="icon-sm" variant="ghost" label="Open full terminal workspace" hint="Expand tiled terminals to their own workspace" onClick={() => navigateApp("/admin/cli")}>
-            <Maximize2 className="size-3.5" />
-          </IconAction>}
-          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Reconnect selected terminal" disabled={!selectedSession || selectedSession.state === "connected" || selectedSession.state === "connecting"} onClick={() => void retrySharedTerminal(resolvedSessionId)}>
-            <RotateCw className="size-3.5" />
+    <div className="studio-terminal-pane flex h-full min-h-0 w-full min-w-0 flex-col bg-background" data-terminal-session={resolvedSessionId}>
+      <div className="studio-terminal-toolbar border-b border-border">
+        <div ref={sessionStripRef} className="studio-terminal-session-strip" role="group" aria-label="Terminal sessions">
+          {sessions.map((session) => (
+            <div key={session.id} className="studio-terminal-tab group flex h-7 min-w-0 items-center rounded-md pr-1 font-mono text-xs text-muted-foreground data-[active=true]:bg-muted data-[active=true]:text-foreground" data-active={session.id === resolvedSessionId}>
+              <button
+                type="button"
+                className="studio-terminal-tab-select flex min-w-0 items-center gap-2 px-2"
+                aria-pressed={session.id === resolvedSessionId}
+                onClick={() => setActiveSession(session.id)}
+                title={(displayTitles.get(session.id) || session.title) + ' · ' + terminalHeaderRoute(session).label + ' · ' + (session.runtimeLabel || session.lane) + (session.cwd ? ' · ' + session.cwd : '')}
+                data-terminal-route={terminalHeaderRoute(session).kind}
+              >
+                {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
+                <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
+                <span className="studio-terminal-tab-label truncate">{displayTitles.get(session.id) || session.title}</span>
+                <SessionIdentity sessionId={session.id} cwd={session.cwd} />
+              </button>
+              <button type="button" className="studio-terminal-tab-close" aria-label={'Close ' + (displayTitles.get(session.id) || session.title)} onClick={() => { void closeSharedTerminalSession(session.id); closeSession(session.id); }}>
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="studio-terminal-toolbar-actions" role="group" aria-label="Terminal controls">
+          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="New terminal" onClick={() => createSession(terminalWorkspaceStart(project))}>
+            <Plus className="size-3.5" />
           </Button>
+          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Duplicate terminal cwd" onClick={() => duplicateSession(resolvedSessionId)}>
+            <Copy className="size-3.5" />
+          </Button>
+          <TerminalAppearancePopover sessionId={resolvedSessionId} />
+          <div className="studio-terminal-layout-actions flex shrink-0 items-center gap-0.5">
+            <IconAction size="icon-sm" variant="ghost" label="Single terminal" hint="Focus on the selected terminal" aria-pressed={!splitView && !gridView} onClick={() => { setGridView(false); setSplitView(false); }}>
+              <PanelTop className="size-3.5" />
+            </IconAction>
+            <IconAction
+              size="icon-sm" variant="ghost"
+              label="Split two terminals"
+              aria-pressed={splitView && !gridView}
+              hint="Run two independent PTY sessions in adjacent panes"
+              onClick={() => {
+                if (splitView && !gridView) { setSplitView(false); return; }
+                const other = sessions.find((session) => session.id !== resolvedSessionId);
+                if (other) setSecondarySession(other.id);
+                else {
+                  const previous = resolvedSessionId;
+                  createSession(terminalWorkspaceStart(project));
+                  setSecondarySession(previous);
+                }
+                setSplitView(true);
+              }}
+            ><Columns2 className="size-3.5" /></IconAction>
+            <IconAction
+              size="icon-sm" variant="ghost"
+              label={gridView ? "Close tiled terminals" : "Tile terminal sessions"}
+              aria-pressed={gridView}
+              hint="Monitor up to five independent agents, shells, and servers"
+              onClick={() => setGridView(!gridView)}
+            ><Grid2X2 className="size-3.5" /></IconAction>
+            {variant !== "page" && <IconAction size="icon-sm" variant="ghost" label="Open full terminal workspace" hint="Expand tiled terminals to their own workspace" onClick={() => navigateApp("/admin/cli")}>
+              <Maximize2 className="size-3.5" />
+            </IconAction>}
+            <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Reconnect selected terminal" disabled={!selectedSession || selectedSession.state === "connected" || selectedSession.state === "connecting"} onClick={() => void retrySharedTerminal(resolvedSessionId)}>
+              <RotateCw className="size-3.5" />
+            </Button>
+          </div>
         </div>
       </div>
       {variant === "dock" ? (
@@ -185,15 +210,15 @@ export function TerminalPane({
               return (
                 <section key={id} className="terminal-tile" data-selected={id === resolvedSessionId} data-last={visibleIds.length === 5 && index === 4} aria-label={'Terminal tile ' + (index + 1)}>
                   <div className="terminal-tile-toolbar">
-                    <button type="button" onClick={() => setActiveSession(id)} aria-label={'Focus ' + session.title} className="flex min-w-0 items-center gap-2 text-xs text-foreground">
+                    <button type="button" onClick={() => setActiveSession(id)} aria-label={'Focus ' + (displayTitles.get(id) || session.title)} className="flex min-w-0 items-center gap-2 text-xs text-foreground">
                       <span className="text-muted-foreground">{index + 1}</span>
                       {terminalHeaderRoute(session).kind === "local" ? <TerminalIcon size={14} aria-hidden="true"/> : <CloudTerminalIcon size={16} aria-hidden="true"/>}
               <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground data-[state=connected]:bg-primary" data-state={session.state} />
-                      <span className="truncate">{session.title}</span>
+                      <span className="truncate">{displayTitles.get(session.id) || session.title}</span>
                     </button>
                     <TerminalAppearancePopover sessionId={id} />
                     <select aria-label={'Terminal ' + (index + 1) + ' session'} className="ml-auto max-w-[44%] truncate rounded bg-transparent text-[11px] text-muted-foreground" value={id} onChange={(event) => setGridSession(index, event.target.value)}>
-                      {sessions.filter((s) => s.id === id || !visibleIds.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                      {sessions.filter((s) => s.id === id || !visibleIds.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{displayTitles.get(s.id) || s.title}</option>)}
                     </select>
                   </div>
                   <TerminalViewport sessionId={id} />
@@ -237,7 +262,7 @@ export function TerminalPane({
                   <span className="font-mono text-[11px] text-muted-foreground">Adjacent PTY</span>
                   <TerminalAppearancePopover sessionId={secondarySession.id} />
                   <select aria-label="Choose adjacent terminal session" className="ml-auto min-w-0 max-w-[60%] rounded bg-transparent px-1 text-xs text-foreground outline-offset-2" value={secondarySession.id} onChange={(event) => setSecondarySession(event.target.value)}>
-                    {sessions.filter((s) => s.id !== resolvedSessionId).map((s) => <option key={s.id} value={s.id}>{s.title} · {s.state}</option>)}
+                    {sessions.filter((s) => s.id !== resolvedSessionId).map((s) => <option key={s.id} value={s.id}>{displayTitles.get(s.id) || s.title} · {s.state}</option>)}
                   </select>
                 </div>
                 <TerminalViewport sessionId={secondarySession.id} />

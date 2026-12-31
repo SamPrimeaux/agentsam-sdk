@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, "localStorage", {
   },
   configurable: true,
 });
-const { useTerminalSessionStore } = await import("./work/terminal-sessions.ts");
+const { terminalSessionDisplayTitles, useTerminalSessionStore } = await import("./work/terminal-sessions.ts");
 
 const store = useTerminalSessionStore;
 beforeEach(() => {
@@ -146,4 +146,34 @@ test("selected runtime provider, location and isolation survive creation and dup
   }
   assert.equal(session(copyId).runtimeSessionId, undefined);
   assert.equal(session(copyId).runtimeTransport, undefined);
+});
+
+test("automatic terminal titles remain distinct when each runtime-auto session resolves", () => {
+  store.getState().patchSession("term_local_1", { connectionId: "conn_native", runtimeSessionId: "pty_first" });
+  const second = store.getState().createSession();
+  store.getState().patchSession(second, { connectionId: "conn_native", runtimeSessionId: "pty_second" });
+  const third = store.getState().createSession();
+  const sessions = store.getState().sessions;
+  assert.deepEqual(sessions.map(s => s.title), ["Terminal", "Terminal 2", "Terminal 3"]);
+  assert.deepEqual(sessions.map(s => s.ptySlot), [0, 0, 0]);
+  assert.deepEqual(sessions.map(s => s.runtimeSessionId), ["pty_first", "pty_second", undefined]);
+  assert.equal(new Set(sessions.map(s => s.id)).size, 3);
+  assert.equal(store.getState().activeSessionId, third);
+});
+
+test("restored duplicate default titles are disambiguated without changing PTY identity or custom names", () => {
+  const sessions = [
+    {id: "a", title: "Terminal 1"},
+    {id: "b", title: "Terminal 1"},
+    {id: "c", title: "Terminal 3"},
+    {id: "d", title: "Ops"},
+  ];
+  assert.deepEqual([...terminalSessionDisplayTitles(sessions)], [
+    ["a", "Terminal 1"], ["b", "Terminal 2"], ["c", "Terminal 3"], ["d", "Ops"],
+  ]);
+  assert.equal(sessions[1]?.title, "Terminal 1");
+  const initial = store.getState().sessions[0]!;
+  store.setState({sessions: sessions.map(s => ({...initial, ...s})), activeSessionId: "b"});
+  const created = store.getState().createSession();
+  assert.equal(store.getState().sessions.find(s => s.id === created)?.title, "Terminal 4");
 });
