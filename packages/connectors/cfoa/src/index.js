@@ -74,6 +74,7 @@ export {
   loadProviderPermissionCatalog,
   resolvePermissionScopes,
   listProviderScopeOptions,
+  reconcileCloudflareRefreshScopes,
 } from './scope-registry.js';
 
 /**

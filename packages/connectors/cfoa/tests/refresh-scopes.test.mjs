@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reconcileCloudflareRefreshScopes } from '../src/scope-registry.js';
+import { reconcileCloudflareRefreshScopes } from '@inneranimalmedia/agentsam-connector-cloudflare';
 
 const prior = ['offline_access', 'd1.read', 'workers-scripts.read'];
 
