@@ -57,12 +57,13 @@ export function canAttachAuthorizedTerminal(input: {
  */
 export function usesHostedTerminalTransport(input: {
   hostedWeb: boolean;
+  runtimeTransport?: 'native' | 'hosted';
   lane?: string;
   runtimeProviderId?: string;
   executionLocation?: string;
   isolationMode?: string;
 }): boolean {
-  if (input.hostedWeb) return true;
+  if (input.hostedWeb || input.runtimeTransport === 'hosted') return true;
   const provider = input.runtimeProviderId?.trim().toLowerCase();
   return input.lane === 'remote' || input.lane === 'sandbox'
     || input.executionLocation === 'remote'

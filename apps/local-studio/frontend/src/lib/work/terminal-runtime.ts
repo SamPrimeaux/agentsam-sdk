@@ -427,7 +427,10 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         body: JSON.stringify(requestBody),
       });
       const payload = (await response.json().catch(() => ({}))) as HostedTerminalConnect;
-      if (response.ok && payload.ok && payload.ws_url) {
+      const explicitTarget = terminalSession.connectionId !== 'runtime-auto' ? terminalSession.connectionId : null;
+      if (response.ok && payload.ok && payload.ws_url && explicitTarget && payload.connection_id !== explicitTarget) {
+        hostedConnectError = 'terminal_connection_target_mismatch';
+      } else if (response.ok && payload.ok && payload.ws_url) {
         hostedConnect = payload;
         // Persist the hosted PTY identity now, not only if a later
         // session_attached frame happens to arrive: reconnect and close
@@ -490,7 +493,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
 
   if (useHostedTransport && !useRealPty) {
     const detail = hostedConnectError || "terminal_connection_missing";
-    term.writeln("No runtime is connected to this account yet.");
+    term.writeln(detail === 'terminal_connection_target_mismatch' ? 'The runtime returned a different machine than the one selected. Connection refused.' : 'No runtime is connected to this account yet.');
     term.writeln("Open Machines & Runtimes to connect one. Adding your own machine is optional.");
     useTerminalSessionStore.getState().patchSession(sessionId, {
       state: "disconnected",

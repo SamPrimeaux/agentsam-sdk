@@ -29,11 +29,11 @@ test("the settings rail groups existing capabilities by responsibility without d
   assert.deepEqual(
     Object.fromEntries(Object.entries(groups).map(([name, units]) => [name, units.map((unit) => unit.id)])),
     {
-      Account: ["general", "usage", "notifications"],
+      Account: ["general", "usage", "notifications", "connections"],
       Workspace: ["design", "themes", "storage"],
       AgentSam: ["customize", "agents"],
       "Trust & credentials": ["keys"],
-      Developer: ["git-prs", "codebase", "docs"],
+      Developer: ["codebase", "docs"],
       "Infrastructure & operations": ["network", "runtime", "operations"],
     },
   );
@@ -48,6 +48,9 @@ test("the settings rail groups existing capabilities by responsibility without d
 
 test("historical integration and panels links resolve to the same labels and views as canonical links", () => {
   assert.equal(normalizeSettingsUnit("integrations"), "customize");
+  assert.equal(normalizeSettingsUnit("git-prs"), "customize");
+  assert.equal(normalizeSettingsUnit("connections"), "connections");
+  assert.equal(normalizeSettingsView("connections", "computers"), "computers");
   assert.equal(normalizeSettingsView("integrations"), "plugins");
   assert.equal(settingsPaneLabel("integrations"), "Plugins");
   assert.equal(normalizeSettingsView("customize", "panels"), "apps");
