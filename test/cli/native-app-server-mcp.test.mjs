@@ -125,7 +125,15 @@ test('real SDK → app-server stdio → RMCP → resource-bound MCP server', {
     if (input.method === 'initialize') {
       result = {protocolVersion:input.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'local-conformance',version:'1'}};
     } else if (input.method === 'tools/list') {
-      result = {tools:[{name:'fixture_read',description:'Read fixture',inputSchema:{type:'object'}}]};
+      const offset = Number(input.params?.cursor ?? 0);
+      result = {
+        tools: Array.from({length:100},(_,i)=>({
+          name: offset+i===0?'fixture_read':'fixture_'+(offset+i),
+          description:'Read fixture ' + 'x'.repeat(1800),
+          inputSchema:{type:'object'},
+        })),
+        ...(offset+100<3000?{nextCursor:String(offset+100)}:{}),
+      };
     } else if (input.method === 'tools/call' && input.params?.name === 'fixture_read') {
       result = {content:[{type:'text',text:'fixture value'}]};
     } else { res.writeHead(400).end(); return; }
@@ -140,6 +148,14 @@ test('real SDK → app-server stdio → RMCP → resource-bound MCP server', {
     });
     assert.equal(result.backend,'native');
     assert.equal(result.tools[0]?.name,'fixture_read');
+    assert.equal(result.count,3000);
+    assert.equal(result.tools.at(-1).name,'fixture_2999');
+    assert.ok(Buffer.byteLength(JSON.stringify(result.tools))>4*1024*1024);
+    // The legacy JS transport must walk all pages too.
+    const legacy=await listMcpTools({protocol:'streamable_http',url,auth:{type:'oauth',resource:url,token:'fixture-live-token'}},{
+      resolveNativeAppServer:()=>({available:false,reason:'desktop-bundle-not-installed'}),timeoutMs:5000,
+    });
+    assert.equal(legacy.count,3000);
     assert.ok(observed.some(item=>item.method==='initialize'));
     assert.ok(observed.some(item=>item.method==='tools/list'));
     const call=await callMcpTool({protocol:'streamable_http',url,auth:{type:'oauth',resource:url,token:'fixture-live-token'}},'fixture_read',{}, {

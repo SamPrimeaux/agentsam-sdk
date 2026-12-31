@@ -49,8 +49,12 @@ async fn mcp_operation(method: &str, params: &Value, id: Value) -> Value {
     if object.keys().any(|key| {
         !matches!(key.as_str(), "url" | "credential" | "timeout_ms")
             && !(call && matches!(key.as_str(), "name" | "arguments"))
+            && !(!call && key == "stream_pages")
     }) {
         return error(id, -32602, "Invalid params");
+    }
+    if object.get("stream_pages").is_some_and(|v| !v.is_boolean()) {
+        return error(id, -32602, "Invalid stream_pages");
     }
     let Some(url) = object
         .get("url")
@@ -164,6 +168,7 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
             "version": env!("CARGO_PKG_VERSION"),
             "methods": ["initialize", "mcpServerStatus/list", "config/mcpServer/reload", "mcp/tools/list", "mcp/tools/call"],
             "transport": "stdio",
+            "toolListStreaming": true,
         }),
         "mcpServerStatus/list" | "config/mcpServer/reload" => {
             match agentsam_mcp::list_status(authority) {
@@ -204,6 +209,48 @@ fn read_frame(reader: &mut impl BufRead) -> io::Result<Option<Result<Vec<u8>, ()
     }
 }
 
+/// Negotiated list streaming splits the completed discovery into bounded
+/// notifications. The final count is the commit marker; partial pages are
+/// not a successful catalog. Existing v1 clients retain the single response.
+fn stream_tool_list(output: &mut impl Write, mut value: Value) -> io::Result<Value> {
+    let id = value["id"].clone();
+    let Some(result) = value.get_mut("result").and_then(Value::as_object_mut) else {
+        return Ok(value);
+    };
+    let Some(Value::Array(tools)) = result.remove("tools") else {
+        return Ok(value);
+    };
+    let count = tools.len();
+    let mut group = Vec::new();
+    let mut group_size: usize = 0;
+    let emit = |out: &mut dyn Write, tools: Vec<Value>| -> io::Result<()> {
+        let line = serde_json::to_vec(&json!({
+            "jsonrpc":"2.0","method":"mcp/tools/page","params":{"tools":tools}
+        }))?;
+        out.write_all(&line)?;
+        out.write_all(b"\n")?;
+        out.flush()
+    };
+    for tool in tools {
+        let size = serde_json::to_vec(&tool)?.len().saturating_add(1);
+        if size > MAX_RESPONSE_BYTES - 1024 {
+            return Ok(error(id, -32003, "Tool schema exceeds frame limit"));
+        }
+        if !group.is_empty() && group_size.saturating_add(size) > MAX_RESPONSE_BYTES - 1024 {
+            emit(output, std::mem::take(&mut group))?;
+            group_size = 0;
+        }
+        group_size += size;
+        group.push(tool);
+    }
+    if !group.is_empty() {
+        emit(output, group)?;
+    }
+    Ok(json!({"jsonrpc":"2.0","id":id,"result":{
+        "transport":"streamable_http","streamed":true,"count":count
+    }}))
+}
+
 #[tokio::main]
 async fn main() -> io::Result<()> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -221,14 +268,22 @@ async fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     while let Some(frame) = read_frame(&mut input)? {
+        let mut stream_pages = false;
         let response = match frame {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(message) => dispatch(message, &directory).await,
+                Ok(message) => {
+                    stream_pages = message["method"] == "mcp/tools/list"
+                        && message["params"]["stream_pages"] == true;
+                    dispatch(message, &directory).await
+                }
                 Err(_) => Some(error(Value::Null, -32700, "Parse error")),
             },
             Err(()) => Some(error(Value::Null, -32600, "Request exceeds frame limit")),
         };
-        if let Some(value) = response {
+        if let Some(mut value) = response {
+            if stream_pages {
+                value = stream_tool_list(&mut output, value)?;
+            }
             let bytes = serde_json::to_vec(&value)?;
             if bytes.len() > MAX_RESPONSE_BYTES {
                 let id = value.get("id").cloned().unwrap_or(Value::Null);
