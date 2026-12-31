@@ -88,7 +88,9 @@ test('manifest declares canonical OAuth/OIDC routes and labels obsolete paths re
   assert.equal(app.integrations?.cloudflare_access?.external_evaluation, undefined);
 });
 
-test('ready DDL may be reused, but registrant state stays authoritative and failures are not cached', async () => {
+test('ready DDL may be reused, but registrant state stays authoritative and failures are not cached', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   let ownerActive = true, schemaReady = false, schemaQueries = 0, ownerQueries = 0;
   const db = {
     prepare(sql) {
@@ -111,4 +113,9 @@ test('ready DDL may be reused, but registrant state stays authoritative and fail
   ownerActive = false;
   assert.equal(await isAccountOwnedOAuthSchemaReady(db), false);
   assert.equal(ownerQueries, 4);
+  ownerActive = true;
+  schemaReady = false;
+  now += 30_001;
+  assert.equal(await isAccountOwnedOAuthSchemaReady(db), false);
+  assert.equal(schemaQueries, 3, 'expired DDL proof is revalidated');
 });
