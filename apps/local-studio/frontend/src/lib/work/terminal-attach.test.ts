@@ -8,6 +8,9 @@ import {
   terminalRecordBody,
   TerminalFrameDecoder,
   terminalHeaderRoute,
+  selectTerminalProject,
+  terminalWorkspaceStart,
+  terminalWorkspaceMismatch,
 } from "./terminal-attach.ts";
 
 test("connected only on a matching session_attached frame", () => {
@@ -156,4 +159,27 @@ test("agentsamd frames with sorted keys are consumed, shell JSON is kept", () =>
   }
   const printed = '{"name":"x","type":"error"}';
   assert.equal(new TerminalFrameDecoder().push(printed).output, printed);
+});
+
+test("terminal selection follows the active application and never borrows another project", () => {
+  const projects = [{ id: "chat", kind: "filesystem", workspaceRoot: "/chat" }, { id: "code", kind: "filesystem", workspaceRoot: "/code" }];
+  const state = { projects, activeApplication: "code", activeCodeProjectId: "code", activeProjectId: "chat" };
+  assert.equal(selectTerminalProject(state)?.id, "code");
+  assert.equal(selectTerminalProject({ ...state, activeApplication: "agentsam" })?.id, "chat");
+  assert.equal(selectTerminalProject({ ...state, activeCodeProjectId: null }), null);
+  assert.equal(selectTerminalProject({ ...state, activeCodeProjectId: "missing" }), null);
+  assert.deepEqual(terminalWorkspaceStart(selectTerminalProject(state)), { cwd: "/code", cwdMode: "project" });
+  assert.deepEqual(terminalWorkspaceStart(null), { cwd: undefined, cwdMode: "machine" });
+  assert.deepEqual(terminalWorkspaceStart(selectTerminalProject(state), "/explicit"), { cwd: "/explicit", cwdMode: "project" });
+  assert.deepEqual(terminalWorkspaceStart({ kind: "scratch", workspaceRoot: "/fake" }), { cwd: undefined, cwdMode: "machine" });
+});
+
+test("terminal mismatch distinguishes another environment and sibling folder without changing the shell", () => {
+  const local = { lane: "local", runtimeTransport: "native" as const };
+  assert.equal(terminalWorkspaceMismatch({ ...local, cwd: "/code/src" }, "/code/"), null);
+  assert.equal(terminalWorkspaceMismatch({ ...local, cwd: "/code-other" }, "/code"), "folder");
+  assert.equal(terminalWorkspaceMismatch({ ...local, cwd: "/code" }, "/code"), null);
+  assert.equal(terminalWorkspaceMismatch(local, "/code"), null);
+  assert.equal(terminalWorkspaceMismatch({ lane: "remote", cwd: "/code" }, "/code"), "environment");
+  assert.equal(terminalWorkspaceMismatch({ ...local, isolationMode: "container", cwd: "/code" }, "/code"), "environment");
 });

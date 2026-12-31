@@ -1,8 +1,8 @@
-import { useEffect, useRef, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
 import { Columns2, Copy, Grid2X2, Maximize2, PanelTop, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
-import { useActiveProject, useWorkStore } from "@/lib/work/store";
+import { useWorkStore } from "@/lib/work/store";
 import { navigateApp } from "@/lib/work/navigate";
 import { queueChatImages } from "@/lib/content/chat-drop-queue";
 import { toast } from "sonner";
@@ -11,7 +11,7 @@ import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
 import { TerminalIcon, CloudTerminalIcon } from "@/lib/icons/terminal-icon";
-import { terminalHeaderRoute } from "@/lib/work/terminal-attach";
+import { selectTerminalProject, terminalHeaderRoute, terminalWorkspaceMismatch, terminalWorkspaceStart } from "@/lib/work/terminal-attach";
 
 /**
  * Identifies a terminal by text, not color alone: profile name (when not the theme
@@ -61,7 +61,7 @@ export function TerminalPane({
   const setActiveSession = useTerminalSessionStore((s) => s.setActiveSession);
   const resolvedSessionId = sessionId || activeSessionId;
   const selectedSession = sessions.find(session => session.id === resolvedSessionId);
-  const project = useActiveProject();
+  const project = useWorkStore(selectTerminalProject);
   const pending = useWorkStore((s) => s.pendingCommands);
   const secondarySession = splitView && !gridView
     ? sessions.find((session) => session.id === secondarySessionId && session.id !== resolvedSessionId)
@@ -117,7 +117,7 @@ export function TerminalPane({
             </button>
           </div>
         ))}
-        <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="New terminal" onClick={() => createSession({ cwd: project?.workspaceRoot || undefined })}>
+        <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="New terminal" onClick={() => createSession(terminalWorkspaceStart(project))}>
           <Plus className="size-3.5" />
         </Button>
         <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Duplicate terminal cwd" onClick={() => duplicateSession(resolvedSessionId)}>
@@ -139,7 +139,7 @@ export function TerminalPane({
               if (other) setSecondarySession(other.id);
               else {
                 const previous = resolvedSessionId;
-                createSession({ cwd: project?.workspaceRoot || undefined });
+                createSession(terminalWorkspaceStart(project));
                 setSecondarySession(previous);
               }
               setSplitView(true);
@@ -202,7 +202,7 @@ export function TerminalPane({
             })}
             {visibleIds.length < 5 && (
               <div className="terminal-tile-empty">
-                <Button type="button" variant="ghost" size="sm" className="gap-2 text-muted-foreground" onClick={() => createSession({ cwd: project?.workspaceRoot || undefined })}>
+                <Button type="button" variant="ghost" size="sm" className="gap-2 text-muted-foreground" onClick={() => createSession(terminalWorkspaceStart(project))}>
                   <Plus className="size-4" /> New terminal tile
                 </Button>
               </div>
@@ -253,11 +253,17 @@ export function TerminalPane({
 /** Mount each PTY into exactly one host; splitting never duplicates a terminal element. */
 function TerminalViewport({ sessionId }: { sessionId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const project = useActiveProject();
+  const project = useWorkStore(selectTerminalProject);
   const projectRef = useRef(project);
   projectRef.current = project;
   const appearance = useSessionAppearance(sessionId);
   const session = useTerminalSessionStore(s => s.sessions.find(item => item.id === sessionId));
+  const codeActive = useWorkStore(s => s.activeApplication === "code");
+  const createSession = useTerminalSessionStore(s => s.createSession);
+  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+  const workspaceRoot = codeActive && project?.kind === "filesystem" ? project.workspaceRoot : undefined;
+  const mismatch = session?.state === "connected" && workspaceRoot ? terminalWorkspaceMismatch(session, workspaceRoot) : null;
+  const noticeKey = mismatch ? JSON.stringify([project?.id, sessionId, workspaceRoot, mismatch, session?.cwd]) : null;
   const failed = session?.state === "disconnected" || session?.state === "error" || session?.state === "degraded" || session?.state === "exited";
 
   useEffect(() => {
@@ -276,6 +282,11 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    {noticeKey && noticeKey !== dismissedNotice && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
+      <span className="min-w-0 flex-1 text-muted-foreground">{mismatch === "environment" ? "This terminal is running in a different environment." : "This terminal started outside the selected project."} You can keep using it.</span>
+      <Button size="sm" variant="ghost" onClick={() => setDismissedNotice(noticeKey)}>Dismiss</Button>
+      <Button size="sm" variant="outline" onClick={() => createSession(terminalWorkspaceStart(project))}>New project terminal</Button>
+    </div>}
     {failed && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
       <div className="min-w-0 flex-1">
         <div className="font-medium">{session?.state === "exited" ? "Shell exited" : session?.error?.startsWith("daemon_restarted:") ? "Terminal session closed — the daemon restarted" : session?.state === "degraded" ? "Terminal attach unconfirmed" : "Terminal disconnected"}</div>
