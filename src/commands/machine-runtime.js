@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { DESKTOP_BUNDLE_ID, findDesktopApp } from '../cli/desktop-launch.js';
+import { resolveSdkNativeRuntime } from './native-runtime-distribution.js';
 
 export const MACHINE_RUNTIME_SCHEMA = 'agentsam.machine.runtime.v1';
 export const MACHINE_PACKAGE = 'agentsam-machine-cli';
@@ -65,26 +66,43 @@ export function resolveBundledNativeRuntime({ platform = process.platform, arch 
   } catch { return failure('desktop-native-provenance-invalid'); }
 }
 
+const BUNDLE_ABSENCE = ['desktop-bundle-unsupported-platform', 'desktop-bundle-not-installed', 'desktop-native-components-missing'];
+const SDK_ABSENCE = ['sdk-native-unsupported-platform', 'sdk-native-not-in-package'];
+function resolveNativeSources(options) {
+  const bundle = resolveBundledNativeRuntime(options);
+  if (bundle.available || !BUNDLE_ABSENCE.includes(bundle.reason)) return bundle;
+  const sdk = resolveSdkNativeRuntime(options);
+  return sdk.available || !SDK_ABSENCE.includes(sdk.reason) ? sdk : { ...bundle, sdk_reason: sdk.reason };
+}
+
 // Resolve the managed, release-specific app-server (same Machine state and
 // version directory) or the verified official installed bundle. Corrupt managed
 // metadata fails closed instead of being silently ignored. This is read-only.
 export function resolveManagedAppServer({ env = process.env, platform = process.platform,
-  arch = process.arch, find = findDesktopApp, run = spawnSync } = {}) {
+  arch = process.arch, find = findDesktopApp, run = spawnSync, sdkRoot } = {}) {
   const state = readMachineRuntimeState(env);
   const descriptor = state?.app_server;
-  if (!descriptor) return resolveBundledNativeRuntime({ platform, arch, find, run });
+  if (!descriptor) return resolveNativeSources({ platform, arch, find, run, sdkRoot });
   const failure = reason => ({ available: false, source: 'managed-runtime', path: null, reason });
   const key = versionDirectory(state);
   const expectedTarget = platform === 'darwin' && arch === 'arm64' ? 'aarch64-apple-darwin' :
     platform === 'darwin' && arch === 'x64' ? 'x86_64-apple-darwin' : null;
   if (!key || !validProvenance(descriptor.provenance) || !DIGEST.test(descriptor.sha256) ||
-      descriptor.provenance.target !== expectedTarget || state.source !== 'desktop-bundle') {
+      descriptor.provenance.target !== expectedTarget || !['desktop-bundle', 'npm-sdk'].includes(state.source)) {
     return failure('managed-app-server-provenance-invalid');
+  }
+  if (state.source === 'npm-sdk') {
+    const candidate = resolveSdkNativeRuntime({ platform, arch, sdkRoot });
+    if (!candidate.available || candidate.sdkVersion !== state.sdk_version ||
+        candidate.sha256 !== descriptor.sha256 || candidate.machineSha256 !== state.machine_sha256 ||
+        JSON.stringify(candidate.provenance) !== JSON.stringify(descriptor.provenance)) {
+      return failure('managed-app-server-sdk-candidate-mismatch');
+    }
   }
   const binary = path.join(machineRuntimeRoot(env), 'versions', key, 'bin', APP_SERVER_NAME);
   try {
     if (!regularExecutable(binary) || sha256(binary) !== descriptor.sha256 ||
-        !verifyOfficialCode(binary, DESKTOP_BUNDLE_ID + '.app-server', run)) {
+        (state.source === 'desktop-bundle' && !verifyOfficialCode(binary, DESKTOP_BUNDLE_ID + '.app-server', run))) {
       return failure('managed-app-server-integrity-failed');
     }
   } catch { return failure('managed-app-server-integrity-failed'); }
@@ -273,11 +291,25 @@ export function installBundledMachine({ env = process.env, force = false, write 
   platform = process.platform, arch = process.arch, find = findDesktopApp, run = spawnSync } = {}) {
   const bundle = resolveBundledNativeRuntime({ platform, arch, find, run });
   if (!bundle.available) {
-    if (['desktop-bundle-unsupported-platform', 'desktop-bundle-not-installed', 'desktop-native-components-missing'].includes(bundle.reason)) return null;
+    if (BUNDLE_ABSENCE.includes(bundle.reason)) return null;
     throw Error(bundle.reason);
   }
+  return installVerifiedNativeRuntime(bundle, { env, force, write });
+}
+
+function installAvailableNativeMachine({ env, force, write, ...options }) {
+  const candidate = resolveNativeSources(options);
+  if (candidate.available) return installVerifiedNativeRuntime(candidate, { env, force, write });
+  if (!BUNDLE_ABSENCE.includes(candidate.reason)) throw Error(candidate.reason);
+  if (['desktop-bundle', 'npm-sdk'].includes(readMachineRuntimeState(env)?.source)) {
+    throw Error('managed-native-source-unavailable: reinstall the matching AgentSam release or explicitly select a legacy Machine version');
+  }
+  return null;
+}
+
+function installVerifiedNativeRuntime(bundle, { env, force, write }) {
   const version = bundle.provenance.machine_version;
-  const key = version + '-bundle.' + bundle.machineSha256.slice(0, 16) + '.' + bundle.sha256.slice(0, 16);
+  const key = version + (bundle.source === 'npm-sdk' ? '-sdk.' + bundle.sdkVersion + '.' : '-bundle.') + bundle.machineSha256.slice(0, 16) + '.' + bundle.sha256.slice(0, 16);
   const root = machineRuntimeRoot(env);
   const versions = path.join(root, 'versions');
   const finalRoot = path.join(versions, key);
@@ -308,12 +340,12 @@ export function installBundledMachine({ env = process.env, force = false, write 
     const alias = syncManagedAlias(finalBinary, env);
     return { changed: false, version, binary: finalBinary, alias, state: previous, source: 'already-current' };
   }
-  const state = writeCurrentState(version, env, { source: 'desktop-bundle', runtime_key: key,
+  const state = writeCurrentState(version, env, { source: bundle.source, runtime_key: key, ...(bundle.sdkVersion ? { sdk_version: bundle.sdkVersion } : {}),
     machine_sha256: bundle.machineSha256, app_server: { sha256: bundle.sha256, provenance: bundle.provenance },
     previous_runtime_key: previous ? versionDirectory(previous) : null });
   const alias = syncManagedAlias(finalBinary, env);
   write('Verified native release: Machine ' + version + ', App Server ' + bundle.version + '\n');
-  return { changed: changed || previous?.runtime_key !== key, version, binary: finalBinary, alias, state, source: 'desktop-bundle' };
+  return { changed: changed || previous?.runtime_key !== key, version, binary: finalBinary, alias, state, source: bundle.source };
 }
 
 export function installManagedMachine({
@@ -321,9 +353,10 @@ export function installManagedMachine({
   version = null,
   force = false,
   write = () => {},
+  ...options
 } = {}) {
   if (!version) {
-    const bundled = installBundledMachine({ env, force, write });
+    const bundled = installAvailableNativeMachine({ env, force, write, ...options });
     if (bundled) return bundled;
   }
   const cargo = findExecutable('cargo', env);
@@ -399,8 +432,9 @@ export function updateManagedMachine({
   env = process.env,
   force = false,
   write = () => {},
+  ...options
 } = {}) {
-  const bundled = installBundledMachine({ env, force, write });
+  const bundled = installAvailableNativeMachine({ env, force, write, ...options });
   if (bundled) return bundled;
   const latest = discoverLatestMachineVersion(env);
   const status = machineRuntimeStatus(env);

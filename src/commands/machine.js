@@ -40,14 +40,14 @@ function usage() {
     '',
     pc.bold('Runtime authority'),
     '  AgentSam manages one user-level Machine runtime under ~/.agentsam/runtimes/machine/.',
-    '  Resolution order: managed runtime → explicit override → PATH → SDK source checkout.',
+    '  Resolution order: managed runtime → explicit override → SDK prebuilt runtime → PATH → SDK source checkout.',
     '  Install and update are explicit; entering a repository never changes the host.',
     '',
     pc.bold('Behavior'),
     '  Inspect is read-only and network-free by default.',
     '  Large detail is externalized under <target>/.agentsam/machine/runs/<run_id>/.',
     '  Generated and cache trees are summarized unless --include-generated is set.',
-    '  Install/update prefer verified native components bundled with AgentSam; legacy standalone Machine installs use crates.io and Cargo.',
+    '  Install/update prefer verified AgentSam.app components or the Apple Silicon SDK prebuilt runtime. Other standalone targets retain the legacy crates.io/Cargo Machine path.',
     '',
   ].join('\n');
 }

@@ -1,9 +1,10 @@
 /** Release only the tarball whose integrity was verified. npm versions are
  * immutable, but existence alone does not prove that the intended bytes landed. */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { SDK_NATIVE_DIR, assertSdkNativePackFiles } from '../../src/commands/native-runtime-distribution.js';
 
 /** The universal registry is an ignored, deterministic package export generated
  * by prepack. Strict admission needs it before structural package validation.
@@ -59,6 +60,7 @@ export function packReleaseArtifact(pkg, destination, { run = spawnSync } = {}) 
       path.basename(row.filename) !== row.filename || !row.filename.endsWith('.tgz')) {
     throw new Error('release_artifact_pack_receipt_invalid:' + spec);
   }
+  if (pkg.name === '@inneranimalmedia/agentsam-sdk' && existsSync(path.join(pkg.dir, SDK_NATIVE_DIR))) assertSdkNativePackFiles(row.files);
   const file = path.join(destination, row.filename);
   const integrity = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');
   if (row.integrity !== integrity) throw new Error('release_artifact_pack_integrity_mismatch:' + spec);

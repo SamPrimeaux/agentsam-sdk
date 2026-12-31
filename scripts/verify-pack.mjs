@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, existsSync } from 'node:fs';
 import { posix } from 'node:path';
 import { assertArtifactBoundary } from './lib/artifact-boundary.mjs';
 import { firstPack } from './lib/npm-pack-json.mjs';
+import { SDK_NATIVE_DIR, assertSdkNativePackFiles } from '../src/commands/native-runtime-distribution.js';
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
@@ -22,6 +23,7 @@ if (result.status !== 0) {
 
 const payload = JSON.parse(result.stdout);
 const pack = firstPack(payload);
+if (existsSync(SDK_NATIVE_DIR)) assertSdkNativePackFiles(pack.files);
 
 const nestedNodeModules = (pack.files || [])
   .map((entry) => entry.path)

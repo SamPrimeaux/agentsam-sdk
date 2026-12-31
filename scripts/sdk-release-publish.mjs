@@ -161,6 +161,14 @@ if (mode === '--preflight') {
   process.exit(0);
 }
 
+// A release containing the SDK must carry the exact prebuilt native candidate
+// from this source commit, before packing or publishing any cohort member.
+if (plan.publish_order.some(item => item.name === '@inneranimalmedia/agentsam-sdk')) {
+  const result = spawnSync(process.execPath, [path.join(root, 'scripts/sam-machine/build-native-runtime.mjs'), '--verify'],
+    { cwd: root, stdio: 'inherit' });
+  if (result.status !== 0) throw Error('sdk-native-runtime-release-gate-failed');
+}
+
 // Validate every artifact before the first irreversible mutation.
 for (const item of plan.publish_order) {
   const report = await verifyPackage(item.name, { root });
