@@ -7,6 +7,7 @@
 import { AGENTSAM_MARK } from './brand/agentsam-mark.generated.js';
 import { resolveCliBrandProfile } from './cli/brand-profile.js';
 import { centerLine, fitVisible, visibleWidth } from './cli/terminal.js';
+import { PALETTE } from './theme.js';
 
 /** Rows the shell prints below the home screen: status line, hints, blank, prompt. */
 export const HOME_RESERVED_ROWS = 4;
@@ -58,7 +59,9 @@ export function renderHomeScreen(options = {}) {
   if (mark) {
     const markWidth = Math.max(...mark.map(row => visibleWidth(row)));
     const left = ' '.repeat(Math.max(0, Math.floor((cols - markWidth) / 2)));
-    for (const row of mark) hero.push(left + paint(row, fg(brand.accent)));
+    // Retain the authored silhouette without turning the idle screen into a
+    // bright, high-density color block. Accent remains reserved for actions.
+    for (const row of mark) hero.push(left + paint(row, fg(brand.watermark || PALETTE.subtle)));
     hero.push('');
   }
   hero.push(title, location, '', centered('/model  Choose model   ·   /help  Commands'));
