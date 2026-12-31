@@ -37,7 +37,7 @@ test('a standalone executable never updates through npm', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ version: '999.0.0' }) });
   try {
-    assert.equal(await runUpdate(['--apply'], { install: 'binary', write: (s) => { out += s; }, env: { PATH: '' } }), 0);
+    assert.equal(await runUpdate(['--apply'], { install: 'binary', write: (s) => { out += s; }, env: { PATH: '' } }), 1);
   } finally {
     globalThis.fetch = real;
   }

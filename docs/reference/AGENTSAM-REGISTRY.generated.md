@@ -111,7 +111,7 @@ Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Device identity, persistent shells and recorded terminal sessions (not conversations) |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
-| `agentsam update` | runtime | Component update preview (gcloud-like) |
+| `agentsam update` | runtime | Preview CLI updates; explicitly apply to a verified global npm installation |
 | `agentsam whoami` | start | Verified account identity, credential scopes and observed capabilities |
 | `agentsam workflows` | work | See, create, review and edit your workflows, and watch their runs |
 

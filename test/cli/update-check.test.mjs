@@ -16,8 +16,9 @@ test('compareVersions', () => {
 });
 
 test('detectInstall distinguishes source from npm', () => {
-  assert.equal(detectInstall('/x/node_modules/@inneranimalmedia/agentsam-sdk/src/lib/a.js'), 'npm-global');
+  assert.equal(detectInstall('/x/node_modules/@inneranimalmedia/agentsam-sdk/src/lib/a.js'), 'npm-local');
   assert.equal(detectInstall('/x/agentsam-sdk/src/lib/a.js'), 'source');
+  assert.equal(detectInstall('/x/lib/node_modules/@inneranimalmedia/agentsam-sdk/src/lib/a.js', false, { execPath: '/x/bin/node', env: {} }), 'npm-global');
 });
 
 test('checkForUpdate offers newer, caches, honors skip and CI', async () => {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { MCP_CATALOG_USAGE, mcpHelpData, resolveMcpRoute } from '../../src/cli/mcp-command-grammar.js';
 import { getCliCommand } from '../../src/cli/command-catalog.js';
 import { runStatus } from '../../src/commands/status.js';
 import { setupNextCommands } from '../../src/commands/setup.js';
@@ -24,11 +25,18 @@ test('status --help is catalog-backed and does not collect runtime state', async
   assert.match(output, /--json/);
 });
 
-test('MCP command help exposes the server factory and its OAuth configuration', () => {
+test('MCP catalog projects the real canonical grammar without duplicate aliases', () => {
   const usage = getCliCommand('mcp')?.usage || [];
-  assert.ok(usage.some((line) => line.includes('agentsam mcp create <name>')));
-  assert.ok(usage.some((line) => line.includes('--issuer <url>') && line.includes('--audience <url>')));
-  assert.ok(usage.some((line) => line.includes('agentsam mcp connect inneranimalmedia')));
+  assert.deepEqual(usage, MCP_CATALOG_USAGE);
+  assert.equal(new Set(usage).size, usage.length);
+  assert.ok(usage.some(line => line.startsWith('agentsam mcp factory create ')));
+  assert.ok(usage.some(line => line.startsWith('agentsam mcp connection connect ')));
+  assert.ok(!usage.some(line => line.startsWith('agentsam mcp diagnostics status ')));
+  assert.deepEqual(resolveMcpRoute(['diagnostics', 'status', 'test']).argv, ['status', 'test']);
+  assert.deepEqual(resolveMcpRoute(['connect', 'inneranimalmedia']).argv, ['connect', 'inneranimalmedia']);
+  const command = mcpHelpData(resolveMcpRoute(['factory', 'create', '--help'])).groups[0].commands[0];
+  assert.ok(command.options.some(option => option.flag === '--issuer <url>'));
+  assert.ok(command.options.some(option => option.flag === '--audience <url>'));
 });
 
 test('setup next-actions only reference catalogued top-level commands', () => {
