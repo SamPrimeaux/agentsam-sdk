@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { collectMcpToolPages } from './pagination.js';
+import { collectMcpToolPages } from '../../packages/runtime-protocol/src/mcp-pagination.js';
 import { assertApprovedBrowserMcpStdio } from './browsermcp.js';
 import { listNativeMcpTools, callNativeMcpTool } from './native-app-server.js';
 import { createRequire } from 'node:module';
