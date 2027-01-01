@@ -28,7 +28,7 @@ ${script}</script></body></html>`, {
 
 const verifyPage = () => page('Verify your email', 'Send a code to your email address, then enter it here.',
   '<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Verification code"><button id="confirm">Verify</button><button id="send">Email me a code</button>',
-  `send.onclick=async()=>say(await post('/api/account/verify-email/request'),'Check your email for the code.');
+  `send.onclick=async()=>{const d=await post('/api/account/verify-email/request');say(d,d.verified?'Your email is already verified.':'Check your email for the code.')};
 confirm.onclick=async()=>say(await post('/api/account/verify-email/confirm',{code:code.value}),'Your email is verified.');`);
 
 const invitePage = () => page('Accept your invitation', 'You are accepting with the account you are signed in to.',

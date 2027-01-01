@@ -9,7 +9,7 @@ export async function runOnboarding(env, payload, step, notify) {
   const userId = String(payload?.userId || '');
   for (let round = 0; round < ROUNDS; round += 1) {
     const complete = await step.do(`check ${round}`, async () => {
-      const lifecycle = createAccountLifecycle({ db: env.DB, secret: env.VAULT_MASTER_KEY, sendEmail: async () => {} });
+      const lifecycle = createAccountLifecycle({ db: env.DB, secret: env.IDENTITY_RECOVERY_HMAC_SECRET || env.VAULT_MASTER_KEY, sendEmail: async () => {} });
       return (await lifecycle.onboardingState(userId)).complete === true;
     });
     if (complete) {
