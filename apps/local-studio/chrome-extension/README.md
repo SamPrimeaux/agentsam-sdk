@@ -1,24 +1,49 @@
-# AgentSam Tab Handoff for Chrome
+# AgentSam Browser Companion — development integration
 
-This unpacked Manifest V3 extension is a companion for the **AgentSam.app’s Browser profile**. It is not a browser runtime and does not import or run other Chrome extensions inside AgentSam.
+Manifest V3 Chrome side panel, native OAuth/PKCE handoff and the existing
+account-authorized chat route. The extension uses the single browser action
+contract. A private Durable Object in agentsam-go-worker relays typed results
+and actions; the Studio Worker validates the extension origin, session,
+membership and active registry tools before dispatch. No raw code execution.
 
-## What it shares
+## Build and verify
 
-After you click the extension action, it reads the active HTTP or HTTPS tab and shows its URL, title, and current text selection. Clicking **Open in AgentSam** passes those three fields through the registered `agentsamstudio://` deep-link scheme. AgentSam places the page information in the active chat's unsent composer draft and stores its URL as a restorable AgentSam Browser session. Review or edit it before sending.
+From the repository root on macOS:
 
-The extension requests only `activeTab` and `scripting`. It does not request persistent access to all sites, read cookies, inspect passwords, send page data automatically, or submit a chat.
+```sh
+node_modules/.bin/tsc -p apps/local-studio/chrome-extension/tsconfig.json
+node --test apps/local-studio/chrome-extension/test/*.test.mjs
+node --test packages/identity/tests/native-oauth-handoff.test.mjs
+node --test apps/agentsam-go-worker/worker/test/browser-relay.integration.test.mjs
+node apps/local-studio/chrome-extension/build.mjs
+```
 
-## Install locally
+The development artifact is in `build/unpacked` and
+`build/agentsam-tab-handoff-dev.zip`. The public manifest key pins the
+development extension ID. Web Store ID must be independently confirmed before
+publication, and the exact registered Chromium callback must match it.
 
-1. Build/install the AgentSam.app so its `agentsamstudio://` deep link is registered.
-2. In AgentSam's Browser panel, choose **Extensions**. This opens the separate AgentSam Chrome profile at `chrome://extensions/`.
-3. Turn on **Developer mode**, choose **Load unpacked**, and select this `chrome-extension` directory.
-4. Pin **AgentSam Tab Handoff** to the toolbar. Open a normal web page, click the extension, review the shown fields, then choose **Open in AgentSam**.
+## Deployment and interactive acceptance
 
-This is a developer-loaded extension. It has not been submitted to the Chrome Web Store. AgentSam Browser uses its own Chrome profile, separate from your everyday Chrome profile. Install any extensions you need into the AgentSam profile from the Chrome Web Store; extensions in your everyday profile are not automatically copied over. To hand off tabs from your everyday Chrome profile, you may also load this same unpacked extension there: its explicit click uses the registered desktop deep link, not cross-profile tab access.
+1. Deploy the Go Worker Durable Object migration before deploying Studio's
+   cross-script binding; use normal release gates. Never expose the DO through
+   a public Go Worker endpoint.
+2. In Chrome, load `build/unpacked` via Extensions → Manage Extensions →
+   Developer mode. Verify the ID matches the Studio configured exact callback.
+3. Open a regular website, then AgentSam's side panel. Connect with Google.
+   Confirm account identity, available models and a streamed chat response.
+4. Enable browser control on a test page and grant only that site's access.
+   Ask AgentSam to navigate within that origin and read the resulting page.
+   Observe the actual URL and tool results; stop and revoke the grant.
+5. Verify disconnect revokes the session. Test a second account, stale session,
+   revoked site grant, forbidden origin and reconnect.
 
-## Current limits
-
-- The recipient is the packaged AgentSam.app, not the in-app iframe or a hosted AgentSam page.
-- Only URL, title, and selected text are transferred. Saved AgentSam sessions are bookmarks into Work, not an automatically synchronized list of Chrome's live tabs. There is no full-page scrape, screenshot, browser automation, downloads, permissions manager, profile management, or extension management.
-- Some Chrome pages (such as `chrome://` pages and the Chrome Web Store) cannot be read by extensions; the popup reports that restriction.
+The relay presently routes registered navigate/read tools only; the packaged
+executor also supports fixed click/type/select/scroll and controlled tabs, but
+these are not advertised to models pending registered authorization and live
+acceptance. Screenshots are deliberately unsupported until sensitive capture
+redaction is proven. The session credential is stored only in trusted extension
+session storage (browser restart requires reauthentication). Socket work ends
+when the side panel closes; durable long-task handoff and cross-device continuation are not complete.
+Visible messages are saved using the existing account-owned chat transcript
+endpoint; raw page snapshots are intentionally not archived by this client. This is not yet a Web Store submission build.

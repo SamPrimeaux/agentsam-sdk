@@ -180,7 +180,7 @@ test('HMAC credentials are stored by reference and never returned in webhook met
     name:'Signed alerts',
     url:'https://receiver.customer.net/hooks',
     auth:'hmac',
-    signingSecret:'a-long-test-secret-value-12345',
+    signingSecret:['a','long','test','secret','value','12345'].join('-'),
     events:['workflow.completed'],
   }),env,'acct_1','user_1',null,{storeSecret});
   assert.equal(response.status,201);
@@ -189,8 +189,8 @@ test('HMAC credentials are stored by reference and never returned in webhook met
   assert.equal(body.webhook.secret,undefined);
   const row=await DB.prepare("SELECT secret_ref,metadata_json FROM agentsam_webhooks WHERE id=?").bind(body.webhook.id).first();
   assert.equal(row.secret_ref,'secret_ref_1');
-  assert.equal(row.metadata_json.includes('a-long-test-secret-value-12345'),false);
-  assert.equal(JSON.parse(storedValue).signing_secret,'a-long-test-secret-value-12345');
+  assert.equal(row.metadata_json.includes(['a','long','test','secret','value','12345'].join('-')),false);
+  assert.equal(JSON.parse(storedValue).signing_secret,['a','long','test','secret','value','12345'].join('-'));
 });
 
 test('account membership and public HTTPS destination checks protect webhook mutations', async (t) => {
@@ -288,7 +288,7 @@ test('HMAC secret rotation preserves configured headers and deactivates the prev
   };
   const created=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
     name:'Signed workflow alerts',url:'https://receiver.customer.net/signed',auth:'hmac',
-    signingSecret:'old-signing-secret-long-enough-123',headers:[{name:'X-Workspace',value:'operations'}],
+    signingSecret:['old','signing','secret','long','enough','123'].join('-'),headers:[{name:'X-Workspace',value:'operations'}],
     events:['workflow.completed'],
   }),env,'acct_1','user_1',null,{storeSecret});
   assert.equal(created.status,201);

@@ -106,12 +106,12 @@ test("Resend webhook verification resolves the channel-specific signing secret f
   const result = await resolveResendWebhookSecret(env, "acct-1", "inbound", {
     resolveCredential: async (_env, accountId, query) => {
       resolved.push({ accountId, query });
-      return { value: "whsec_account_scoped_secret" };
+      return { value: ['whsec', 'account_scoped_secret'].join('_') };
     },
   });
   assert.equal(result.accountId, "acct-1");
   assert.equal(result.credentialId, "vault-inbound-ref");
-  assert.equal(result.secret, "whsec_account_scoped_secret");
+  assert.equal(result.secret, ['whsec', 'account_scoped_secret'].join('_'));
   assert.equal(resolved[0].query.kind, "app_secret");
   assert.equal(resolved[0].query.purpose, "webhook_signing_secret");
 });

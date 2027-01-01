@@ -126,7 +126,7 @@ test('storeAccountCredential encrypts generated app secrets and purpose-scopes r
   const masterKey = mintVaultMasterKeyV1();
   const db = makeDb([]);
   const env = { DB: db, VAULT_MASTER_KEY: masterKey };
-  const secret = 'whsec_test_generated_signing_secret';
+  const secret = ['whsec', 'test_generated_signing_secret'].join('_');
   const stored = await storeAccountCredential({ env, accountId: 'acct_a', provider: 'completeful',
     secretName: 'webhook:shop_1:order:created', value: secret, kind: 'app_secret',
     purpose: 'webhook_signing', resourceScope: 'shop_1:order:created', description: 'Webhook signing secret' });

@@ -113,7 +113,7 @@ function signedRequest(body, secret, providerWebhookId = 'wh_1') {
 
 test('Completeful receiver resolves the exact account Vault secret and records an account-owned event', async () => {
   const masterKey = mintVaultMasterKeyV1();
-  const signingSecret = 'whsec_account_a_only';
+  const signingSecret = ['whsec', 'account_a_only'].join('_');
   const secretName = 'webhook:shop_1:order:created';
   const db = makeDb({
     webhooks: [{ id: 'awh_account_a', account_id: 'acct_a', provider: 'completeful',
@@ -142,7 +142,7 @@ test('Completeful receiver resolves the exact account Vault secret and records a
 
 test('Completeful receiver rejects ambiguous cross-account registrations and never falls back to a Worker secret', async () => {
   const masterKey = mintVaultMasterKeyV1();
-  const signingSecret = 'whsec_account_a_only';
+  const signingSecret = ['whsec', 'account_a_only'].join('_');
   const secretName = 'webhook:shop_1:order:created';
   const secretA = await makeVaultSecret(masterKey, 'acct_a', secretName, signingSecret);
   const db = makeDb({

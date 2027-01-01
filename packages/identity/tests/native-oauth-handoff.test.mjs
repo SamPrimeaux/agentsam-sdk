@@ -587,3 +587,14 @@ test('GitHub native CLI consent denial returns a state-bound error to the loopba
   assert.equal(location.searchParams.get('handoff'), null);
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) c FROM auth_sessions').get().c, 0);
 });
+
+
+test('Chrome native callback is exact and explicitly configured', () => {
+  const redirect = 'https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/oauth';
+  const env = { IDENTITY_CHROME_EXTENSION_REDIRECT: redirect };
+  assert.equal(isAllowedNativeRedirect(redirect, env), true);
+  assert.equal(isAllowedNativeRedirect(redirect), false);
+  for (const bad of [redirect + '?x=1', redirect + '#x', redirect + '/', redirect.replace('aaaa','bbbb'), 'https://evil.example/oauth']) {
+    assert.equal(isAllowedNativeRedirect(bad, env), false);
+  }
+});
