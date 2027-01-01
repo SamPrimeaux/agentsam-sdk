@@ -7,6 +7,7 @@ import type {
   SettingsAccountProfile,
   SettingsAccountProfilePatch,
   SettingsAccountSession,
+  SettingsTeam,
 } from "../contracts/account";
 
 /**
@@ -38,6 +39,14 @@ const ERROR_COPY: Record<string, string> = {
   session_not_found: "That session already ended.",
   account_security_migration_required: "Account security isn't installed on this host yet.",
   account_api_not_supported: "This host doesn't provide account self-service.",
+  invalid_code: "That code is not correct. Check the latest email and try again.",
+  code_expired_or_invalid: "That code has expired. Send a new one.",
+  too_many_attempts: "Too many attempts. Send a new code.",
+  too_many_requests: "Too many requests. Wait an hour, then try again.",
+  delivery_failed: "We couldn't send that email. Try again in a moment.",
+  email_verification_required: "Verify your email address before inviting people.",
+  already_member: "That person is already on your team.",
+  forbidden: "Only account owners and administrators can do that.",
 };
 
 function describeError(error: unknown) {
@@ -528,6 +537,140 @@ function BackupCodes({ host, overview, onSaved }: {
   );
 }
 
+function TwoFactor({ host, overview, onSaved }: {
+  host: SettingsAccountHost; overview: SettingsAccountOverview; onSaved: () => Promise<void>;
+}) {
+  const { twoFactor, emailVerified, hasPassword } = overview.security;
+  const [step, setStep] = useState<"idle" | "code" | "disable">("idle");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(action: () => Promise<void> | undefined, next: "idle" | "code", reload = false) {
+    setBusy(true); setError("");
+    try {
+      await action();
+      setStep(next); setValue("");
+      if (reload) await onSaved();
+    } catch (err) { setError(describeError(err)); }
+    finally { setBusy(false); }
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(() => step === "code" ? host.confirmTwoFactor?.(value) : host.disableTwoFactor?.(value), "idle", true);
+  };
+  return (
+    <Panel title="Two-factor authentication"
+      description="When on, signing in with your password also asks for a one-time code sent to your email.">
+      <div className="space-y-3 rounded-xl border border-border/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium">Email codes are {twoFactor ? "on" : "off"}</p>
+            <p className="mt-1 break-all text-[11px] text-muted-foreground">
+              {overview.profile.email}{emailVerified ? " · Verified" : " · Not verified yet"}
+            </p>
+          </div>
+          {step === "idle" && (twoFactor
+            ? <button type="button" className={secondaryButton} onClick={() => { setError(""); setStep("disable"); }}>Turn off</button>
+            : <button type="button" className={primaryButton} disabled={busy}
+                onClick={() => void run(() => host.startTwoFactor?.(), "code")}>{busy ? "Sending code…" : "Turn on"}</button>)}
+        </div>
+        {!hasPassword && <p className="text-[11px] text-muted-foreground">
+          You sign in with a connected provider, which applies its own two-factor settings. Codes apply if you add a password.
+        </p>}
+        {step !== "idle" && (
+          <form onSubmit={submit} className="space-y-3 rounded-lg border border-border/70 p-3">
+            <Field label={step === "code" ? "6-digit code from your email" : "Confirm with your password"}>
+              <input className={inputClass} required autoFocus value={value} onChange={(e) => setValue(e.target.value)}
+                type={step === "code" ? "text" : "password"} inputMode={step === "code" ? "numeric" : undefined}
+                autoComplete={step === "code" ? "one-time-code" : "current-password"} />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={primaryButton} disabled={busy || !value}>
+                {step === "code" ? "Verify and turn on" : "Turn off two-factor"}
+              </button>
+              {step === "code" && <button type="button" className={secondaryButton} disabled={busy}
+                onClick={() => void run(() => host.startTwoFactor?.(), "code")}>Send a new code</button>}
+              <button type="button" className={secondaryButton} onClick={() => { setStep("idle"); setValue(""); setError(""); }}>Cancel</button>
+            </div>
+          </form>
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+        {twoFactor && overview.security.backupCodes.total === 0 && (
+          <p className="text-[11px] text-[var(--settings-warning-ink)]">Generate backup codes below and store them somewhere safe.</p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function Team({ host }: { host: SettingsAccountHost }) {
+  const [team, setTeam] = useState<SettingsTeam | null>(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const load = useCallback(async () => {
+    try { setTeam((await host.readTeam?.()) ?? null); }
+    catch (err) { setMessage({ tone: "error", text: describeError(err) }); }
+  }, [host]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function invite(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true); setMessage(null);
+    try {
+      await host.inviteTeamMember?.(email.trim(), role);
+      setMessage({ tone: "success", text: `Invitation sent to ${email.trim()}.` });
+      setEmail("");
+      await load();
+    } catch (err) { setMessage({ tone: "error", text: describeError(err) }); }
+    finally { setBusy(false); }
+  }
+  async function revoke(id: string) {
+    setMessage(null);
+    try { await host.revokeTeamInvitation?.(id); await load(); }
+    catch (err) { setMessage({ tone: "error", text: describeError(err) }); }
+  }
+  const row = "flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-3 last:border-b-0";
+  return (
+    <Panel title="Team" description="Invite people to this account. They get access only after they accept.">
+      <div className="space-y-3">
+        {team && team.roles.length > 0 && (
+          <form onSubmit={invite} className="flex flex-wrap items-end gap-2 rounded-xl border border-border/70 p-4">
+            <div className="min-w-[220px] flex-1"><Field label="Email address">
+              <input className={inputClass} type="email" required value={email} placeholder="name@example.com"
+                onChange={(e) => setEmail(e.target.value)} />
+            </Field></div>
+            <Field label="Role">
+              <select className={inputClass} value={role} onChange={(e) => setRole(e.target.value)}>
+                {team.roles.map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
+              </select>
+            </Field>
+            <button type="submit" className={primaryButton} disabled={busy || !email}>{busy ? "Sending…" : "Send invitation"}</button>
+          </form>
+        )}
+        {message && <Notice tone={message.tone}>{message.text}</Notice>}
+        {team && (
+          <div className="rounded-xl border border-border/70">
+            {team.members.map((member) => (
+              <div key={member.email} className={row}>
+                <span className="min-w-0 break-all text-[12px]">{member.name || member.email}<span className="block text-[10px] text-muted-foreground">{member.email}</span></span>
+                <span className="text-[11px] capitalize text-muted-foreground">{member.role}</span>
+              </div>
+            ))}
+            {team.invitations.map((item) => (
+              <div key={item.id} className={row}>
+                <span className="min-w-0 break-all text-[12px]">{item.email}<span className="block text-[10px] text-muted-foreground">Invited as {item.role} · expires {new Date(item.expiresAt * 1000).toLocaleDateString()}</span></span>
+                {team.roles.includes(item.role) && <button type="button" className={secondaryButton} onClick={() => void revoke(item.id)}>Revoke</button>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function Sessions({ host, onChanged }: { host: SettingsAccountHost; onChanged: () => Promise<void> }) {
   const [sessions, setSessions] = useState<SettingsAccountSession[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -605,7 +748,9 @@ export function SettingsAccountPanel({ host, footer }: { host: SettingsAccountHo
       <ProfileForm host={host} overview={overview} onSaved={load}/>
       <EmailForm host={host} profile={overview.profile} hasPassword={overview.security.hasPassword} onSaved={load}/>
       <PasswordForm host={host} hasPassword={overview.security.hasPassword} onSaved={load}/>
+      {host.startTwoFactor && overview.security.twoFactor !== undefined && <TwoFactor host={host} overview={overview} onSaved={load}/>}
       <BackupCodes host={host} overview={overview} onSaved={load}/>
+      {host.readTeam && <Team host={host}/>}
       <Sessions host={host} onChanged={load}/>
       {footer}
       <Panel title="Sign out" description="End this session on this device.">

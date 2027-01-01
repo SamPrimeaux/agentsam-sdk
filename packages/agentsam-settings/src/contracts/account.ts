@@ -39,6 +39,8 @@ export type SettingsAccountOverview = {
     hasPassword: boolean;
     backupCodes: SettingsBackupCodeStatus;
     activeSessions: number;
+    emailVerified?: boolean;
+    twoFactor?: boolean;
   };
   capabilities: {
     canManageCompany: boolean;
@@ -67,7 +69,21 @@ export type SettingsPasswordChange = {
   confirmPassword: string;
 };
 
+export type SettingsTeam = {
+  /** Roles the signed-in user may invite; empty means they cannot invite. */
+  roles: string[];
+  members: Array<{ email: string; name: string | null; role: string }>;
+  invitations: Array<{ id: string; email: string; role: string; expiresAt: number }>;
+};
+
 export interface SettingsAccountHost {
+  /** Optional: hosts without email two-factor or teams simply omit these. */
+  startTwoFactor?(): Promise<void>;
+  confirmTwoFactor?(code: string): Promise<void>;
+  disableTwoFactor?(currentPassword: string): Promise<void>;
+  readTeam?(): Promise<SettingsTeam>;
+  inviteTeamMember?(email: string, role: string): Promise<void>;
+  revokeTeamInvitation?(id: string): Promise<void>;
   readAccount(): Promise<SettingsAccountOverview>;
   updateAccountProfile(patch: SettingsAccountProfilePatch): Promise<SettingsAccountProfile>;
   changeAccountEmail(email: string, currentPassword: string): Promise<SettingsAccountProfile>;
