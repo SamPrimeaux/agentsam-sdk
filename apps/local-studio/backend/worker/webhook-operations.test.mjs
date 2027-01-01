@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { handleWebhookOperations, drainWebhookDeliveries, emitOutboundWebhookEvent, handleInboundWebhook } from './webhook-operations.js';
+import { consumeProviderWebhookEvent } from './provider-webhook-consumers.js';
 
 function d1Database() {
   const sqlite = new DatabaseSync(':memory:');
@@ -410,4 +411,59 @@ test("OpenAI receivers provision before secret issuance and isolate Vault keys p
   assert.equal((await handleWebhookOperations(request("/api/operations/webhooks/"+a.id+"/rotate-secret","POST",{}),env,"acct_1","user_1")).status,409);
   await handleWebhookOperations(request("/api/operations/webhooks/"+a.id,"PATCH",{status:"disabled"}),env,"acct_1","user_1");
   assert.equal((await deliver(a,key3,{id:"disabled"})).status,404);
+});
+
+test("Stripe receivers take the secret after the URL, verify Stripe signatures, drop customer details and retry a failed dispatch", async t => {
+  const DB=d1Database(); t.after(()=>DB.close()); const env={DB};
+  let bundle;
+  const storeSecret=async(_e,_a,input)=>{bundle=input.value;return {credentialId:"ref_stripe"}};
+  const resolveSecret=async()=>({value:bundle});
+  const created=await handleWebhookOperations(request("/api/operations/webhooks","POST",{name:"Store payments",direction:"inbound",provider:"stripe",auth:"hmac"}),env,"acct_1","user_1",null,{storeSecret});
+  assert.equal(created.status,201);
+  const {webhook,secret:minted}=await created.json();
+  assert.equal(minted,undefined);
+  assert.equal(webhook.signatureAlgorithm,"stripe");
+  const secret="whsec_"+"fixtureOnly".repeat(3);
+  const save=value=>handleWebhookOperations(request("/api/operations/webhooks/"+webhook.id,"PATCH",{signingSecret:value}),env,"acct_1","user_1",null,{storeSecret});
+  const body=JSON.stringify({id:"evt_1",object:"event",type:"checkout.session.completed",livemode:false,data:{object:{id:"cs_1",object:"checkout.session",
+    amount_total:2000,currency:"usd",customer:"cus_1",payment_status:"paid",customer_details:{email:"buyer@example.com",name:"Sample Buyer"}}}});
+  const deliver=(key=secret)=>{
+    const t=Math.floor(Date.now()/1000), hmac=createHmac("sha256",key).update(t+"."+body).digest("hex");
+    // Test-mode deliveries carry a second, v0 signature.
+    return handleInboundWebhook(new Request(webhook.url,{method:"POST",headers:{"stripe-signature":`t=${t},v1=${hmac},v0=${"0".repeat(64)}`},body}),env,{resolveSecret});
+  };
+  assert.equal((await deliver()).status,503);
+  assert.equal((await save("not-a-stripe-secret")).status,400);
+  assert.equal((await save(secret)).status,200);
+  assert.equal((await deliver("whsec_"+"x".repeat(32))).status,401);
+
+  // No hook tables yet: the dispatch fails, so Stripe is asked to send it again.
+  assert.equal((await deliver()).status,503);
+  DB.exec("CREATE TABLE agentsam_hook(id TEXT,account_id TEXT,user_id TEXT,scope_type TEXT,scope_ref TEXT,provider TEXT,trigger TEXT,event_type TEXT,hook_key TEXT,handler_type TEXT,handler_config_json TEXT,metadata_json TEXT,match_json TEXT,failure_mode TEXT,timeout_ms INTEGER,priority INTEGER,workflow_id TEXT,description TEXT,is_active INTEGER)");
+  const retried=await deliver();
+  assert.equal(retried.status,200);
+  assert.equal((await retried.json()).status,"processed");
+
+  const stored=await DB.prepare("SELECT payload_json,metadata_json,attempt_count FROM agentsam_webhook_events WHERE signature_valid=1").bind().first();
+  assert.equal(stored.attempt_count,2);
+  assert.doesNotMatch(stored.payload_json+stored.metadata_json,/buyer@example\.com|Sample Buyer/);
+  assert.deepEqual(JSON.parse(stored.payload_json).details,{objectId:"cs_1",objectType:"checkout.session",amount:2000,currency:"usd",customerId:"cus_1",status:"paid",livemode:false});
+  assert.equal((await handleWebhookOperations(request("/api/operations/webhooks/"+webhook.id+"/rotate-secret","POST",{}),env,"acct_1","user_1")).status,409);
+});
+
+test("a Stripe event whose workflow does not start is reported as failed and claimed afresh on redelivery", async () => {
+  const claims=new Set();
+  const hook={id:"hook_1",account_id:"acct_1",user_id:"user_1",scope_type:"account",scope_ref:"acct_1",provider:"account",trigger:"Notification",
+    event_type:"stripe.checkout.session.completed",hook_key:"fulfil",handler_type:"workflow",workflow_id:"wf_1",handler_config_json:"{}",metadata_json:"{}",
+    match_json:"{}",failure_mode:"open",timeout_ms:15000,priority:10,is_active:1};
+  const DB={prepare:sql=>({bind:(...args)=>({
+    all:async()=>({results:[hook]}),
+    first:async()=>null, // the hook owner cannot be resolved, so the workflow never starts
+    run:async()=>{if(sql.includes("INSERT INTO agentsam_hook_invocation_claims"))claims.add(args[2]);return {meta:{changes:1}};},
+  })})};
+  const consume=attempt=>consumeProviderWebhookEvent({DB},{accountId:"acct_1",provider:"stripe",eventType:"checkout.session.completed",
+    deliveryId:"awh_in_1:evt_1",payload:{details:{objectId:"cs_1",amount:2000}},attempt});
+  assert.equal((await consume(1)).status,"failed");
+  assert.equal((await consume(2)).status,"failed");
+  assert.deepEqual([...claims],["stripe:awh_in_1:evt_1","stripe:awh_in_1:evt_1:attempt2"]);
 });

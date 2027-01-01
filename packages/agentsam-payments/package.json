@@ -17,5 +17,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs"
   },
-  "devDependencies": { "stripe": "^23.4.0", "typescript": "~5.8.2", "@types/node": "^22.0.0" }
+  "dependencies": { "stripe": "^23.4.0" },
+  "devDependencies": { "typescript": "~5.8.2", "@types/node": "^22.0.0" }
 }

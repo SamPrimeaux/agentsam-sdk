@@ -7,7 +7,6 @@ import * as payments from '../../../../packages/agentsam-payments/dist/index.js'
 import { handlePaymentsRoutes } from './payments-routes.js';
 import { handleStripeAppRoutes } from './stripe-app-routes.js';
 import { createLinkCode, readLinkCode } from './stripe-app-link.js';
-import { encodeForm } from './stripe-rest.js';
 
 const ORIGIN = 'https://studio.example.com';
 const APP_SECRET = 'absec_fixture_only';
@@ -79,11 +78,6 @@ const signed = (action, body, { secret = APP_SECRET, account = 'acct_123' } = {}
 };
 const app = (db, action, body, options = {}) =>
   handleStripeAppRoutes(signed(action, body, options), env(db), { payments, fetchImpl: (options.net ?? network()).fetchImpl });
-
-test('form encoding matches what Stripe expects', () => {
-  assert.equal(decodeURIComponent(encodeForm({ line_items: [{ price: 'p', quantity: 1 }], metadata: { a: 'b' }, skip: undefined }).toString()),
-    'line_items[0][price]=p&line_items[0][quantity]=1&metadata[a]=b');
-});
 
 test('unrelated paths fall through', async () => {
   assert.equal(await billing('/api/billing-other'), null);
@@ -198,7 +192,7 @@ test('a question charges cost plus ten percent once, and nothing when the model 
 test('the webhook route grants credits through the shared log', async () => {
   const db = database();
   const raw = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_1', payment_intent: 'pi_9',
-    payment_status: 'paid', metadata: { agentsam_account_id: 'acc_owner', agentsam_credit_cents: '2000' } } } });
+    payment_status: 'paid', currency: 'usd', amount_subtotal: 2000, metadata: { agentsam_account_id: 'acc_owner', agentsam_credit_cents: '2000' } } } });
   const t = Math.floor(Date.now() / 1000);
   const request = new Request(`${ORIGIN}/api/webhooks/stripe`, { method: 'POST', body: raw,
     headers: { 'stripe-signature': `t=${t},v1=${createHmac('sha256', 'whsec_fixture').update(`${t}.${raw}`).digest('hex')}` } });

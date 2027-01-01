@@ -29,6 +29,8 @@ async function apply(event: StripeEvent, db: Database): Promise<Outcome> {
     const account = object.metadata?.agentsam_account_id;
     const cents = Number(object.metadata?.agentsam_credit_cents);
     if (object.payment_status !== 'paid' || !account || !Number.isSafeInteger(cents) || cents <= 0) return 'ignored';
+    // Metadata says what was meant to be sold; only the amount paid (before tax) can grant it.
+    if (object.currency !== 'usd' || object.amount_subtotal !== cents) return 'ignored';
     await ledger.grantPurchase(account, paymentId, cents);
     return 'processed';
   }
