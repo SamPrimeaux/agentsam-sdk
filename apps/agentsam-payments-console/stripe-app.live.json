@@ -1,0 +1,4 @@
+{
+  "extends": "stripe-app.json",
+  "constants": { "DATA_SOURCE": "live" }
+}

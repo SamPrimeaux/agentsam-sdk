@@ -1,0 +1,21 @@
+{
+  "name": "@inneranimalmedia/agentsam-payments",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider-neutral payments for AgentSam: typed contract, Stripe adapter, sample data, webhook verification and a D1 ledger.",
+  "license": "FSL-1.1-MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "migrations", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": { "stripe": "^23.4.0", "typescript": "~5.8.2", "@types/node": "^22.0.0" }
+}
