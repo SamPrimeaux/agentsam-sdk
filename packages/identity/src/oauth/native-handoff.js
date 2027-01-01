@@ -47,6 +47,11 @@ export function isAllowedNativeRedirect(uri, env) {
   } catch {
     return false;
   }
+  if (parsed.protocol === 'https:') {
+    const configured = String(env?.IDENTITY_CHROME_EXTENSION_REDIRECT || '');
+    return /^https:\/\/[a-p]{32}\.chromiumapp\.org\/oauth$/.test(configured)
+      && parsed.href === configured && String(uri) === configured;
+  }
   if (parsed.protocol === 'http:') return LOOPBACK_HOSTS.has(parsed.hostname);
   return allowedSchemes(env).includes(parsed.protocol.replace(/:$/, '').toLowerCase());
 }

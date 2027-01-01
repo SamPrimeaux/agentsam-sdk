@@ -1,54 +1,48 @@
-# AgentSam Chrome companion — developer handoff build
+# AgentSam Browser Companion — development integration
 
-This is the existing Manifest V3 desktop handoff companion, now built from
-TypeScript against the single AgentSam browser action contract. It is not yet
-the authenticated side-panel chat or remote browser agent. Do not submit this
-development package to the Chrome Web Store as the complete AgentSam Browser.
+Manifest V3 Chrome side panel, native OAuth/PKCE handoff and the existing
+account-authorized chat route. The extension uses the single browser action
+contract. A private Durable Object in agentsam-go-worker relays typed results
+and actions; the Studio Worker validates the extension origin, session,
+membership and active registry tools before dispatch. No raw code execution.
 
 ## Build and verify
 
-From the SDK root on macOS with the existing workspace development dependencies
-installed:
+From the repository root on macOS:
 
 ```sh
 node_modules/.bin/tsc -p apps/local-studio/chrome-extension/tsconfig.json
-node --test apps/local-studio/chrome-extension/test/page-actions.test.mjs
+node --test apps/local-studio/chrome-extension/test/*.test.mjs
+node --test packages/identity/tests/native-oauth-handoff.test.mjs
+node --test apps/agentsam-go-worker/worker/test/browser-relay.integration.test.mjs
 node apps/local-studio/chrome-extension/build.mjs
 ```
 
-The last command produces `build/unpacked` and
-`build/agentsam-tab-handoff-dev.zip` in this directory. The packaged icons are
-resized from the official desktop icon master; the build validates the
-production host against the existing application manifest.
+The development artifact is in `build/unpacked` and
+`build/agentsam-tab-handoff-dev.zip`. The public manifest key pins the
+development extension ID. Web Store ID must be independently confirmed before
+publication, and the exact registered Chromium callback must match it.
 
-## Test the handoff
+## Deployment and interactive acceptance
 
-1. Install AgentSam.app so its `agentsamstudio://` deep link is registered.
-2. In Chrome open Extensions → Manage Extensions and enable Developer mode.
-3. Choose Load unpacked and select this directory's **build/unpacked**.
-4. Open an ordinary HTTP(S) site and select some public text. Click the
-   extension and review the displayed URL, title, and selection.
-5. Choose Open in AgentSam. The existing desktop receiver prepares an unsent
-   draft. This does not submit a chat or run a model.
+1. Deploy the Go Worker Durable Object migration before deploying Studio's
+   cross-script binding; use normal release gates. Never expose the DO through
+   a public Go Worker endpoint.
+2. In Chrome, load `build/unpacked` via Extensions → Manage Extensions →
+   Developer mode. Verify the ID matches the Studio configured exact callback.
+3. Open a regular website, then AgentSam's side panel. Connect with Google.
+   Confirm account identity, available models and a streamed chat response.
+4. Enable browser control on a test page and grant only that site's access.
+   Ask AgentSam to navigate within that origin and read the resulting page.
+   Observe the actual URL and tool results; stop and revoke the grant.
+5. Verify disconnect revokes the session. Test a second account, stale session,
+   revoked site grant, forbidden origin and reconnect.
 
-Only `activeTab` and `scripting` are requested. The handoff rejects
-non-web URLs and embedded URL credentials, checks the origin again in the
-isolated top-level page, omits query strings/fragments, and excludes selections
-touching forms and editable controls. Page data is untrusted, and no automatic
-model request occurs.
-
-## Incomplete browser agent work
-
-`src/page-actions.ts` is an isolated, packaged DOM-operation foundation with
-targeted tests. It is deliberately **not wired to a remote listener** and is
-not included in the handoff bundle. Its fixed read, click, type, scroll and
-select operations do not accept arbitrary scripts. Protected-field heuristics
-are not comprehensive payment/credential detection; a real browser client
-must also enforce tab/origin grants, session identity, cancellation, sensitive
-data safeguards and result validation on every dispatch. Navigation, tabs and
-screenshots are not implemented as agent operations here.
-
-A Chrome extension OAuth registration, pinned store ID, durable authenticated
-relay, account-synced chat, optional site access, Stop, store assets and privacy
-review must be implemented and proved before publishing. No privilege or
-production registry row is activated by this developer package.
+The relay presently routes registered navigate/read tools only; the packaged
+executor also supports fixed click/type/select/scroll and controlled tabs, but
+these are not advertised to models pending registered authorization and live
+acceptance. Screenshots are deliberately unsupported until sensitive capture
+redaction is proven. The session credential is stored only in trusted extension
+session storage (browser restart requires reauthentication). Socket work ends
+when the side panel closes; durable long-task handoff and account conversation
+synchronization are not complete. This is not yet a Web Store submission build.

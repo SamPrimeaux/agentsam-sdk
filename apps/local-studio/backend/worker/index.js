@@ -1,3 +1,4 @@
+import { handleBrowserRelay } from './browser-relay-host.js';
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import { runDeviceAction } from './device-actions.js';
 import { runChatMachineTool } from './chat-machine-tools.js';
@@ -1528,6 +1529,13 @@ export default {
         sessionAccountId = await resolveStudioAccountIdForUser(env.DB, ctx?.user?.id, ctx?.session?.account_id);
       }
       return sessionAccountId;
+    }
+
+    if (url.pathname === '/api/browser-agent/socket' || url.pathname === '/api/browser-agent/action') {
+      return handleBrowserRelay(request, env, {
+        resolveSession: presented => resolveStudioSession(presented, env, {app:APP,routeRegistry:ROUTE_REGISTRY}),
+        resolveAccount: (userId, accountId) => resolveStudioAccountIdForUser(env.DB,userId,accountId),
+      });
     }
 
     // Authenticated diagnostics (bridge or session). Must stay above the

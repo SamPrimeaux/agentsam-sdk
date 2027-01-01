@@ -1,11 +1,29 @@
 {
   "manifest_version": 3,
-  "name": "AgentSam Tab Handoff",
+  "name": "AgentSam Browser Companion",
   "version": "0.1.0",
-  "description": "Send the current Chrome page and selected text to an unsent Local Studio draft.",
-  "permissions": ["activeTab", "scripting"],
+  "description": "Chat with AgentSam and explicitly share or operate authorized browser tabs.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "identity",
+    "storage",
+    "tabs"
+  ],
   "action": {
     "default_title": "Share this tab with AgentSam",
     "default_popup": "popup.html"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyYEs14Y7GxwigeE+C3al9CGZCyeebZ/0t+HU9bXCsXbGx5QjruZ2qCSFHySjQBhwa20uhz8vFi8it6FGK749Xva7PQfvvX7XOb54le49BlBBmy+balaU9LDyypb6MJTe7JP6sX1MCKeLp7/HDjcKe5wBx7+RWU5F6FkfWk1zC4umDeVThVnVtUjy5XZsoJ5dbSlazSc8xDv5Q0P9fD83sT3tvii1E2if0TvtkVpGjMJr+gom6m5OCDx4J8o4NA3XcyyLAXR5yqkqYH7ImdvnaSEmew2JSGgJZ35rCDQbssuOF/n3EAI9dCJEUlciqCcO87mzojgAvWgBe3M9C2cFLQIDAQAB",
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
   }
 }
