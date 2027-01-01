@@ -129,6 +129,9 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import * as agentsamPayments from "@inneranimalmedia/agentsam-payments";
 import { handlePaymentsRoutes } from "./payments-routes.js";
+import { handleLinkConnectPage } from "./agentic-commerce-connect-page.js";
+import { handleAgenticCommerceRoutes } from "./agentic-commerce-routes.js";
+import { authorizeLinkAgentTool, createAgenticCommerceToolHandlers } from "./agentic-commerce-tools.js";
 import { handleStripeAppRoutes } from "./stripe-app-routes.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -1470,6 +1473,16 @@ export default {
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);
+    }
+
+    if (url.pathname.startsWith("/api/payments/agentic/") || url.pathname === "/api/connections/stripe-link/start") {
+      const handler = url.pathname === "/api/connections/stripe-link/start" ? handleLinkConnectPage : handleAgenticCommerceRoutes;
+      return handler(request, env, {
+        resolvePrincipal: async () => {
+          const userId = await resolveSessionUserId(request, env);
+          return userId ? { userId, accountId: await resolveStudioAccountIdForUser(env.DB, userId) } : null;
+        },
+      });
     }
 
     // Billing, prepaid credits, the Stripe webhook and the Stripe app backend.
@@ -2917,7 +2930,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (action === "discover" && (typeof body.query !== "string" || body.query.length > 300))
         return json({ ok: false, error: "plugin_tool_query_invalid" }, 400);
       const authorize = async tool => (tool.account_id == null || tool.account_id === accountId)
-        && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool));
+        && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool))
+        && (tool.plugin_key !== "stripe-link" || await authorizeLinkAgentTool(env, { userId: sid, accountId }, tool));
       try {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey: toolKey || undefined,
@@ -2928,6 +2942,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           handlers: {
             ...createNotifyHost(env, { origin: url.origin }).handlers,
             ...createWorkflowToolHandlers(env, { actorId: sid || "" }),
+            ...createAgenticCommerceToolHandlers(env, { principal: { userId: sid, accountId }, origin: url.origin }),
           },
           authorizeTool: async ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
@@ -2936,7 +2951,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             allowed: await authorize(tool),
           }),
           requireApproval: async ({tool,args}) => {
-            if(action==="execute" && sid && body?.approved===true) return true; // existing explicit manual Studio action
+            if(action==="execute" && sid && body?.approved===true && tool.plugin_key!=="stripe-link") return true; // existing explicit manual Studio action
             const sessionId=sid?(await sessionContext())?.session?.id:null;
             return authorizeConnectedToolAction(env.DB,{
               accountId,sessionId,authority:credential?.id?'credential:'+credential.id:sessionId?'session:'+sessionId:null,
