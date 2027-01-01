@@ -52,5 +52,6 @@ test('generic R2 template compilation uses placeholders and non-deliverable prev
     assert.doesNotMatch(template.html, /@|123456/);
     assert.doesNotMatch(template.html, /href="https:\/\/(?!example\.invalid)/);
   }
+  assert.match(renderIdentityEmail({ kind: 'onboarding_reminder', brand: 'AgentSam Local Studio' }).html, /agentsam-mark-on-dark/);
   assert.doesNotMatch(renderIdentityEmail({ kind: 'welcome', brand: 'Other app' }).html, /agentsam-mark-on-dark/);
 });
