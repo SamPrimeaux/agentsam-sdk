@@ -8,6 +8,19 @@ import { getTauriInvoke } from '@/lib/desktop/tauri';
 
 interface Bounds { x: number; y: number; width: number; height: number }
 
+const overlays = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"], [data-radix-popper-content-wrapper], [data-sonner-toast][data-visible="true"]';
+function hasOverlay() { return Boolean(document.querySelector(overlays)); }
+
+function backgroundColor(node: HTMLElement): string | undefined {
+  const sample = document.createElement('canvas').getContext('2d');
+  if (!sample) return undefined;
+  const color = getComputedStyle(node).getPropertyValue('--app-surface-1').trim();
+  if (!color) return undefined;
+  // Resolve the current theme color into the native command's validated #RRGGBB.
+  sample.fillStyle = color;
+  const hex = sample.fillStyle;
+  return /^#[0-9a-f]{6}$/i.test(hex) ? hex : undefined;
+}
 function boundsOf(node: HTMLElement): Bounds | null {
   const rect = node.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return null;
@@ -34,7 +47,7 @@ export function EmbeddedBrowserViewport({ sessionId, url, disposeOnUnmount = fal
       frame = 0;
       if (disposed) return;
       const bounds = boundsOf(node);
-      const modalOpen = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
+      const modalOpen = hasOverlay();
       if (!bounds || !node.isConnected || document.visibilityState === 'hidden' || modalOpen) {
         hide();
         return;
@@ -42,12 +55,12 @@ export function EmbeddedBrowserViewport({ sessionId, url, disposeOnUnmount = fal
       if (busy) { pendingUpdate = true; return; }
       const command = started ? 'embedded_browser_resize' : 'embedded_browser_sync';
       busy = true;
-      void invoke(command, { sessionId, ...(command === 'embedded_browser_sync' ? { url } : {}), bounds })
+      void invoke(command, { sessionId, ...(command === 'embedded_browser_sync' ? { url, backgroundColor: backgroundColor(node) } : {}), bounds })
         .then(() => {
           started = true;
           if (disposed) {
             if (lifecycle.current === token) dispose();
-          } else if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
+          } else if (hasOverlay()) {
             hide();
           } else setFailure(null);
         })
@@ -63,10 +76,10 @@ export function EmbeddedBrowserViewport({ sessionId, url, disposeOnUnmount = fal
     // Native child views paint over the host webview: suppress the viewport while a
     // Studio dialog is open so permissions and confirmations stay unobstructed.
     const modalObserver = new MutationObserver(() => {
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) hide();
+      if (hasOverlay()) hide();
       else schedule();
     });
-    modalObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+    modalObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state', 'data-visible'] });
     observer.observe(node);
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);

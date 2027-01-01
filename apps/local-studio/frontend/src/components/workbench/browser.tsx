@@ -18,6 +18,7 @@ import '@inneranimalmedia/agentsam-abs/browser.css';
 import './browser-stage.css';
 import { extractRunnableHtml, buildBrowserInstruction, withBrowserAnnotationBridge } from './browser-build-result';
 import { recordBrowserVisit } from '@/lib/browser-history';
+import { patchBrowserTabUi } from './browser-tab-state';
 
 interface BrowserNativeEvent { sessionId: string; url: string; title?: string | null }
 
@@ -39,14 +40,20 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
   const setTabUrl = useWorkStore((state) => state.setTabUrl);
   const navigateBrowser = useWorkStore((state) => state.navigateBrowser);
   const openSideTab = useWorkStore((state) => state.openSideTab);
-  const [mode, setMode] = useState<AbsBrowserMode>(tab.srcdoc ? 'build' : 'explore');
+  const mode = tab.browserUi?.mode ?? (tab.srcdoc ? 'build' : 'explore');
+  const updateBrowserUi = (patch: NonNullable<SideTab['browserUi']>) => useWorkStore.setState(state => ({
+    sideTabs: patchBrowserTabUi(state.sideTabs, tab.id, patch),
+  }));
+  const setMode = (value: AbsBrowserMode) => updateBrowserUi({ mode: value });
+  const [pageLoading, setPageLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [buildError, setBuildError] = useState('');
-  const [previewOpen, setPreviewOpen] = useState(Boolean(tab.srcdoc));
-  const [buildRequested, setBuildRequested] = useState(Boolean(tab.messages.length));
+  const previewOpen = tab.browserUi?.previewOpen ?? Boolean(tab.srcdoc);
+  const setPreviewOpen = (value: boolean) => updateBrowserUi({ previewOpen: value });
+  const buildRequested = tab.browserUi?.buildRequested ?? Boolean(tab.messages.length);
+  const setBuildRequested = (value: boolean) => updateBrowserUi({ buildRequested: value });
   const send = useWorkStore(state => state.send);
   const stop = useWorkStore(state => state.stop);
-  useEffect(() => { if (tab.url) setMode('explore'); }, [tab.url]);
   // Settled page visits feed the New tab's Suggested tiles (account history, best-effort).
   useEffect(() => {
     if (!/^https?:\/\//i.test(tab.url)) return;
@@ -63,6 +70,10 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
     let disposed = false;
     let removeLocation: (() => void) | null = null;
     let removeNewTab: (() => void) | null = null;
+    let removeLoad: (() => void) | null = null;
+    void listenTauriEvent<BrowserNativeEvent & { loading: boolean }>('agentsam://embedded-browser-load', ({ payload }) => {
+      if (!disposed && payload.sessionId === tab.id) setPageLoading(payload.loading);
+    }).then(remove => { if (disposed) remove?.(); else removeLoad = remove; });
     void listenTauriEvent<BrowserNativeEvent>('agentsam://embedded-browser-location', ({ payload }) => {
       if (disposed || payload.sessionId !== tab.id || !/^https?:\/\//i.test(payload.url)) return;
       const store = useWorkStore.getState();
@@ -84,7 +95,7 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
       const id = openSideTab('browser', { ephemeral: false });
       useWorkStore.getState().setTabUrl(id, payload.url);
     }).then((remove) => { if (disposed) remove?.(); else removeNewTab = remove; });
-    return () => { disposed = true; removeLocation?.(); removeNewTab?.(); };
+    return () => { disposed = true; removeLocation?.(); removeNewTab?.(); removeLoad?.(); };
   }, [native, tab.id, openSideTab]);
 
   const absTabs = useMemo<BrowserTabState[]>(() => [{
@@ -103,7 +114,7 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
     }
   }
 
-  function nativeAction(action: 'back' | 'forward' | 'reload') {
+  function nativeAction(action: 'back' | 'forward' | 'reload' | 'stop') {
     const invoke = getTauriInvoke();
     if (native && invoke && tab.url) {
       void invoke('embedded_browser_action', { sessionId: tab.id, action }).catch((error) => toast.error(String(error)));
@@ -128,7 +139,7 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
     if (request.length > 10000) throw new Error('Please shorten the request to 10,000 characters or fewer.');
     setMode('build'); setBuildRequested(true); setPreviewOpen(false); setBuildError('');
     try {
-      await send(tab.id, 'side', buildBrowserInstruction(request, source), { runMode: 'agent', attachments });
+      await send(tab.id, 'side', buildBrowserInstruction(request, source, before?.url), { runMode: 'agent', attachments });
       const latest = useWorkStore.getState().sideTabs.find(item => item.id === tab.id);
       const answer = [...(latest?.messages || [])].reverse().find(message => message.role === 'assistant' && !previousIds.has(message.id) && message.content.trim());
       const html = answer && extractRunnableHtml(answer.content);
@@ -167,7 +178,8 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
         onExploreNavigate={(url) => setTabUrl(tab.id, url)}
         onExploreBack={() => nativeAction('back')}
         onExploreForward={() => nativeAction('forward')}
-        onExploreRefresh={() => nativeAction('reload')}
+        onExploreRefresh={() => nativeAction(pageLoading ? 'stop' : 'reload')}
+        exploreLoading={pageLoading}
         exploreSurface={native ? <EmbeddedBrowserViewport key={`${tab.id}-${reloadKey}`} sessionId={tab.id} url={tab.url} /> : <WebBrowserViewport key={`${tab.id}-${reloadKey}`} tabId={tab.id} url={tab.url} />}
         onNavigate={(intent, prompt) => { void runBrowserBuild(intent,prompt).catch(error => toast.error(String(error))); }}
         onBack={() => nativeAction('back')}
@@ -179,8 +191,9 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
         onCloseTab={() => undefined}
         onSwitchTab={() => undefined}
         toolbarActions={<div className="as-work-browser-actions">
-          {mode === 'build' && tab.srcdoc && <button type="button" className="as-browser-view-switch" onClick={() => setPreviewOpen(value => !value)} aria-label={previewOpen ? 'Open build conversation' : 'View generated page'} title={previewOpen ? 'Conversation' : 'Preview'}>{previewOpen ? <MessageSquare size={14} /> : <Eye size={14} />}<span>{previewOpen ? 'Chat' : 'Preview'}</span></button>}
-          {native && <IconAction type="button" variant="ghost" label="Chrome extensions" hint="Open Chrome extensions in your separate browser profile" onClick={() => {
+          {mode === 'build' && tab.url && <button type="button" className="as-browser-reference" title={tab.url} onClick={() => setMode('explore')} aria-label="Return to reference page">{tab.url}</button>}
+          {mode === 'build' && tab.srcdoc && <button type="button" className="as-browser-view-switch" onClick={() => setPreviewOpen(!previewOpen)} aria-label={previewOpen ? 'Open build conversation' : 'View generated page'} title={previewOpen ? 'Conversation' : 'Preview'}>{previewOpen ? <MessageSquare size={14} /> : <Eye size={14} />}<span>{previewOpen ? 'Chat' : 'Preview'}</span></button>}
+          {native && <IconAction type="button" variant="ghost" label="External Chrome extensions" hint="Manage extensions in the separate Chrome profile; not embedded in AgentSam" onClick={() => {
             void openAgentBrowser('chrome://extensions/').catch((error) => toast.error(String(error)));
           }}><Puzzle size={14} /></IconAction>}
           <IconAction type="button" variant="ghost" label="Open externally" hint="Open this website in a separate browser window" onClick={() => openExternally()} disabled={!tab.url}><ExternalLink size={14} /></IconAction>
@@ -195,7 +208,7 @@ export function BrowserStage({ tab }: { tab: SideTab }) {
               {!buildRequested && tab.messages.length === 0 ? (
                 <div className="as-browser-conversation-welcome">
                   {geaux ? <img className="as-browser-build-pet" src={geaux} alt="" draggable={false}/> : mascot}
-                  <h2>What should we build?</h2>
+                  {tab.url ? <p>Use the current page as your build reference.</p> : null}
                 </div>
               ) : (
                 <div className="as-browser-messages" aria-live="polite">
