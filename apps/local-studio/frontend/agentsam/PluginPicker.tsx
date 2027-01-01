@@ -1,12 +1,14 @@
 import "@/components/ui/popup.css";
 import { IconAction } from "@/components/ui/icon-action";
+import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { Camera, Image, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, Upload, Users, Wrench, X } from 'lucide-react';
 import { TerminalAppIcon } from "@/lib/icons/terminal-icon";
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 import { COMPOSER_GROUPS, filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
-import { loadComposerCatalog } from './plugins';
+import { loadComposerCatalog, loadComposerSkills, projectComposerSkills } from './plugins';
+import { capabilityReference, type ComposerCapabilityReference } from '@/lib/work/composer-capability-reference';
 import { sideStageComposerWidgets, sideStageRegistrySnapshot } from './side-stage-actions';
 import { useWorkStore } from '@/lib/work/store';
 import { openBrowserSideStage } from '@/lib/work/open-browser-side-stage';
@@ -16,12 +18,6 @@ import { COMMANDS, runCommand } from '@/lib/commands/native-commands';
 import { toast } from 'sonner';
 import { announceModelInventoryChanged } from '@/lib/work/model-inventory';
 import { openConnectionFix } from '@/lib/work/connection-fix';
-
-/** Brand action art when the asset server has it; a themed icon otherwise (local dev, offline, SDK installs). */
-function ActionImage({ src, fallback }: { src: string; fallback: ReactNode }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? <>{fallback}</> : <img className="agentsam-composer-action-image" src={src} alt="" aria-hidden="true" draggable={false} onError={() => setFailed(true)} />;
-}
 
 /** A single compact capability/context picker for both + and typed @. */
 function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, chevron = false, iconImage = false }: { icon: ReactNode; title: string; hint: string; onClick: () => void; meta?: string; desktopOnly?: boolean; chevron?: boolean; iconImage?: boolean }) {
@@ -33,7 +29,7 @@ function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, ch
   </button>;
 }
 
-export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrary, onImage, onWebSearch, onProject, activeMode, onModeChange, contextLabel, codeMode, onCamera, onPhotos, onGoal, children }: {
+export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrary, onImage, onWebSearch, onProject, activeMode, onModeChange, contextLabel, codeMode, onCamera, onPhotos, onGoal, onCapabilitySelect, children }: {
   targetChatId?: string;
   value: string;
   onChange: (value: string) => void;
@@ -49,6 +45,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   onCamera?: () => void;
   onPhotos?: () => void;
   onGoal?: () => void;
+  onCapabilitySelect?: (reference: ComposerCapabilityReference) => void;
   children: (controls: {
     trigger: ReactNode;
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -57,6 +54,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   }) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const { user } = useCurrentUserState();
   const id = useId();
   // Real mounted SideStage tabs are usable even while OAuth discovery loads.
   const [entries,setEntries] = useState<ComposerCatalogEntry[]>(() =>
@@ -67,7 +65,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const [cursor,setCursor] = useState(value.length);
   const [active,setActive] = useState(0);
   const [revision,setRevision] = useState(0);
-  const [section,setSection] = useState<'root'|'mention'|'skills'|'modes'|'browser-tabs'|'commands'|'credentials'|'more'>('root');
+  const [section,setSection] = useState<'mention'|'skills'|'modes'|'browser-tabs'|'commands'|'credentials'|'more'>('mention');
   const [placement,setPlacement] = useState<'above'|'below'>('above');
   const [menuMaxHeight,setMenuMaxHeight] = useState(0);
   const [menuPosition,setMenuPosition] = useState<{left:number;top:number|null;bottom:number|null;width:number}|null>(null);
@@ -79,6 +77,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const [skills,setSkills] = useState<Array<{id:string;name:string;trigger:string;description?:string;icon?:string}>>([]);
   const [skillsError,setSkillsError] = useState('');
   const [skillsLoading,setSkillsLoading] = useState(false);
+  useEffect(()=>{setSkills([]);setEntries(projectComposerCatalog({widgets:sideStageComposerWidgets()}));setRevision(n=>n+1);setOpen(false);},[user?.id]);
   useEffect(() => {
     const openForChat = (event: Event) => {
       if (!targetChatId || (event as CustomEvent).detail?.chatId !== targetChatId) return;
@@ -88,23 +87,35 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     return () => window.removeEventListener('agentsam:conversation-plugins', openForChat);
   }, [targetChatId]);
   useEffect(() => {
-    if (!open || section !== 'skills') return;
+    if (!user?.id || !open || (section !== 'skills' && section !== 'mention')) return;
     const controller = new AbortController();
     setSkillsLoading(true); setSkillsError('');
-    fetch('/api/settings/skills', {credentials:'same-origin',signal:controller.signal})
-      .then(async response => {if(!response.ok)throw new Error('Your skills could not be loaded.'); return response.json();})
-      .then(data => { if(!Array.isArray(data.skills))throw new Error('Your skills could not be loaded.'); setSkills(data.skills); })
-      .catch(error => {if(!controller.signal.aborted)setSkillsError(error.message);})
+    loadComposerSkills(controller.signal).then(items=>{if(!controller.signal.aborted)setSkills(items);})
+      .catch(error => {if(!controller.signal.aborted){setSkills([]);setSkillsError(error.message);}})
       .finally(() => {if(!controller.signal.aborted)setSkillsLoading(false);});
     return () => controller.abort();
-  }, [open,section,revision]);
-  const match=mentionFromComposer ? value.slice(0,cursor).match(/(?:^|\s)@([\w-]*)$/) : null;
+  }, [open,section,revision,user?.id]);
+  const match=mentionFromComposer ? value.slice(0,cursor).match(/(?:^|\s)@([\w.-]*)$/) : null;
   const commandMatch=commandFromComposer ? value.slice(0,cursor).match(/(?:^|\s)\/([\w-]*)$/) : null;
-  // These are existing composer callbacks, not synthetic installed plugins.
-  const localActions: ComposerCatalogEntry[] = [];
-  if (match && onImage) localActions.push({id:'action:create-image',kind:'plugin',label:'Create image',mention:'@create-image',ready:true,status:'available',iconUrl:'/api/brand-assets/composer-actions/v1/create-image-64.webp',action:{type:'mention'}});
-  if (match && onWebSearch) localActions.push({id:'action:web-search',kind:'plugin',label:'Search',mention:'@web-search',ready:true,status:'available',iconUrl:'https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg',action:{type:'mention'}});
-  const filtered=filterComposerCatalog([...localActions,...entries],match ? match[1] : query);
+  // Built-in actions are callbacks, while plugins and skills are entirely catalog-driven.
+  const actions = [
+    {id:'files',label:'Add photos & files',description:'Upload from device',icon:'files',run:onAttach},
+    {id:'library',label:'Add from Library',description:'Browse saved media and files',icon:'library',run:onLibrary},
+    {id:'photos',label:'Photos',description:'Choose images',icon:'image',run:onPhotos},
+    {id:'camera',label:'Camera',description:'Capture an image',icon:'camera',run:onCamera},
+    {id:'create-image',label:'Create image',description:'Visualize anything',icon:'image',run:onImage},
+    {id:'browser-tabs',label:'Add browser tabs',description:'Use open browser tabs',icon:'browser',run:openBrowserTabPicker},
+    {id:'web-search',label:'Web search',description:'Find current information',icon:'globe',run:onWebSearch},
+    {id:'project',label:'Work in a project',description:'Start or continue work in a project',icon:'folder',run:onProject},
+    {id:'plan',label:'Plan mode',description:'Switch between agent and plan mode',icon:'plan',run:codeMode&&onModeChange?()=>onModeChange(activeMode==='plan'?'agent':'plan'):undefined},
+    {id:'goal',label:'Pursue goal',description:'Create a goal for this workspace',icon:'target',run:codeMode?onGoal:undefined},
+    {id:'more',label:'More',description:'Commands, skills, modes and settings',icon:'settings',run:()=>{setOpen(true);setSection('more');setQuery('');}},
+  ].filter(action=>typeof action.run==='function');
+  const localActions: ComposerCatalogEntry[] = actions.map(action=> ({
+    id:'action:'+action.id,kind:'action',label:action.label,description:action.description,
+    mention:'@'+action.id,ready:true,status:'available',icon:action.icon,action:{type:'local-action'},
+  }));
+  const filtered=filterComposerCatalog([...localActions,...entries,...projectComposerSkills(skills)],match ? match[1] : query);
   const hasSearch=Boolean((match ? match[1] : query).trim());
   // The results pane is height-limited and scrollable; do not silently hide installed plugins after an arbitrary first page.
   const ordered=hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready));
@@ -114,10 +125,12 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   })).filter(group=>group.entries.length>0);
   // Keyboard navigation follows the displayed groups, not the unsorted catalog.
   const shown=shownGroups.flatMap(group=>group.entries);
+  const shownIndexes=new Map(shown.map((entry,index)=>[entry.id,index]));
   useEffect(() => {
     if (!open || section !== 'mention') return;
-    root.current?.querySelector<HTMLElement>('.agentsam-plugin-results [data-active="true"]')
-      ?.scrollIntoView({block:'nearest'});
+    const list=root.current?.querySelector<HTMLElement>('.agentsam-plugin-results');
+    const row=list?.querySelector<HTMLElement>('[data-active="true"]');
+    if(list&&row){const viewport=list.getBoundingClientRect();const item=row.getBoundingClientRect();if(item.top<viewport.top)list.scrollTop+=item.top-viewport.top;else if(item.bottom>viewport.bottom)list.scrollTop+=item.bottom-viewport.bottom;}
   }, [open,section,active,query,match?.[1]]);
   useEffect(() => {
     if (section==='mention') setActive(index=>Math.max(0,Math.min(shown.length-1,index)));
@@ -126,9 +139,11 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const shownCommands=COMMANDS.filter(command=>command.palette && (command.title+' '+command.group+' '+command.id).toLowerCase().includes(commandQuery)).slice(0,60);
 
   useEffect(() => {
+    if(!user?.id)return;
     let cancelled=false;
     setLoading(true); setError('');
-    loadComposerCatalog().then(items => {
+    const controller=new AbortController();
+    loadComposerCatalog(controller.signal).then(items => {
       if(!cancelled) setEntries(items);
     }).catch((e:Error)=>{
       if(!cancelled) {
@@ -137,8 +152,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         setError(e.message||'Connections unavailable');
       }
     }).finally(()=>{ if(!cancelled)setLoading(false); });
-    return ()=>{cancelled=true;};
-  },[revision]);
+    return ()=>{cancelled=true;controller.abort();};
+  },[revision,user?.id]);
   useEffect(() => {
     const refresh = () => setRevision(n => n + 1);
     window.addEventListener(SETTINGS_CATALOG_CHANGED_EVENT, refresh);
@@ -162,7 +177,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       // The host can span the full 1120px composer column while the visible
       // composer is narrower (especially in Work/Code). Anchor to the actual
       // composer surface so + and @ menus follow the control users clicked.
-      const anchor = host.querySelector<HTMLElement>('.agentsam-composer-surface, .as-code-composer-surface') ?? host;
+      const anchor = host.querySelector<HTMLElement>('.agentsam-composer-surface, .as-code-composer-surface, .mini-agentsam-composer') ?? host;
       const rect = anchor.getBoundingClientRect();
       const visual = window.visualViewport;
       const themeTokens = getComputedStyle(document.documentElement);
@@ -170,6 +185,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       const configuredRowHeight = Number.parseFloat(themeTokens.getPropertyValue('--menu-row-h')) || 36;
       const rowHeight = window.matchMedia('(pointer: coarse)').matches ? Math.max(44, configuredRowHeight) : configuredRowHeight;
       const { placement: nextPlacement, maxHeight } = resolveComposerPopoverLayout({
+        gap: 8,
         anchorTop: rect.top,
         anchorBottom: rect.bottom,
         visibleTop: (visual?.offsetTop ?? 0) + 64,
@@ -183,7 +199,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       const maxWidth = Math.max(0, viewportWidth - 24);
       // The + and @ menus are extensions of the composer, so their width
       // tracks its measured surface instead of fixed 276/440/520px presets.
-      const width = Math.min(rect.width, maxWidth, codeMode && section === 'mention' ? 560 : Infinity);
+      const width = Math.min(rect.width, maxWidth);
       const desiredLeft = rect.left - hostRect.left;
       const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
       const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
@@ -192,8 +208,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       setMenuMaxHeight(maxHeight);
       setMenuPosition({
         left,
-        top: nextPlacement === 'below' ? Math.max(0, rect.bottom - hostRect.top + (section === 'mention' ? 12 : 8)) : null,
-        bottom: nextPlacement === 'above' ? Math.max(0, hostRect.bottom - rect.top + (section === 'mention' ? 12 : 8)) : null,
+        top: nextPlacement === 'below' ? Math.max(0, rect.bottom - hostRect.top + 8) : null,
+        bottom: nextPlacement === 'above' ? Math.max(0, hostRect.bottom - rect.top + 8) : null,
         width,
       });
     };
@@ -202,7 +218,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePlacement) : null;
     if (root.current) {
       observer?.observe(root.current);
-      const anchor = root.current.querySelector<HTMLElement>('.agentsam-composer-surface');
+      const anchor = root.current.querySelector<HTMLElement>('.agentsam-composer-surface, .as-code-composer-surface, .mini-agentsam-composer');
       if (anchor) observer?.observe(anchor);
     }
     window.addEventListener('resize', updatePlacement);
@@ -219,7 +235,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     };
   }, [open, section, codeMode]);
 
-  function replaceMention(entry:ComposerCatalogEntry, insert:boolean) {
+  function replaceMention(entry:ComposerCatalogEntry, insert:boolean, restoreFocus=true) {
     if(!match)return;
     const start=cursor-match[1].length-1;
     const end=cursor;
@@ -228,18 +244,28 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     const replacement=insert ? (left&&!/\s$/.test(left)?' ':'')+entry.mention+' ' : '';
     const updated=left+replacement+right;
     onChange(updated);
-    requestAnimationFrame(()=>{
+    if(restoreFocus)requestAnimationFrame(()=>{
       const textarea=root.current?.querySelector('textarea');
       textarea?.focus();
       textarea?.setSelectionRange(left.length+replacement.length,left.length+replacement.length);
     });
   }
   function choose(entry:ComposerCatalogEntry){
-    if(entry.id==='action:create-image'||entry.id==='action:web-search'){
-      replaceMention(entry,false);
+    if(entry.action.type==='local-action'){
+      replaceMention(entry,false,false);
+      setMentionFromComposer(false);
       setOpen(false);
-      if(entry.id==='action:create-image')onImage?.();
-      else onWebSearch?.();
+      const action=actions.find(item=>'action:'+item.id===entry.id);
+      if(action?.id==='browser-tabs'){setOpen(true);openBrowserTabPicker();}
+      else action?.run?.();
+      return;
+    }
+    const reference=capabilityReference(entry);
+    if(reference){
+      if(!onCapabilitySelect){toast.message('Select this capability in the main conversation to use it.');return;}
+      replaceMention(entry,false);
+      onCapabilitySelect(reference);
+      setOpen(false);
       return;
     }
     if(entry.action.type==='open-side-stage'&&entry.ready){
@@ -264,7 +290,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       replaceMention(entry,false);
     } else if(entry.action.type==='setup'||!entry.ready){
       // Never a dead end or a settings redirect: modal with one-click repair.
-      replaceMention(entry,false);
+      replaceMention(entry,false,false);
       openConnectionFix({
         kind:'plugin',
         title:(entry.status==='reconnect'?'Reconnect ':'Connect ')+entry.label,
@@ -336,8 +362,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     requestAnimationFrame(() => root.current?.querySelector('textarea')?.focus());
   }
   function onKeyDown(event:KeyboardEvent<HTMLTextAreaElement>) {
-    if(!open)return;
-    if(section==='root'||section==='more'||section==='skills'||section==='modes'||section==='credentials') { if(event.key==='Escape'){event.preventDefault();setOpen(false);} return; }
+    if(!open||event.nativeEvent.isComposing)return;
+    if(section==='more'||section==='skills'||section==='modes'||section==='credentials') { if(event.key==='Escape'){event.preventDefault();setOpen(false);} return; }
     if(section==='commands') {
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpen(false);}
       else if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setActive(index=>Math.max(0,Math.min(shownCommands.length-1,index+(event.key==='ArrowDown'?1:-1))));}
@@ -359,12 +385,12 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     } else if(event.key==='ArrowDown'||event.key==='ArrowUp'){
       event.preventDefault();
       setActive(index=>Math.max(0,Math.min(shown.length-1,index+(event.key==='ArrowDown'?1:-1))));
-    } else if(event.key==='Enter'&&shown[active]){
-      event.preventDefault();event.stopPropagation();choose(shown[active]);
+    } else if(event.key==='Enter'){
+      event.preventDefault();event.stopPropagation();if(shown[active])choose(shown[active]);
     }
   }
   const icons={
-    globe:Globe,browser:Globe,files:FileCode,'file-code':FileCode,
+    library:Library,image:Image,camera:Camera,folder:Folder,plan:ListTodo,settings:Settings2,globe:Globe,browser:Globe,files:Upload,'file-code':FileCode,
     artifacts:Box,box:Box,ship:Upload,cad:Layers,layers:Layers,layout:Layers,
     database:Database,cli:TerminalAppIcon,terminal:TerminalAppIcon,'square-terminal':TerminalAppIcon,
     coworker:Users,users:Users,target:Target,film:Film,plug:Plug,
@@ -383,7 +409,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   return <div className="agentsam-plugin-host" ref={root}>
     {children({
       trigger:<IconAction type="button" className="as-nav-button" label="Add tools and plugins" hint="Add tools and plugins" aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
-        onClick={()=>{setOpen(!open);setMentionFromComposer(false);setCommandFromComposer(false);setSection('root');setQuery('');setActive(0);setRevision(n=>n+1);}}><Plus size={19}/></IconAction>,
+        onClick={()=>{setOpen(!open);setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);setRevision(n=>n+1);}}><Plus size={19}/></IconAction>,
       onKeyDown,
       openPlugins:()=>{setOpen(true);setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);setRevision(n=>n+1);},
       onSelect:(position)=>{
@@ -391,7 +417,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         setActive(0);
         const textarea=root.current?.querySelector('textarea');
         const before=textarea?.value.slice(0,position) ?? value.slice(0,position);
-        const typingMention=Boolean(before.match(/(?:^|\s)@([\w-]*)$/));
+        const typingMention=Boolean(before.match(/(?:^|\s)@([\w.-]*)$/));
         const typingCommand=!typingMention&&Boolean(before.match(/(?:^|\s)\/([\w-]*)$/));
         if(typingMention&&!open)setRevision(n=>n+1);
         setMentionFromComposer(typingMention);
@@ -411,31 +437,13 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         minWidth:0,
       } : {}),
     } as CSSProperties}>
-      {section!=='root'&&<div className="agentsam-plugin-heading">
-        {!(section==='mention' && match) && !(section==='commands' && commandMatch) && <button type="button" className="as-nav-button" aria-label="Back to add menu" onClick={()=>{setSection('root');setQuery('');setMentionFromComposer(false);setCommandFromComposer(false);setActive(0);}}>Back</button>}
+      {<div className="agentsam-plugin-heading">
+        {section!=='mention' && !(section==='commands' && commandMatch) && <button type="button" className="as-nav-button" aria-label="Back to add menu" onClick={()=>{setSection('mention');setQuery('');setMentionFromComposer(false);setCommandFromComposer(false);setActive(0);}}>Back</button>}
         <strong>{section==='more'?'More':section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>
         <IconAction type="button" className="as-nav-button" label="Close capabilities" onClick={()=>setOpen(false)}><X size={16}/></IconAction>
       </div>}
       {section==='mention' && match && <div className="agentsam-plugin-mention-hint"><Search size={15} aria-hidden="true"/><span>{match[1] ? '@'+match[1] : 'Type to find a capability'}</span><kbd>↑ ↓</kbd><kbd>↵</kbd></div>}
-      {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
-        {onCamera && <PlusMenuRow icon={<Camera size={17}/>} title="Camera" hint="Capture an image" onClick={()=>{setOpen(false);onCamera();}}/>}
-        {onPhotos && <PlusMenuRow icon={<Image size={17}/>} title="Photos" hint="Choose images" onClick={()=>{setOpen(false);onPhotos();}}/>}
-        {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
-        {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
-        {onImage&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/create-image-64.webp" fallback={<Image size={17}/>}/>} iconImage desktopOnly title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
-        <PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" fallback={<Layers size={17}/>}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
-        {onWebSearch&&<PlusMenuRow icon={<ActionImage src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" fallback={<Globe size={17}/>}/>} iconImage desktopOnly title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
-        {onProject&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" fallback={<Folder size={17}/>}/>} iconImage desktopOnly title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
-        {codeMode && onModeChange && <>
-          <div className="agentsam-plugin-section-divider" />
-          <PlusMenuRow icon={<ListTodo size={17}/>} title="Plan mode" hint="Switch between agent and plan mode" meta={activeMode==='plan'?'On':undefined} onClick={()=>{onModeChange(activeMode==='plan'?'agent':'plan');setOpen(false);}}/>
-          {onGoal && <PlusMenuRow icon={<Target size={17}/>} title="Pursue goal" hint="Create a goal for this workspace" onClick={()=>{setOpen(false);onGoal();}}/>}
-        </>}
-        <div className="agentsam-plugin-section-divider" />
-        <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Installed plugins, connected services and MCP tools" chevron
-          onClick={()=>{setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);}}/>
-        <PlusMenuRow icon={<Settings2 size={17}/>} title="More" hint="Commands, skills, modes and settings" chevron onClick={()=>setSection('more')}/>
-      </div> : section==='more' ? <div className="agentsam-plugin-sections">
+      {section==='more' ? <div className="agentsam-plugin-sections">
         <PlusMenuRow icon={<CommandIcon size={17}/>} title="Slash commands" hint="Search actions and commands" chevron onClick={()=>{setCommandFromComposer(false);setMentionFromComposer(false);setSection('commands');setQuery('');setActive(0);}}/>
         {onModeChange&&<PlusMenuRow icon={<Bot size={17}/>} title={`Mode · ${(activeMode||'agent').replace(/^./,letter=>letter.toUpperCase())}`}
           hint="Agent, Ask, Plan, Debug or Multitask" chevron onClick={()=>setSection('modes')}/>}
@@ -456,13 +464,13 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       </div> : <>
         {section!=='credentials' && !(section==='mention' && match) && !(section==='commands' && commandMatch) && <div className="agentsam-plugin-search-wrap">
           <Search size={16} aria-hidden="true"/>
-          <input type="search" aria-label={'Search '+section} placeholder={section==='mention'?'Search plugins and tools…':section==='commands'?'Search commands…':'Search '+section+'…'} value={query} autoFocus onChange={event=>{setQuery(event.target.value);setActive(0);}} className="agentsam-plugin-search" onKeyDown={event=>{
+          <input type="search" aria-label={'Search '+section} placeholder={section==='mention'?'Search actions, plugins and skills…':section==='commands'?'Search commands…':'Search '+section+'…'} value={query} autoFocus onChange={event=>{setQuery(event.target.value);setActive(0);}} className="agentsam-plugin-search" onKeyDown={event=>{
             if(event.key==='Escape'){event.preventDefault();setOpen(false);}
             if(section==='mention'&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
               event.preventDefault();setActive(index=>Math.max(0,Math.min(shown.length-1,index+(event.key==='ArrowDown'?1:-1))));
             }
-            if(section==='mention'&&event.key==='Enter'&&shown[active]){
-              event.preventDefault();choose(shown[active]);
+            if(section==='mention'&&event.key==='Enter'){
+              event.preventDefault();if(shown[active])choose(shown[active]);
             }
             if(section==='commands'&&(event.key==='ArrowDown'||event.key==='ArrowUp')){
               event.preventDefault();setActive(index=>Math.max(0,Math.min(shownCommands.length-1,index+(event.key==='ArrowDown'?1:-1))));
@@ -489,7 +497,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
           {!skillsLoading&&!skillsError&&!skills.length&&<p className="agentsam-plugin-notice">No private skills yet. Create one in Settings.</p>}
           {skills.filter(skill=>(skill.name+' '+skill.description+' '+skill.trigger).toLowerCase().includes(query.toLowerCase())).map(skill=>{
             const iconUrl=typeof skill.icon==='string'&&skill.icon.startsWith('/api/brand-assets/composer-actions/v1/')?skill.icon:null;
-            return <button type="button" key={skill.id} aria-label={skill.name} className="agentsam-plugin-row agentsam-plugin-row--compact" onClick={()=>{onChange(value+(value?' ':'')+'[skill:'+skill.id+'] '+skill.trigger+' ');setOpen(false);}}>
+            return <button type="button" key={skill.id} aria-label={skill.name} className="agentsam-plugin-row agentsam-plugin-row--compact" onClick={()=>{const entry=projectComposerSkills([skill])[0];if(entry)choose(entry);}}>
               <span className={iconUrl?"agentsam-plus-action-icon agentsam-plus-action-icon--image":"agentsam-plus-action-icon"}>{iconUrl?<img className="agentsam-composer-action-image" src={iconUrl} alt="" aria-hidden="true" draggable={false}/>:<Sparkles size={17}/>}</span>
               <span className="agentsam-plugin-row-copy">{skill.name}<small>{skill.description||skill.trigger}</small></span>
             </button>;
@@ -499,14 +507,15 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
           <div className="agentsam-plugin-results" role="listbox" aria-label="Available plugins and tools">
             {error&&<p role="status" className="agentsam-plugin-notice">Some connected services couldn't be loaded. Available tools are still shown.</p>}
             {loading&&<p role="status" className="agentsam-plugin-notice">Loading your plugins and tools…</p>}
+            {skillsError&&<p role="status" className="agentsam-plugin-notice">{skillsError} <button type="button" onClick={()=>setRevision(n=>n+1)}>Retry</button></p>}
             {!shown.length&&!loading&&<p className="agentsam-plugin-notice">No matching capabilities.</p>}
             {shownGroups.map(group=><section className="agentsam-plugin-group" key={group.kind}>
               <div className="agentsam-plugin-group-label">{group.label}</div>
               {group.entries.map(entry=>{
-                const index=shown.indexOf(entry);
+                const index=shownIndexes.get(entry.id)??0;
                 return <button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onPointerMove={()=>setActive(index)} onClick={()=>choose(entry)}>
                   {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
-                  <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Connect'):entry.status==='unknown'?'Connected · check pending':entry.status==='connected'?'Connected':({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
+                  <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Connect'):entry.status==='unknown'?'Connected · check pending':entry.status==='connected'?'Connected':({action:'Action',plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
                 </button>;
               })}
             </section>)}

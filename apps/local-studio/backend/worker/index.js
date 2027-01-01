@@ -2887,7 +2887,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (!["execute", "agent_execute", "discover"].includes(action)) return json({ ok: false, error: "plugin_tool_action_invalid" }, 400);
       const toolKey = String(body?.tool_key || "").trim();
       if (action !== "discover" && !toolKey) return json({ ok: false, error: "tool_key_required" }, 400);
-      if (action === "discover" && (typeof body.query !== "string" || body.query.length > 300))
+      if (action === "discover" && (typeof body.query !== "string" || body.query.length > 300 || (body.plugin_key!==undefined && (typeof body.plugin_key!=="string" || !body.plugin_key || body.plugin_key.length>200))))
         return json({ ok: false, error: "plugin_tool_query_invalid" }, 400);
       const authorize = async tool => (tool.account_id == null || tool.account_id === accountId)
         && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool));
@@ -2919,7 +2919,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           },
         });
         if (action === "discover") {
-          return json({ ok: true, ...await searchConnectedAgentTools(runtime, body.query, authorize) });
+          return json({ ok: true, ...await searchConnectedAgentTools(runtime, body.query, authorize, body.plugin_key ?? null) });
         }
         const result = await runtime.execute(toolKey, body?.arguments || {}, {
           accountId,

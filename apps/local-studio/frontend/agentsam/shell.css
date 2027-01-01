@@ -2431,3 +2431,57 @@ button.agentsam-work-welcome-art:focus-visible { outline:2px solid var(--nav-acc
   .companion-mail-reader-main { overflow:visible; padding:16px; }
 }
 @media (pointer:coarse) { .companion-panel-heading button,.companion-mail-folders button,.companion-settings-row,.companion-activity-row { min-height:44px; } }
+
+/* The shared add/capability picker: one clipped surface and one scrolling list,
+   anchored to the actual composer in Chat, Work, Code and Co-worker. */
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] {
+  display:flex; flex-direction:column; gap:4px; box-sizing:border-box;
+  max-height:min(520px,var(--agentsam-plugin-menu-max-height,520px)); min-height:0;
+  padding:6px; border-radius:16px; overflow:hidden;
+  background:var(--nav-popover); backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-heading,
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-mention-hint,
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-search-wrap { flex:0 0 auto; min-width:0; margin:0; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-results {
+  flex:1 1 auto; min-height:0; max-height:none; overflow-y:auto; overflow-x:hidden;
+  scrollbar-width:thin; scrollbar-color:var(--nav-muted) transparent;
+  scrollbar-gutter:stable; padding:2px 4px 4px 2px; overscroll-behavior:contain;
+}
+.agentsam-shell .agentsam-plugin-menu .agentsam-plugin-results::-webkit-scrollbar { width:6px; }
+.agentsam-shell .agentsam-plugin-menu .agentsam-plugin-results::-webkit-scrollbar-thumb { background:var(--nav-muted); border-radius:999px; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact {
+  min-height:38px; gap:10px; padding:6px 9px; border-radius:10px; width:100%; text-align:start;
+}
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong,
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy small { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy small { color:var(--nav-muted); font-size:11px; font-weight:400; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-meta { flex:0 1 auto; max-width:30%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row[data-active="true"] { background:var(--nav-selected); }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+.agentsam-shell .as-composer-capability-list {display:flex;flex-wrap:wrap;gap:6px;min-width:0;padding:0 2px 5px}
+.agentsam-shell .as-composer-capability-chip {display:inline-flex;align-items:center;max-width:100%;gap:6px;padding:4px 6px 4px 8px;border:1px solid var(--nav-border);background:var(--nav-selected);color:var(--nav-text);border-radius:9px;font-size:12px;line-height:1.25}
+.agentsam-shell .as-composer-capability-chip>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agentsam-shell .as-composer-capability-chip button {display:grid;place-items:center;min-width:24px;min-height:24px;border-radius:6px;flex-shrink:0}
+@media(pointer:coarse) {
+  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact {min-height:44px}
+  .agentsam-shell .as-composer-capability-chip button {min-width:32px;min-height:32px}
+}
+@media(max-width:560px) {
+  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] {border-radius:14px}
+  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact {gap:7px;padding:6px 8px}
+  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-meta {max-width:26%}
+}
+
+/* Submenus use the same clipped surface and lightweight scroll indicator. */
+.agentsam-shell .agentsam-plugin-menu:not([data-section="mention"]) {display:flex;flex-direction:column;min-height:0;overflow:hidden;border-radius:16px}
+.agentsam-shell .agentsam-plugin-menu:not([data-section="mention"]) .agentsam-plugin-sections,
+.agentsam-shell .agentsam-plugin-menu:not([data-section="mention"]) .agentsam-plugin-results {min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--nav-muted) transparent;scrollbar-gutter:stable}
+.agentsam-shell .agentsam-plugin-menu[data-code-menu="true"][data-section="mention"] .agentsam-plugin-row--compact {border-radius:10px}
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] {container-type:inline-size}
+@container (max-width:390px) {
+  .agentsam-shell .agentsam-plugin-row-meta {font-size:10px;max-width:28%}
+  .agentsam-shell .agentsam-plugin-mention-hint kbd {display:none}
+  .agentsam-shell .agentsam-plugin-row-copy small {font-size:11px}
+}

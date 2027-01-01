@@ -25,9 +25,11 @@ import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 import { VoiceMode as VoiceSession } from "./voice-mode";
 import { startDictation, canDictate } from "./voice-session";
 import "./work-voice.css";
+import { MAX_COMPOSER_CAPABILITIES, type ComposerCapabilityReference } from "@/lib/work/composer-capability-reference";
 import { CREATION_SKILL_LABELS } from "@/lib/work/creation-skill";
 
 const EMPTY_PENDING_ATTACHMENTS: ComposerAttachment[] = [];
+const EMPTY_PENDING_CAPABILITIES: ComposerCapabilityReference[] = [];
 const EMPTY_PENDING_ANNOTATIONS: PendingAnnotation[] = [];
 
 const RUN_MODE_PLACEHOLDERS = {
@@ -106,6 +108,9 @@ export function Composer({
   // Store-backed pending references: moving this same composer from Chat to a
   // floating full-view window must NOT drop unsent files or image previews.
   const pendingAttachments = useWorkStore((s) => s.pendingComposerAttachments[targetId] ?? EMPTY_PENDING_ATTACHMENTS);
+  const pendingCapabilities = useWorkStore(s=>s.pendingComposerCapabilities[targetId]??EMPTY_PENDING_CAPABILITIES);
+  const addCapability = useWorkStore(s=>s.addComposerCapability);
+  const removeCapability = useWorkStore(s=>s.removeComposerCapability);
   const pendingAnnotations = useWorkStore((s) => s.pendingAnnotations[targetId] ?? EMPTY_PENDING_ANNOTATIONS);
   const setPendingAttachments = (next: ComposerAttachment[] | ((current: ComposerAttachment[]) => ComposerAttachment[])) =>
     useWorkStore.getState().setPendingComposerAttachments(targetId, next);
@@ -117,8 +122,8 @@ export function Composer({
   }, [goal?.id, goal?.status]);
 
   async function onFiles(files: FileList | File[] | null) {
-    if (!files?.length) return;
-    if (stagingRef.current) { toast.message("Wait for the current attachments to finish staging, then add more files."); return; }
+    if (!files?.length) return 0;
+    if (stagingRef.current) { toast.message("Wait for the current attachments to finish staging, then add more files."); return 0; }
     stagingRef.current = true;
     setStaging(true);
     const next: typeof pendingAttachments = [];
@@ -128,14 +133,14 @@ export function Composer({
       const selected = Array.from(files);
       if (!capacity) {
         toast.error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
-        return;
+        return 0;
       }
       if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} per message.`);
       let imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
       let imageBytes = currentAttachments.reduce((sum, attachment) => attachment.kind === 'image' ? sum + attachment.size : sum, 0);
       let attachedNonVisionImage = false;
       for (const file of selected.slice(0, capacity)) {
-        const inferredMime = file.type || mimeTypeForPath(file.name);
+        const inferredMime = !file.type || file.type === 'application/octet-stream' ? mimeTypeForPath(file.name) : file.type;
         const stagedFile = file.type === inferredMime ? file : new File([file], file.name, { type: inferredMime });
         const imageFile = isChatImageFile(stagedFile);
         let countedImage = false;
@@ -170,9 +175,11 @@ export function Composer({
       }
       setPendingAttachments((previous) => [...previous, ...next].slice(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
       if (attachedNonVisionImage) toast.message('Some image formats were attached as files. PNG, JPEG, WebP, AVIF and SVG images up to 5 MB are sent as visual context.');
+      return next.length;
     } catch (error) {
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
+      return 0;
     } finally {
       stagingRef.current = false;
       setStaging(false);
@@ -203,16 +210,17 @@ export function Composer({
 
   async function submitWithAttachments() {
     if (imageMode) { await generateImage(); return; }
-    if ((pendingAnnotations.length || artifactContext) && isOffline()) {
-      toast.message('Annotations will stay attached. Send them when this conversation is online.');
+    if ((pendingAnnotations.length || artifactContext || pendingAttachments.length || pendingCapabilities.length) && isOffline()) {
+      toast.message('Your context will stay attached. Send it when this conversation is online.');
       return;
     }
-    if (streaming && (onSubmit || pendingAttachments.length)) {
+    if (streaming && (onSubmit || pendingAttachments.length || pendingCapabilities.length)) {
       toast.message('This request stays in your draft until the current operation finishes.');
       return;
     }
-    if (staging || submitting || (!value.trim() && !pendingAttachments.length && !pendingAnnotations.length)) return;
+    if (staging || submitting || (!value.trim() && !pendingAttachments.length && !pendingAnnotations.length && !pendingCapabilities.length)) return;
     if (onSubmit) {
+      if (pendingCapabilities.length) { toast.error('Use the main conversation to run connected capabilities.'); return; }
       setSubmitting(true);
       const submittedAttachments = [...pendingAttachments];
       const submittedIds = new Set(submittedAttachments.map((attachment) => attachment.id));
@@ -236,15 +244,11 @@ export function Composer({
       }].slice(-8));
     }
     const submittedAttachments = [...pendingAttachments];
-    const submittedIds = new Set(submittedAttachments.map((attachment) => attachment.id));
-    const bag = (window as unknown as { __agentsamComposerAttachments?: unknown });
-    bag.__agentsamComposerAttachments = {
-      targetId, accountId: user?.id || "",
-      attachments: submittedAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref),
-    };
-    void send(targetId, targetKind);
-    for (const attachment of submittedAttachments) if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
-    setPendingAttachments((current) => current.filter((attachment) => !submittedIds.has(attachment.id)));
+    void send(targetId, targetKind, undefined, {
+      accountId:user?.id || "",
+      capabilities:pendingCapabilities,
+      attachments:submittedAttachments.map(({previewUrl:_previewUrl,...ref})=>ref),
+    });
   }
 
   function webSearch() {
@@ -342,8 +346,14 @@ export function Composer({
     </div>
   ) : null;
 
-  const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length) ? (
+  const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length || pendingCapabilities.length) ? (
     <div className="as-composer-attachment-preview" role="group" aria-label="Message context and attached files">
+      {!!pendingCapabilities.length && <div className="as-composer-capability-list" aria-label="Selected capabilities">
+        {pendingCapabilities.map(reference=><span key={reference.id} className="as-composer-capability-chip">
+          <Plug size={14} aria-hidden="true"/><span title={reference.label}>{reference.label}</span>
+          <button type="button" aria-label={'Remove '+reference.label} onClick={()=>removeCapability(targetId,reference.id)}><X size={13}/></button>
+        </span>)}
+      </div>}
       <div className="as-composer-attachment-grid">
         {pendingAnnotations.map(annotation => annotation.tag === "design-code-handoff" ? (
           <div key={annotation.id} className="as-composer-context-chip" title="Design Canvas context" data-composer-context="design">
@@ -416,7 +426,7 @@ export function Composer({
     </div>
   ) : null;
 
-  const mobileVoiceIdle = !value.trim() && !pendingAttachments.length && !pendingAnnotations.length && !streaming;
+  const mobileVoiceIdle = !value.trim() && !pendingAttachments.length && !pendingAnnotations.length && !pendingCapabilities.length && !streaming;
   const sendControl = (
     <span className="as-composer-send-wrap" data-mobile-voice-idle={mobileVoiceIdle}><button type="button" className="as-composer-mobile-voice" aria-label="Start voice" onClick={() => setVoiceOpen(true)}><AudioLines size={20}/></button><button type="button" className="as-composer-voice-quick" onClick={() => setVoiceOpen(true)}>Start voice</button><IconAction
       type="button"
@@ -424,7 +434,7 @@ export function Composer({
       label={streaming ? "Queue follow-up" : "Send"}
       data-composer-send=""
       className="rounded-full border-0 shadow-none hover:bg-[var(--composer-control-hover)] disabled:opacity-100"
-      disabled={staging || submitting || (streaming && (!!onSubmit || pendingAttachments.length > 0)) || (!value.trim() && pendingAttachments.length === 0 && pendingAnnotations.length === 0)}
+      disabled={staging || submitting || (streaming && (!!onSubmit || pendingAttachments.length > 0 || pendingCapabilities.length > 0)) || (!value.trim() && pendingAttachments.length === 0 && pendingAnnotations.length === 0 && pendingCapabilities.length === 0)}
       onClick={submitWithAttachments}
     >
       <ArrowUp className="size-4" />
@@ -527,6 +537,7 @@ export function Composer({
       {!contextual && workMode && !codeMode && !showWorkShortcuts && targetKind === 'chat' ? <button type="button" className="agentsam-mobile-workspace-pill" onClick={openProject}><FolderOpen size={20}/><span>{activeProjectName ?? 'Choose workspace'}</span></button> : null}
       <PluginPicker targetChatId={targetKind === "chat" ? targetId : undefined} value={value} onChange={(next) => setDraft(targetId, next)} onAttach={() => fileRef.current?.click()}
         onLibrary={() => setLibraryOpen(true)}
+        onCapabilitySelect={onSubmit?undefined:reference=>{const current=useWorkStore.getState().pendingComposerCapabilities[targetId]??[];if(current.length>=MAX_COMPOSER_CAPABILITIES&&!current.some(item=>item.id===reference.id)){toast.error('Up to '+MAX_COMPOSER_CAPABILITIES+' capabilities per message.');return;}addCapability(targetId,reference);if(reference.kind!=='skill'&&(runMode==='ask'||runMode==='plan'))toast.message('Switch to Agent mode to execute connected tools.',{action:{label:'Agent mode',onClick:()=>setRunMode(targetId,'agent')}});}}
         onImage={() => setImageMode(true)}
         onWebSearch={webSearch}
         onProject={targetKind === 'chat' ? openProject : undefined}
@@ -544,18 +555,18 @@ export function Composer({
         onSend={submitWithAttachments}
         onCancel={cancel}
         streaming={streaming}
-        queueWhileStreaming={!onSubmit && !pendingAttachments.length}
-        hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
+        queueWhileStreaming={!onSubmit && !pendingAttachments.length && !pendingCapabilities.length}
+        hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0 || pendingCapabilities.length > 0}
         placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" || codeMode ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
         toolbarEnd={<><ModelSelect workStyle gauge /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
         inputLeading={creationSkillChip}
-        onFilesDrop={files => onFiles(files)}
+        onFilesDrop={async files => { await onFiles(files); }}
         dropHint="Drop files to attach"
         sendControl={sendControl}
         cancelControl={cancelControl}
-        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || creationSkill || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
+        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || creationSkill || pendingAttachments.length || pendingAnnotations.length || pendingCapabilities.length) && 'has-draft')}
         inputClassName={cn(
           "flex min-h-[44px] max-h-52 w-full resize-none rounded-lg bg-transparent px-1 py-2.5 text-sm text-foreground placeholder:text-muted-foreground",
           "focus:outline-none focus-visible:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-40",
@@ -602,22 +613,20 @@ export function Composer({
         </div>}
         {!contextual && targetKind === 'chat' ? <ProjectPicker chatId={targetId} showTrigger={false} /> : null}
       </>}</PluginPicker>
-      <ComposerLibraryPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} onAttach={async files => { await onFiles(files); }} />
+      <ComposerLibraryPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} onAttach={onFiles} />
       <VoiceSession open={voiceOpen} onClose={() => setVoiceOpen(false)} targetId={targetId} targetKind={targetKind} onSubmit={async (text) => {
         const submittedAttachments=[...pendingAttachments];
-        if(streaming&&submittedAttachments.length)throw new Error('Wait for the current operation to finish before sending attached media with voice.');
+        if((streaming||isOffline())&&(submittedAttachments.length||pendingCapabilities.length))throw new Error('Wait until the conversation is online and idle before sending attached context.');
         const submittedIds=new Set(submittedAttachments.map((attachment)=>attachment.id));
         const attachments=submittedAttachments.map(({previewUrl:_previewUrl,...ref})=>ref);
         if(onSubmit){
           const images=await resolveChatImages(attachments,user?.id||'');
           await onSubmit({text,attachments,images});
+          for(const attachment of submittedAttachments)if(attachment.previewUrl)URL.revokeObjectURL(attachment.previewUrl);
+          setPendingAttachments((current)=>current.filter((attachment)=>!submittedIds.has(attachment.id)));
         }else{
-          const bag=(window as unknown as {__agentsamComposerAttachments?:unknown});
-          bag.__agentsamComposerAttachments={targetId,accountId:user?.id||'',attachments};
-          await send(targetId,targetKind,text);
+          await send(targetId,targetKind,text,{accountId:user?.id||'',attachments,capabilities:pendingCapabilities});
         }
-        for(const attachment of submittedAttachments)if(attachment.previewUrl)URL.revokeObjectURL(attachment.previewUrl);
-        setPendingAttachments((current)=>current.filter((attachment)=>!submittedIds.has(attachment.id)));
       }} />
     </div>
   );

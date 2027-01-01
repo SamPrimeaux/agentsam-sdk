@@ -35,8 +35,9 @@ test('plugins and connected services are available from the plus/@ menu, not per
   assert.match(picker, /shownGroups\.map/);
   assert.match(picker, /group\.entries\.map/);
   assert.doesNotMatch(composer, /agentsam-plugin-row|agentsam-plugin-menu|connected-provider-chip/);
-  assert.equal(COMPOSER_GROUPS[0].kind, 'mcp');
-  assert.equal(COMPOSER_GROUPS[1].kind, 'connection');
+  assert.equal(COMPOSER_GROUPS[0].kind, 'action');
+  assert.equal(COMPOSER_GROUPS[1].kind, 'mcp');
+  assert.equal(COMPOSER_GROUPS[2].kind, 'connection');
   assert.doesNotMatch(picker, /agentsam-plugin-previews/);
   assert.doesNotMatch(styles, /agentsam-plugin-previews/);
   assert.match(picker, /--agentsam-plugin-menu-max-height.*menuMaxHeight/);
@@ -230,5 +231,18 @@ test('Code composer environment, execution policy and model effort controls refi
   assert.doesNotMatch(approval, /Session approvals|activityVisible/);
   assert.match(approval, /type ApprovalMode = "ask" \| "auto" \| "custom"/);
   assert.match(picker, /const shown=shownGroups.flatMap\(group=>group.entries\)/);
-  assert.match(picker, /scrollIntoView\(\{block:'nearest'\}\)/);
+  assert.match(picker, /list\.scrollTop\+=item\.bottom-viewport\.bottom/);
+  assert.doesNotMatch(picker, /scrollIntoView\(/);
+});
+
+test('device and Library selection share real attachment staging and capability identities persist into the thread',()=>{
+  const store=read('frontend/src/lib/work/store.ts');
+  const thread=read('frontend/src/components/workbench/thread.tsx');
+  const library=read('frontend/src/components/workbench/composer-library-picker.tsx');
+  assert.match(composer,/onAttach=\{onFiles\}/);
+  assert.match(library,/await onAttach\(files\)/);
+  assert.match(library,/attached < files.length/);
+  assert.match(store,/pendingComposerCapabilities: move\(s.pendingComposerCapabilities\)/);
+  assert.match(store,/capabilities: validCapabilityReferences\(m.metadata\?\.capabilities\)/);
+  assert.match(thread,/aria-label="Referenced capabilities"/);
 });

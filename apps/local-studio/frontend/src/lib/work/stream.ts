@@ -1,3 +1,6 @@
+import { loadComposerCatalog, loadComposerSkill, projectComposerSkills } from "../../../agentsam/plugins";
+import { MAX_CHAT_WIRE_CONTENT_CHARS } from "@/lib/content/chat-limits";
+import { validCapabilityReferences, type ComposerCapabilityReference } from "./composer-capability-reference";
 import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
 import { WORKERS_AI_VISION_MODEL_IDS } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
@@ -41,7 +44,7 @@ async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal):
 }
 
 export async function streamChat(opts: {
-  messages: Array<Pick<ChatMessage, "role" | "content"> & { attachments?: ChatAttachmentReference[] }>;
+  messages: Array<Pick<ChatMessage, "role" | "content"> & { attachments?: ChatAttachmentReference[]; capabilities?: ComposerCapabilityReference[] }>;
   accountId?: string;
   chatId?: string;
   surface: StudioChatSurface;
@@ -83,6 +86,33 @@ export async function streamChat(opts: {
   // Save only a candidate from the original user text, not attachment contents,
   // model output, or the rehydrated prompt. Replays use the same idempotency key.
   const latestUser=[...opts.messages].reverse().find(message=>message.role==='user');
+  const selected=validCapabilityReferences(latestUser?.capabilities);
+  let selectionContext = '';
+  if (selected.length) {
+    const skillsRequested = selected.filter(reference=>reference.kind==='skill');
+    const needsCatalog = selected.some(reference=>reference.kind!=='skill');
+    const [catalog, skills] = await Promise.all([
+      needsCatalog ? loadComposerCatalog(opts.signal) : Promise.resolve([]),
+      Promise.all(skillsRequested.map(reference=>loadComposerSkill(reference.id.slice("skill:".length),opts.signal))),
+    ]);
+    const entries=[...catalog,...projectComposerSkills(skills)];
+    const context:string[]=[];
+    for(const reference of selected){
+      const entry=entries.find(item=>item.id===reference.id&&item.kind===reference.kind&&item.ready&&item.action.type==='mention');
+      if(!entry)throw new Error('The selected capability is no longer available: '+reference.label+'. Reconnect or select it again.');
+      if(entry.kind==='skill'){
+        const skill=skills.find(item=>'skill:'+item.id===entry.id);
+        if(!skill?.content)throw new Error('The selected skill has no current instructions: '+entry.label);
+        context.push('[Explicitly selected account skill '+JSON.stringify({id:skill.id,name:skill.name,version:skill.version})+']\n'+skill.content);
+      }else if(entry.kind==='connection'){
+        context.push('[User-selected connected service '+JSON.stringify({id:entry.id,label:entry.label})+']. Discover authorized tools using connected_tools_search with query '+JSON.stringify(entry.pluginKey||entry.label)+'. Selection is not approval.');
+      }else{
+        context.push('[User-selected connected capability '+JSON.stringify({id:entry.id,label:entry.label,plugin_key:entry.pluginKey})+']. Discover its authorized tools using connected_tools_search with plugin_key '+JSON.stringify(entry.pluginKey||'')+' and use only returned tools. Selection is not approval.');
+      }
+    }
+    if(opts.runMode==='ask'||opts.runMode==='plan') context.push('Honor the selected '+opts.runMode+' mode; do not claim a connected operation was executed when execution is unavailable.');
+    selectionContext=context.join('\n\n');
+  }
   if (opts.accountId && latestUser && !opts.signal.aborted) {
     const candidate=await studioMemoryCandidate(latestUser.content).catch(()=>null);
     if (candidate) {
@@ -110,6 +140,23 @@ export async function streamChat(opts: {
   // Workers AI text models cannot consume image payloads. Convert their image
   // attachments to Markdown descriptions; preserve direct image input for the
   // two curated vision-capable Workers AI models.
+  const localCode=!opts.cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode);
+  // The native CLI reads the byte-identical original files from its paired
+  // machine instead of accepting model vision data URLs.
+  if(localCode && opts.codeProject){
+    if(selected.some(ref=>ref.kind!=='skill'))throw new Error('Connected plugin dispatch is not wired into this local CLI lane yet. Use Work in Agent mode or an authorized cloud Code environment for the selected plugin.');
+    emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
+    const memoryContext=opts.accountId && latestUser?.content
+      ? await retrieveDesktopMemoryContext(latestUser.content,opts.signal):[];
+    const memoryMessage=buildStudioMemorySystemMessage(memoryContext);
+    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...opts.messages.map(message=>({
+      role:message.role,content:[message.content,message===latestUser?selectionContext:''].filter(Boolean).join('\n\n'),attachments:message.attachments,
+    }))];
+    const output=await runLocalCodeAgent({project:opts.codeProject,accountId:opts.accountId,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
+    if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
+    opts.onDelta(output);
+    return output;
+  }
   const convertWorkersAIImages = opts.provider === "cloudflare"
     && !WORKERS_AI_VISION_MODEL_IDS.includes(opts.model_id);
   const modelMessages = await Promise.all(opts.messages.map(async (m) => {
@@ -121,27 +168,15 @@ export async function streamChat(opts: {
       ? attachments.filter((attachment) => attachment.kind !== "image")
       : attachments;
     const images = await resolveChatImages(imageAttachments, opts.accountId || '');
+    const content=[m.content, m===latestUser?selectionContext:'', originalFiles].filter(Boolean).join('\n\n');
+    if(content.length>MAX_CHAT_WIRE_CONTENT_CHARS)throw new Error('Selected skill instructions and file context exceed the message limit. Select fewer capabilities or files.');
     return { role: m.role,
-      content: originalFiles ? [m.content, originalFiles].filter(Boolean).join('\n\n') : m.content,
+      content,
       ...(images.length ? { images } : {}),
     };
   }));
 
   const cloudRepo = opts.cloudRepo ?? null;
-  // The Code surface invokes the existing agentic CLI loop for an authorized
-  // local workspace. A failed local execution must never look like a chat reply.
-  if(!cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
-    emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
-    const latestUserText=[...modelMessages].reverse().find(message=>message.role==="user")?.content;
-    const memoryContext=opts.accountId && typeof latestUserText==="string" && !modelMessages.some(message=>message.images?.length)
-      ? await retrieveDesktopMemoryContext(latestUserText,opts.signal) : [];
-    const memoryMessage=buildStudioMemorySystemMessage(memoryContext);
-    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...modelMessages];
-    const output=await runLocalCodeAgent({project:opts.codeProject,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
-    if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
-    opts.onDelta(output);
-    return output;
-  }
   const requestBody = {
     messages: modelMessages,
     surface: opts.surface,

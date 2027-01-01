@@ -1,10 +1,11 @@
 /** Model-facing discovery over the existing authenticated plugin runtime.
  * No new grants, credentials, execution policy, or persisted registry.
  */
-export async function searchConnectedAgentTools(runtime, query, authorize = async () => true) {
+export async function searchConnectedAgentTools(runtime, query, authorize = async () => true, pluginKey = null) {
   const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   const candidates = [];
   for (const tool of runtime.tools) {
+    if (pluginKey !== null && tool.plugin_key !== pluginKey) continue;
     const text = [tool.tool_key, tool.plugin_key, tool.capability_key, tool.display_name, tool.description,
       ...(Array.isArray(tool.intent_tags) ? tool.intent_tags : [])].join(' ').toLowerCase();
     const score = terms.reduce((n, term) => n + Number(text.includes(term)), 0);

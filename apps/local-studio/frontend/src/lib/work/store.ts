@@ -2,6 +2,7 @@ import type { CloudRepo } from "./repo-tools";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
+import { addCapabilityReference, validCapabilityReferences, type ComposerCapabilityReference } from "./composer-capability-reference";
 import type { ChatAttachmentReference } from "@/lib/content/chat-images";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { titleFromText, uid } from "@/lib/utils";
@@ -228,6 +229,9 @@ type WorkState = {
   drafts: Record<string, string>;
   draftCreationSkills: Record<string, CreationSkill>;
   pendingComposerAttachments: Record<string, ComposerAttachment[]>;
+  pendingComposerCapabilities: Record<string, ComposerCapabilityReference[]>;
+  addComposerCapability: (targetId:string, reference:ComposerCapabilityReference) => void;
+  removeComposerCapability: (targetId:string, id:string) => void;
   pendingAnnotations: Record<string, PendingAnnotation[]>;
   sidebarOpen: boolean;
   mobileNavOpen: boolean;
@@ -328,7 +332,7 @@ type WorkState = {
     targetId: string,
     targetKind: "chat" | "side",
     text?: string,
-    context?: { projectId?: string; modelSelection?: StudioModelSelection; runMode?: AgentRunMode; queuedAnnotations?: PendingAnnotation[]; queuedCreationSkill?: CreationSkill; attachments?: ChatAttachmentReference[] },
+    context?: { projectId?: string; modelSelection?: StudioModelSelection; runMode?: AgentRunMode; queuedAnnotations?: PendingAnnotation[]; queuedCreationSkill?: CreationSkill; attachments?: ChatAttachmentReference[]; accountId?: string; capabilities?: ComposerCapabilityReference[] },
   ) => Promise<void>;
   stop: (id: string) => void;
   removeFollowup: (id: string) => void;
@@ -456,6 +460,7 @@ export const useWorkStore = create<WorkState>()(
       hydrated: false,
       ...ensureShape(undefined),
       pendingComposerAttachments: {},
+      pendingComposerCapabilities: {},
       pendingAnnotations: {},
       mobileNavOpen: false,
       settingsOpen: false,
@@ -563,6 +568,12 @@ export const useWorkStore = create<WorkState>()(
         const { [id]: _removed, ...rest } = s.draftCreationSkills;
         return { draftCreationSkills: rest };
       }),
+      addComposerCapability: (id, reference) => set(s=>({
+        pendingComposerCapabilities:{...s.pendingComposerCapabilities,[id]:addCapabilityReference(s.pendingComposerCapabilities[id]??[],reference)},
+      })),
+      removeComposerCapability: (id, referenceId) => set(s=>({
+        pendingComposerCapabilities:{...s.pendingComposerCapabilities,[id]:(s.pendingComposerCapabilities[id]??[]).filter(item=>item.id!==referenceId)},
+      })),
       setPendingComposerAttachments: (id, next) => set((s) => ({
         pendingComposerAttachments: {
           ...s.pendingComposerAttachments,
@@ -610,7 +621,7 @@ export const useWorkStore = create<WorkState>()(
       setActiveChat: (id) => set({ activeChatId: id, navView: "chats" }),
       startChat: () => {
         const current = get().chats.find((t) => t.id === get().activeChatId);
-        if (current && current.messages.length === 0 && !get().drafts[current.id]?.trim() && !get().draftCreationSkills[current.id] && !get().pendingComposerAttachments[current.id]?.length && !get().pendingAnnotations[current.id]?.length && (current.title === "New chat" || current.title === "New session")) {
+        if (current && current.messages.length === 0 && !get().drafts[current.id]?.trim() && !get().draftCreationSkills[current.id] && !get().pendingComposerAttachments[current.id]?.length && !get().pendingComposerCapabilities[current.id]?.length && !get().pendingAnnotations[current.id]?.length && (current.title === "New chat" || current.title === "New session")) {
           return current.id;
         }
         const chat = newChat({ projectId: get().activeProjectId });
@@ -678,11 +689,12 @@ export const useWorkStore = create<WorkState>()(
           const payload = history
             .filter((m) => m.id !== assistantId && (
             m.content.trim() || (Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0) ||
-              (Array.isArray(m.metadata?.annotations) && m.metadata.annotations.length > 0)
+              (Array.isArray(m.metadata?.annotations) && m.metadata.annotations.length > 0) || validCapabilityReferences(m.metadata?.capabilities).length > 0
           ))
             .slice(-16)
             .map((m) => ({
             role: m.role, content: m.content + formatCreationSkill(m.metadata?.creationSkill) + formatAnnotationContext(m.metadata?.annotations),
+            capabilities: validCapabilityReferences(m.metadata?.capabilities),
             attachments: Array.isArray(m.metadata?.attachments)
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
@@ -1276,6 +1288,7 @@ export const useWorkStore = create<WorkState>()(
             drafts: move(s.drafts),
             draftCreationSkills: move(s.draftCreationSkills),
             pendingComposerAttachments: move(s.pendingComposerAttachments),
+            pendingComposerCapabilities: move(s.pendingComposerCapabilities),
             pendingAnnotations: move(s.pendingAnnotations),
             runModes: move(s.runModes),
             goals: move(s.goals),
@@ -1304,8 +1317,12 @@ export const useWorkStore = create<WorkState>()(
         const fromQueue = context?.queuedAnnotations !== undefined;
         const annotations = context?.queuedAnnotations ?? state.pendingAnnotations[targetId] ?? [];
         const creationSkill = fromQueue ? context?.queuedCreationSkill : state.draftCreationSkills[targetId];
-        const draft = (text ?? state.drafts[targetId] ?? "").trim() || (annotations.length ? 'Review selected annotation' : '');
-        if (!draft && !pendingAttachments.length && !annotations.length) return;
+        const capabilities = validCapabilityReferences(context?.capabilities);
+        const draft = (text ?? state.drafts[targetId] ?? "").trim() || (annotations.length ? 'Review selected annotation' : capabilities.length && !pendingAttachments.length ? 'What can I do with the selected capabilities?' : '');
+        // Attachments and structured capability selections are not replayable by
+        // the legacy text-only queue. Leave them on the draft rather than losing them.
+        if ((pendingAttachments.length || capabilities.length) && (state.streamingIds.includes(targetId) || isOffline())) return;
+        if (!draft && !pendingAttachments.length && !annotations.length && !capabilities.length) return;
         // Preserve unsent annotations rather than losing their context in an offline/queued turn.
         if (annotations.length && isOffline()) return;
         // A chat turn is not a durable goal. Goals are created explicitly via
@@ -1391,14 +1408,22 @@ export const useWorkStore = create<WorkState>()(
           role: "user",
           content: draft.slice(0, 12000),
           createdAt: Date.now(),
-          ...((pendingAttachments.length || annotations.length || creationSkill) ? { metadata: {
+          ...((pendingAttachments.length || annotations.length || creationSkill || capabilities.length) ? { metadata: {
             ...(creationSkill ? { creationSkill } : {}),
             ...(pendingAttachments.length ? { attachments: pendingAttachments } : {}),
+            ...(capabilities.length ? { capabilities } : {}),
             ...(annotations.length ? { annotations } : {}),
           } } : {}),
         };
         if (annotations.length && !fromQueue) get().setPendingAnnotations(targetId, []);
         if (creationSkill && !fromQueue) get().removeCreationSkill(targetId);
+        if (capabilities.length) set(s=>({pendingComposerCapabilities:{...s.pendingComposerCapabilities,[targetId]:(s.pendingComposerCapabilities[targetId]??[]).filter(item=>!capabilities.some(ref=>ref.id===item.id))}}));
+        if (pendingAttachments.length) {
+          const consumed = new Set(pendingAttachments.map(ref => ref.id));
+          const staged = get().pendingComposerAttachments[targetId] ?? [];
+          for (const ref of staged) if (consumed.has(ref.id) && ref.previewUrl) URL.revokeObjectURL(ref.previewUrl);
+          get().setPendingComposerAttachments(targetId, items => items.filter(ref => !consumed.has(ref.id)));
+        }
         const assistantId = uid();
         const assistantMsg: ChatMessage = {
           id: assistantId,
@@ -1489,11 +1514,12 @@ export const useWorkStore = create<WorkState>()(
         const payload = history
           .filter((m) => m.id !== assistantId && (
             m.content.trim() || (Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0) ||
-              (Array.isArray(m.metadata?.annotations) && m.metadata.annotations.length > 0)
+              (Array.isArray(m.metadata?.annotations) && m.metadata.annotations.length > 0) || validCapabilityReferences(m.metadata?.capabilities).length > 0
           ))
           .slice(-16)
           .map((m) => ({
             role: m.role, content: m.content + formatCreationSkill(m.metadata?.creationSkill) + formatAnnotationContext(m.metadata?.annotations),
+            capabilities: validCapabilityReferences(m.metadata?.capabilities),
             attachments: Array.isArray(m.metadata?.attachments)
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
@@ -1594,7 +1620,7 @@ export const useWorkStore = create<WorkState>()(
           let sawDelta = false;
           await streamChat({
             messages: payload,
-            accountId: pendingBag?.accountId || "",
+            accountId: context?.accountId || pendingBag?.accountId || "",
             chatId: targetId,
             surface: targetKind,
             runMode: turnMode,

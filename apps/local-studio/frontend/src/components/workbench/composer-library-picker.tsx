@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import "./composer-library.css";
 import { Box, Check, FileText, Film, FolderOpen, Image as ImageIcon, Paperclip, Search, X } from 'lucide-react';
 import { classifyAsset, formatBytes, guessMime, previewUrl, providerLabel, providerOf, type MediaAsset, type MediaKind } from '@/components/media/media-utils';
-import { acceptsChatFile, MAX_CHAT_FILE_BYTES, MAX_CHAT_IMAGE_BYTES } from '@/lib/content/chat-images';
+import { acceptsChatFile, maxChatFileBytes, isVisionChatImage, MAX_CHAT_IMAGE_BYTES } from '@/lib/content/chat-images';
 import { IconAction } from '@/components/ui/icon-action';
 
 type LibraryFilter = 'all' | 'image' | 'video' | 'model' | 'file';
@@ -25,10 +25,10 @@ function mimeFor(asset: MediaAsset): string {
 function canAttach(asset: MediaAsset): boolean {
   const mime = mimeFor(asset);
   const size = Number(asset.size_bytes || 0);
-  if (['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
+  if (isVisionChatImage({name:asset.filename||'',type:mime,size})) {
     return !size || size <= MAX_CHAT_IMAGE_BYTES;
   }
-  return acceptsChatFile(asset.filename || '', mime) && (!size || size <= MAX_CHAT_FILE_BYTES);
+  return acceptsChatFile(asset.filename || '', mime) && (!size || size <= maxChatFileBytes({name:asset.filename||'',type:mime}));
 }
 
 function kindLabel(kind: MediaKind): string {
@@ -47,7 +47,7 @@ function AssetGlyph({ kind }: { kind: MediaKind }) {
 
 /** Select owner-authorized library assets; download original bytes before staging conversation attachments. */
 export function ComposerLibraryPicker({ open, onClose, onAttach }: {
-  open: boolean; onClose: () => void; onAttach: (files: File[]) => Promise<void>;
+  open: boolean; onClose: () => void; onAttach: (files: File[]) => Promise<number>;
 }) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [query, setQuery] = useState('');
@@ -216,12 +216,13 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
-        const type = blob.type || mimeFor(asset);
+        const type = !blob.type || blob.type === "application/octet-stream" ? mimeFor(asset) : blob.type;
         const name = asset.filename || 'library-file';
-        const isChatImage = ['image/png', 'image/jpeg', 'image/webp'].includes(type);
-        if (isChatImage && blob.size > MAX_CHAT_IMAGE_BYTES) throw new Error('image exceeds 5 MB');
-        if (!isChatImage && (!acceptsChatFile(name, type) || blob.size > MAX_CHAT_FILE_BYTES)) {
-          throw new Error('file type is unsupported or exceeds 20 MB');
+        if (!blob.size) throw new Error('original file is empty');
+        if (mimeFor(asset)==='image/gif' && type!=='image/gif') throw new Error('original GIF was not returned by the library');
+        const isChatImage = isVisionChatImage({name,type,size:blob.size});
+        if (!isChatImage && (!acceptsChatFile(name, type) || blob.size > maxChatFileBytes({name,type}))) {
+          throw new Error('file exceeds the supported size limit');
         }
         files.push(new File([blob], name, { type }));
       } catch (cause) {
@@ -229,10 +230,11 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
       }
     }
     try {
-      if (files.length) await onAttach(files);
+      const attached = files.length ? await onAttach(files) : 0;
+      if (attached < files.length) failures.push((files.length-attached)+" file(s) could not be staged.");
       if (failures.length) {
-        setError(`Attached ${files.length} file(s). ${failures.slice(0, 3).join(' · ')}`);
-        if (files.length) setSelectedIds(new Set());
+        setError(`Attached ${attached} file(s). ${failures.slice(0, 3).join(' · ')}`);
+        if (attached) setSelectedIds(new Set());
       } else {
         onClose();
       }
