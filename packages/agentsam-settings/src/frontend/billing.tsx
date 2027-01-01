@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SettingsBillingSnapshot, SettingsHost } from "../contracts/index";
+import type { SettingsCredits } from "../contracts/billing";
 import { safeBillingUrl } from "../contracts/billing";
 
 /** Do not invent USD when the billing provider omitted currency. */
@@ -106,9 +107,8 @@ import { AGENTSAM_PLANS, AGENTSAM_TOKEN_TOPUPS, AGENTSAM_TRIAL, AI_USAGE_MARKUP_
 
 /** Remastered plan picker. Download/install/account free; upsell in-app only.
  * Checkout placeholder is truthful: disabled until Stripe checkout wiring lands. */
-export function SettingsPlansPanel() {
+export function SettingsPlansPanel({ host }: { host?: SettingsHost }) {
   const [selected, setSelected] = usePlanState<string>("basic");
-  const [topup, setTopup] = usePlanState<string>("topup-20");
   return <section aria-label="AgentSam plans" className="space-y-4">
     <div><h2 className="text-sm font-semibold text-foreground">Plans</h2>
       <p className="mt-1 text-xs text-muted-foreground">Download, install and account are free. {AGENTSAM_TRIAL.trialDays} days free, then ${AGENTSAM_TRIAL.introMonthlyUsd}/month for {AGENTSAM_TRIAL.introMonths} months, then your plan. AI usage billed at provider cost + {AI_USAGE_MARKUP_PERCENT}%.</p></div>
@@ -121,17 +121,65 @@ export function SettingsPlansPanel() {
         <span className="mt-2 block text-xs leading-5 text-muted-foreground">{plan.blurb}</span>
       </button>)}
     </div>
-    <div><h3 className="text-sm font-semibold text-foreground">Buy additional AI usage</h3>
-      <p className="mt-1 text-xs text-muted-foreground">A license for additional AI usage. Not money, stored value, or a gift card.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Choose a top-up">
-        {AGENTSAM_TOKEN_TOPUPS.map(t => <button key={t.id} type="button" role="radio" aria-checked={topup === t.id}
-          onClick={() => setTopup(t.id)} className={`rounded-lg border p-3 text-left ${topup === t.id ? "border-foreground" : "border-border"}`}>
-          <strong className="text-sm text-foreground">${t.usd}</strong>
-          <span className="block text-xs text-muted-foreground">{t.label}</span></button>)}
-      </div></div>
+    <SettingsCreditsPanel host={host} />
     <button type="button" disabled={!CHECKOUT_LIVE} aria-disabled={!CHECKOUT_LIVE}
       className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">
       {CHECKOUT_LIVE ? "Continue to checkout" : "Checkout not live yet — no charge will be made"}
     </button>
   </section>;
+}
+
+/** One-time AI credit packs. The host verifies the price and grants credits after payment. */
+export function SettingsCreditsPanel({ host }: { host?: SettingsHost }) {
+  const [topup, setTopup] = usePlanState<string>("topup-20");
+  const [credits, setCredits] = useState<SettingsCredits | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [appCode, setAppCode] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    host?.readCredits?.().then(result => { if (!cancelled) setCredits(result); })
+      .catch(() => { if (!cancelled) setCredits(null); });
+    return () => { cancelled = true; };
+  }, [host]);
+  const canBuy = Boolean(credits?.checkoutEnabled && host?.buyCredits);
+
+  async function run(work: () => Promise<void>, failure: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try { await work(); }
+    catch { setError(failure); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="space-y-3">
+    <div><h3 className="text-sm font-semibold text-foreground">Buy additional AI usage</h3>
+      <p className="mt-1 text-xs text-muted-foreground">A license for additional AI usage. Not money, stored value, or a gift card.</p>
+      {credits && <p className="mt-1 text-xs text-foreground">{credits.credits.toLocaleString()} credits available</p>}
+    </div>
+    <div className="grid gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Choose a top-up">
+      {AGENTSAM_TOKEN_TOPUPS.map(t => <button key={t.id} type="button" role="radio" aria-checked={topup === t.id}
+        onClick={() => setTopup(t.id)} className={`rounded-lg border p-3 text-left ${topup === t.id ? "border-foreground" : "border-border"}`}>
+        <strong className="text-sm text-foreground">${t.usd}</strong>
+        <span className="block text-xs text-muted-foreground">{t.label}</span></button>)}
+    </div>
+    {error && <p role="alert" className="rounded-md border border-destructive/40 p-3 text-xs text-foreground">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={!canBuy || busy}
+        onClick={() => run(() => host!.buyCredits!(topup), "Checkout could not be opened. You have not been charged.")}
+        className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">
+        {canBuy ? "Buy credits" : "Credit checkout is not available yet"}
+      </button>
+      {credits?.appLinkingEnabled && host?.createStripeAppCode && <button type="button" disabled={busy}
+        onClick={() => run(async () => setAppCode((await host.createStripeAppCode!()).code), "Could not create a code. Try again.")}
+        className="min-h-11 rounded-md border border-border px-4 text-sm font-medium text-foreground">
+        Create Stripe app code
+      </button>}
+    </div>
+    {appCode && <div className="rounded-lg border border-border p-3">
+      <p className="text-xs text-muted-foreground">Paste this into the AgentSam tab of the Stripe app within 10 minutes. It works once, and lets that Stripe account use your credits.</p>
+      <code className="mt-2 block select-all break-all text-xs text-foreground">{appCode}</code>
+    </div>}
+  </div>;
 }

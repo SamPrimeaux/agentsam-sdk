@@ -471,6 +471,30 @@ async function openAccountBillingPortal(){
   window.location.assign(target);
 }
 
+async function readAccountCredits(){
+  const raw=await billingGet("/api/billing/credits") as Record<string,unknown>;
+  if(typeof raw.balance_cents!=="number"||typeof raw.credits!=="number")throw new Error("billing_invalid_response");
+  return {balanceCents:raw.balance_cents,credits:raw.credits,
+    checkoutEnabled:raw.checkout_enabled===true,appLinkingEnabled:raw.app_linking_enabled===true};
+}
+async function billingPost(path:string,body:unknown):Promise<Record<string,unknown>>{
+  const response=await fetch(path,{method:"POST",credentials:"same-origin",
+    headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)});
+  if(!response.ok)throw new Error("billing_request_failed");
+  return response.json() as Promise<Record<string,unknown>>;
+}
+async function buyAccountCredits(pack:string){
+  const payload=await billingPost("/api/billing/credits/checkout",{pack});
+  const target=safeBillingUrl(typeof payload.checkout_url==="string"?payload.checkout_url:null);
+  if(!target)throw new Error("billing_checkout_invalid_url");
+  window.location.assign(target);
+}
+async function createAccountStripeAppCode(){
+  const payload=await billingPost("/api/billing/stripe-app/link-code",{});
+  if(typeof payload.code!=="string"||typeof payload.expires_at!=="number")throw new Error("billing_invalid_response");
+  return {code:payload.code,expiresAt:payload.expires_at};
+}
+
 type StudioSkillApiRecord = {
   id:string;name:string;description:string;trigger:string;content:string;readOnly?:boolean;
 };
@@ -879,6 +903,9 @@ export const localStudioSettingsHost: SettingsHost = {
   ...themeManagement,
   readBilling: readAccountBilling,
   openBillingPortal: openAccountBillingPortal,
+  readCredits: readAccountCredits,
+  buyCredits: buyAccountCredits,
+  createStripeAppCode: createAccountStripeAppCode,
   async capabilities() {
     return describeHostCapabilities(localStudioSettingsHost);
   },

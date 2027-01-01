@@ -135,7 +135,7 @@
     }
   ],
   "name_allow": [
-    "packages/agentsam-stripe",
+    "packages/agentsam-payments",
     "packages/agentsam-cloudflare-images",
     "packages/agentsam-cloudflare-images/*",
     "packages/connectors/cfoa",
