@@ -336,6 +336,7 @@ jobs:
       - name: Verify Worker type safety and runtime protocol
         run: |
           npm --prefix apps/local-studio/backend run typecheck
+          npm --prefix apps/local-studio run typecheck:worker
           node --test packages/runtime-protocol/tests/*.test.mjs packages/agentsam-vault/tests/oauth-resolver.test.mjs
 
       - name: Verify account-owned AgentSam avatar preference

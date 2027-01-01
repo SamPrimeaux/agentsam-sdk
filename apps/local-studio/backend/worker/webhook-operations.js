@@ -4,7 +4,7 @@ import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./
 import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent, stripeEventDetails } from "./provider-webhook-consumers.js";
 import Stripe from "stripe";
-import { answerStripeAgentHook, isStripeAgentHook } from "./stripe-agent-hooks.js";
+import { answerStripeAgentHook, isStripeAgentHook } from "./stripe-agent-hooks.ts";
 import { verifyStandardWebhookSignature } from "./openai-webhooks.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
