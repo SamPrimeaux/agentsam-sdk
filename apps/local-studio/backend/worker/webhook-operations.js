@@ -4,6 +4,7 @@ import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./
 import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent, stripeEventDetails } from "./provider-webhook-consumers.js";
 import Stripe from "stripe";
+import { answerStripeAgentHook, isStripeAgentHook } from "./stripe-agent-hooks.js";
 import { verifyStandardWebhookSignature } from "./openai-webhooks.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
@@ -896,6 +897,21 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   const eventId=clean(row.signature_algorithm==="standard-webhooks" ? request.headers.get("webhook-id") : payload.id||request.headers.get("x-agentsam-delivery"))||null;
   if (!eventType || eventType.length>100 || (eventId && eventId.length>128)) return reply({ok:false,error:"webhook_payload_invalid"},400);
   const hash=hex(await crypto.subtle.digest("SHA-256",raw));
+  // Agent checkout hooks are answered in this response. The owner opts in by listing the hook on the receiver.
+  if(row.signature_algorithm==="stripe" && isStripeAgentHook(eventType)) {
+    if(!json(row.events_json,[]).includes(eventType))return reply({ok:false,error:"stripe_hook_not_enabled"},409);
+    let answer;
+    try { answer=await answerStripeAgentHook(env.DB,row.account_id,payload); }
+    catch { return reply({ok:false,error:"stripe_hook_unavailable"},503); }
+    // The record is best effort: a failed write must not decline a checkout.
+    try {
+      const recorded=await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,
+        providerEventId:eventId,dedupeKey:id+":"+(eventId||hash),payload:{id:eventId,type:eventType},signatureValid:true,status:"received",retryFailed:true,metadata:{receiver:"stripe-agent-hook"}});
+      if(recorded.id)await updateAgentSamWebhookEvent(env,recorded.id,{accountId:row.account_id,status:answer.status===200?"processed":"failed",metadata:{receiver:"stripe-agent-hook",decision:answer.body.manual_approval_details?.type||null}});
+      await env.DB.prepare("UPDATE agentsam_webhooks SET status='active',last_verified_at_unix=unixepoch(),last_event_at_unix=unixepoch(),updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status IN ('pending','active') AND secret_ref=?").bind(id,row.account_id,row.secret_ref).run();
+    } catch { /* non-fatal */ }
+    return reply(answer.body,answer.status);
+  }
   // Stripe payloads carry customer details, so only the fields hooks use are kept.
   const kept=row.signature_algorithm==="stripe"?{id:eventId,type:eventType,details:stripeEventDetails(payload)}:payload;
   const recorded=await insertAgentSamWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,
