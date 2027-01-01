@@ -1,6 +1,6 @@
 /** Transactional identity messages are rendered in memory, not from executable R2 code.
  * Never put live codes, recipients, or rendered messages in Canvas, R2 or mail logs. */
-export const IDENTITY_EMAIL_TEMPLATE_VERSION = '1.0.0';
+export const IDENTITY_EMAIL_TEMPLATE_VERSION = '1.1.0';
 export const AGENTSAM_EMAIL_MARK = 'https://agentsam.inneranimalmedia.com/brand/agentsam-mark-on-dark.svg';
 export const AGENTSAM_EMAIL_ACCENT = '#82BDCF';
 
@@ -70,6 +70,20 @@ const copyFor = (app) => ({
     detail: 'Device access is limited by the account’s membership and runtime policies. You can review or revoke the connection at any time.',
     footer: 'If you do not recognize this device, revoke its access.', fields: ['deviceName', 'platform', 'accountName', 'occurredAt', 'reference'],
     action: 'Manage devices', success: true,
+  },
+  email_verification_reminder: {
+    subject: `Finish verifying your email for ${app}`, heading: 'Your email verification is waiting', label: 'Setup reminder',
+    intro: 'You opted in to setup reminders and there is still one step waiting for you: verifying your email address.',
+    detail: 'Sign in and request a fresh verification code on the verification screen. This email contains no code or approval token.',
+    footer: 'You can turn off setup reminders on the account setup page. If you did not request an account, ignore this message.',
+    action: 'Review account setup',
+  },
+  onboarding_reminder: {
+    subject: `Continue your ${app} setup`, heading: 'Pick up where you left off', label: 'Setup reminder',
+    intro: 'You opted in to setup reminders. Your required account setup is not finished yet.',
+    detail: 'Return to your account to review the next step. Completed steps are saved, so you do not need to start again.',
+    footer: 'You can turn off setup reminders on the account setup page.',
+    action: 'Review account setup',
   },
   onboarding_completed: {
     subject: `Your ${app} setup is complete`, heading: 'You’re ready to get to work', label: 'Setup complete',

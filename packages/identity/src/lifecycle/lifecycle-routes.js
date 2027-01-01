@@ -3,7 +3,7 @@ import { createAccountLifecycle } from './account-lifecycle.js';
 export const LIFECYCLE_PATHS = Object.freeze([
   '/api/account/verify-email/request', '/api/account/verify-email/confirm',
   '/api/account/invitations', '/api/account/invitations/accept', '/api/account/onboarding',
-  '/auth/verify-email', '/auth/invite',
+  '/auth/verify-email', '/auth/invite', '/auth/onboarding',
 ]);
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'private, no-store' } });
@@ -27,9 +27,16 @@ ${script}</script></body></html>`, {
 }
 
 const verifyPage = () => page('Verify your email', 'Send a code to your email address, then enter it here.',
-  '<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Verification code"><button id="confirm">Verify</button><button id="send">Email me a code</button>',
+  '<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Verification code"><button id="confirm">Verify</button><button id="send">Email me a code</button><p><a href="/auth/onboarding">Setup and email preferences</a></p>',
   `send.onclick=async()=>{const d=await post('/api/account/verify-email/request');say(d,d.verified?'Your email is already verified.':'Check your email for the code.')};
 confirm.onclick=async()=>say(await post('/api/account/verify-email/confirm',{code:code.value}),'Your email is verified.');`);
+
+const onboardingPage = () => page('Your account setup', 'Continue your setup or change whether you receive occasional setup reminders.',
+  '<p id="checkpoint" role="status"></p><a href="/auth/verify-email">Verify your email</a><label style="display:block;margin-top:20px"><input id="reminders" type="checkbox" style="width:auto;margin-right:8px"> Email me up to two setup reminders if I have not finished.</label><button id="save">Save reminder preference</button>',
+  `const reminders=document.getElementById('reminders'),checkpoint=document.getElementById('checkpoint'), save=document.getElementById('save');
+  save.disabled=true;
+  fetch('/api/account/onboarding').then(r=>r.json()).then(d=>{if(!d.ok)throw Error('Unable to load setup');reminders.checked=d.remindersOptIn===true;checkpoint.textContent=d.complete?'Required setup complete.':d.next==='verify_email'?'Verify your email to continue.':'An active account membership is required.';save.disabled=false;}).catch(()=>{checkpoint.textContent='Unable to load setup. Try refreshing.'});
+  save.onclick=async()=>{save.disabled=true;try{say(await post('/api/account/onboarding',{reminders:reminders.checked}),'Preference saved.')}catch{status.textContent='Unable to save preference.'}finally{save.disabled=false}};`);
 
 const invitePage = () => page('Accept your invitation', 'You are accepting with the account you are signed in to.',
   '<button id="accept">Accept invitation</button>',
@@ -47,7 +54,7 @@ export async function handleLifecycleRequest(request, { identity, db, secret, se
       ? Response.redirect(`${url.origin}${loginPath}?next=${encodeURIComponent(path + url.search)}`, 302)
       : json({ ok: false, error: 'session_required' }, 401);
   }
-  if (isPage) return path === '/auth/invite' ? invitePage() : verifyPage();
+  if (isPage) return path === '/auth/invite' ? invitePage() : path === '/auth/onboarding' ? onboardingPage() : verifyPage();
   if (!db?.batch || !secret || !sendEmail) return json({ ok: false, error: 'lifecycle_not_configured' }, 503);
 
   const post = request.method === 'POST';
@@ -63,12 +70,13 @@ export async function handleLifecycleRequest(request, { identity, db, secret, se
   try {
     if (path === '/api/account/onboarding' && request.method === 'GET') result = await lifecycle.onboardingState(userId);
     else if (!post) return json({ ok: false, error: 'method_not_allowed' }, 405);
+    else if (path === '/api/account/onboarding') result = await lifecycle.setOnboardingReminders(userId, body.reminders);
     else if (path === '/api/account/verify-email/request') result = await lifecycle.requestEmailVerification(userId);
     else if (path === '/api/account/verify-email/confirm') result = await lifecycle.confirmEmail(userId, body.code);
     else if (path === '/api/account/invitations/accept') result = await lifecycle.acceptInvitation({ userId, token: body.token });
     else if (path === '/api/account/invitations') {
       result = await lifecycle.createInvitation({
-        actorId: userId, accountId: session.session?.account_id || session.user.default_account_id || userId,
+        actorId: userId, accountId: session.session?.account_id || session.user.default_account_id || null,
         email: body.email, role: body.role, teamId: body.team_id,
       });
     } else return json({ ok: false, error: 'method_not_allowed' }, 405);

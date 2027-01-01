@@ -239,6 +239,7 @@ function isIdentityPath(pathname) {
     IDENTITY_EXACT_PATHS.has(pathname) ||
     pathname.startsWith("/api/auth/") ||
     pathname === "/auth/verify-email" ||
+    pathname === "/auth/onboarding" ||
     pathname === "/auth/invite" ||
     pathname.startsWith("/api/oauth/") ||
     pathname === "/api/account" ||
