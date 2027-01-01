@@ -1,0 +1,88 @@
+# Identity communications — version 1.0.0
+
+The shared identity package owns the renderer. The Worker already sends password
+recovery messages directly through its `EMAIL` binding; this renderer replaces
+their presentation without changing their challenge or provider logic.
+
+## Templates and trusted lifecycle transitions
+
+| Template | Required authoritative fact before sending |
+| --- | --- |
+| signup_verification | A purpose-bound, expiring email-ownership challenge was issued by Identity |
+| email_verification_completed | Identity atomically consumed the challenge and persisted the verified address |
+| account_invitation | An authorized account administrator issued a pending membership invitation |
+| membership_accepted | Identity verified the invited recipient and persisted active membership |
+| mfa_required | Identity created a real sign-in challenge for a registered authenticator |
+| mfa_enabled | Identity committed enrollment of an authenticator |
+| device_connection_requested | A valid enrollment request exists for the correct account and device |
+| device_connected | Device enrollment and authenticated runtime verification have both succeeded |
+| onboarding_completed | All required account setup checkpoints are satisfied, including any required invitations and devices |
+| password_reset, password_reset_completed | Existing password recovery service |
+| security_alert, welcome | Existing identity security and welcome outcomes; welcome requires verified email |
+
+The new kinds are **renderer contracts**, not active authentication endpoints.
+Do not use a Canvas action, an inbound email, a delivered message, a browser flag,
+or a workflow completion as proof of an identity or an authorization grant.
+The current signup route issues a session but is not connected to an email
+challenge sender in `worker-router.js`; adding the templates does not fix that.
+
+## Reuse existing infrastructure
+
+- `agentsam-sdk`: canonical Identity API, same account/membership authority.
+- `CANVAS_WORKFLOW` / `agentsam-canvas-workflows`: existing durable
+  orchestration; do not expose an identity mutation as an arbitrary Canvas tool.
+  Current entrypoint executes account/project-scoped graphs through the
+  registered tool runtime and supports approval waits. It has no trusted
+  identity lifecycle action adapter. Integrate only after those operations
+  exist; do not create or publish a fake successful graph.
+- `EMAIL`: existing Cloudflare transactional sender. Live codes render in
+  memory and are sent directly; never put them in generic communications logs.
+- `COMMUNICATIONS` / `agentsam-communications`: private, versioned reference
+  templates and preview. Runtime code is reviewed and bundled in the Worker,
+  not evaluated from R2. No actual recipients, login URLs, live codes, IPs,
+  secrets, or rendered production emails belong in the template catalog.
+- Existing `agentsam-email-events` queue and DLQ: inbound/provider events.
+  Existing scheduled handler drains communications jobs each minute. Avoid
+  adding duplicate cron triggers or new queues before auditing event routing.
+  Non-secret notifications may be queued only with a durable event ID and a
+  delivery state that can represent an uncertain provider result. At-least-once
+  delivery cannot guarantee exactly-once external email sending. Never retry a
+  potentially successful send blindly.
+- New account/onboarding workflow: start/resume by account + authenticated
+  principal and durable instance ID; check authoritative rows for state;
+  wait for server-side events containing only opaque IDs and version;
+  re-read authority after every wake, retry or expiry; retain explicit
+  pending/verified/declined/expired/failed states and do not mark optional
+  integrations required. No new workflow binding/table yet.
+
+## Integration gates
+
+1. Audit canonical identity, membership invitation, and device-enrollment
+   verification persistence; ensure identity methods are verified independently.
+2. Connect email verification challenge issuance/consumption and membership
+   acceptance to the shared sender using existing stores where suitable.
+3. Wire trusted committed events to a durable Canvas orchestration adapter;
+   keep credentials, MFA secrets and pairing codes out of workflow history.
+4. Verify actual Cloudflare provider acceptance and persistent receipt for a
+   deliberately authorized test recipient. Treat provider acceptance as
+   distinct from inbox delivery or verification.
+5. Test repeat, resume, expired challenge, wrong recipient/account, revoked
+   membership, cross-account devices and late/duplicate events on web,
+   native and CLI.
+
+## Generate generic R2 objects
+
+From the repository root:
+
+```sh
+node packages/identity/scripts/export-identity-email-templates.mjs /tmp/agentsam-identity-templates
+```
+
+Publish the resulting `bundle.json` and `preview.html` under an immutable
+version/content-addressed prefix in the existing communications bucket.
+The export must never be passed to the email service; placeholders are
+not real verification credentials. The preview links point to example.invalid.
+Each template's dynamic details are allowlisted; the runtime renders a CTA only
+for an HTTPS URL matching the originating trusted server-side origin.
+The provided on-dark SVG is accompanied by a visible text wordmark because
+some mail clients block external SVG/images.
