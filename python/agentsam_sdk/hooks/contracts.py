@@ -13,7 +13,7 @@ HOOK_RECEIPT_SCHEMA = "agentsam.hook.receipt.v1"
 HOOK_EVENTS = (
     "session_start", "session_end", "user_prompt_submitted", "user_prompt_transformed",
     "pre_model_use", "post_model_use", "pre_tool_use", "post_tool_use",
-    "post_tool_use_failure", "error_occurred", "agent_stop", "subagent_start", "subagent_stop",
+    "post_tool_use_failure", "error_occurred", "agent_stop", "subagent_start", "subagent_stop", "platform_event",
 )
 PERMISSION_DECISIONS = ("allow", "deny", "ask")
 ERROR_HANDLING_DECISIONS = ("retry", "skip", "abort")

@@ -1,1 +1,2 @@
 protocol/.gitignore
+bindings/rust/target/

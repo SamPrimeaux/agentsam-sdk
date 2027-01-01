@@ -1,0 +1,51 @@
+[
+  {
+    "id": "last-json-line",
+    "script": "cat >/dev/null; printf '%s\\n' diagnostic '{\"additional_context\":\"fixture result\"}'",
+    "timeout_ms": 2000,
+    "max_output_bytes": 4096,
+    "output": {"additional_context":"fixture result"}
+  },
+  {
+    "id": "empty-output",
+    "script": "cat >/dev/null",
+    "timeout_ms": 2000,
+    "max_output_bytes": 4096,
+    "output": null
+  },
+  {
+    "id": "malformed-json",
+    "script": "cat >/dev/null; printf '%s\\n' 'not JSON'",
+    "timeout_ms": 2000,
+    "max_output_bytes": 4096,
+    "error": "hook_command_invalid_json"
+  },
+  {
+    "id": "failed-exit",
+    "script": "cat >/dev/null; printf '%s\\n' diagnostic >&2; exit 7",
+    "timeout_ms": 2000,
+    "max_output_bytes": 4096,
+    "error": "hook_command_failed"
+  },
+  {
+    "id": "deadline",
+    "script": "cat >/dev/null; exec sleep 6",
+    "timeout_ms": 150,
+    "max_output_bytes": 4096,
+    "error": "hook_command_timeout"
+  },
+  {
+    "id": "streaming-output-limit",
+    "script": "cat >/dev/null; exec yes x",
+    "timeout_ms": 2000,
+    "max_output_bytes": 4096,
+    "error": "hook_command_output_limit_exceeded"
+  },
+  {
+    "id": "combined-streams-limit",
+    "script": "cat >/dev/null; printf '%040d' 0; printf '%040d' 0 >&2",
+    "timeout_ms": 2000,
+    "max_output_bytes": 64,
+    "error": "hook_command_output_limit_exceeded"
+  }
+]
