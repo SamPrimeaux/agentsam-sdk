@@ -43,6 +43,7 @@ jobs:
         id: plan
         env:
           CI_RECEIPT_PATH: ${{ runner.temp }}/ci-plan.json
+          CI_EVOLUTION_PATH: ${{ runner.temp }}/ecosystem-evolution.json
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/control-plane.mjs plan
       - name: Retain source and impact plan
@@ -50,7 +51,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: ci-plan
-          path: ${{ runner.temp }}/ci-plan.json
+          path: |
+            ${{ runner.temp }}/ci-plan.json
+            ${{ runner.temp }}/ecosystem-evolution.json
           if-no-files-found: ignore
           retention-days: 14
 

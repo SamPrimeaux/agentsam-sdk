@@ -1,0 +1,14 @@
+{
+  "schema": "agentsam.local.diagnostic.workflow.v1",
+  "workflow_key": "ecosystem-evolution",
+  "display_name": "Ecosystem evolution and delivery reconciliation",
+  "runtime": "local",
+  "revision": 1,
+  "steps": [
+    {"id":"source","operation":"observe-committed-source","depends_on":[]},
+    {"id":"contracts","operation":"fingerprint-repository-contracts","depends_on":["source"]},
+    {"id":"impact","operation":"calculate-consumer-impact","depends_on":["source"]},
+    {"id":"worktrees","operation":"observe-registered-worktrees","depends_on":["source"]},
+    {"id":"reconcile","operation":"reconcile-delivery-evidence","depends_on":["contracts","impact","worktrees"]}
+  ]
+}
