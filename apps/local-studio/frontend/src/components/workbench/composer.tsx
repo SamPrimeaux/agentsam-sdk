@@ -152,7 +152,7 @@ export function Composer({
           if (imageFile) { imageCount += 1; countedImage = true; }
           const visionImage = isVisionChatImage(stagedFile);
           if (visionImage) {
-            const image = await stageChatImage(stagedFile, user?.id || '');
+            const image = await stageChatImage(stagedFile, user?.accountId || user?.id || '');
             if (imageBytes + image.size > MEDIA_LIMITS.image.bytesTotal) throw new Error(`Images in one message can total up to ${Math.round(MEDIA_LIMITS.image.bytesTotal / (1024 * 1024))} MB.`);
             imageBytes += image.size;
             next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
@@ -161,7 +161,7 @@ export function Composer({
           // Keep every supported file as an account-local attachment. Browser-renderable
           // images, video, audio and PDFs also receive a local preview.
           if (imageFile) attachedNonVisionImage = true;
-          const attachment = await stageChatFile(stagedFile, user?.id || '');
+          const attachment = await stageChatFile(stagedFile, user?.accountId || user?.id || '');
           const previewKind = mediaKindForPath(stagedFile.name, stagedFile.type);
           let previewUrl: string | undefined;
           if (previewKind) {
@@ -226,7 +226,7 @@ export function Composer({
       const submittedIds = new Set(submittedAttachments.map((attachment) => attachment.id));
       try {
         const attachments = submittedAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref);
-        const images = await resolveChatImages(attachments, user?.id || "");
+        const images = await resolveChatImages(attachments, user?.accountId || user?.id || "");
         await onSubmit({ text: value.trim(), attachments, images });
         // Preserve anything typed or attached while the operation was being accepted.
         if (useWorkStore.getState().drafts[targetId] === value) setDraft(targetId, "");
@@ -245,7 +245,7 @@ export function Composer({
     }
     const submittedAttachments = [...pendingAttachments];
     void send(targetId, targetKind, undefined, {
-      accountId:user?.id || "",
+      accountId:user?.accountId || user?.id || "",
       capabilities:pendingCapabilities,
       attachments:submittedAttachments.map(({previewUrl:_previewUrl,...ref})=>ref),
     });
@@ -325,7 +325,7 @@ export function Composer({
       if (currentAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
       if (imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
       if (file.size > MAX_CHAT_IMAGE_BYTES) throw new Error('The image exceeds the 5 MB message attachment limit.');
-      const asset = await stageChatImage(file, user?.id || '');
+      const asset = await stageChatImage(file, user?.accountId || user?.id || '');
       setPendingAttachments(items => [...items, { ...asset, previewUrl: URL.createObjectURL(file) }].slice(0,MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
       if (useWorkStore.getState().drafts[targetId] === value) setDraft(targetId, '');
       setImageMode(false);
@@ -620,12 +620,12 @@ export function Composer({
         const submittedIds=new Set(submittedAttachments.map((attachment)=>attachment.id));
         const attachments=submittedAttachments.map(({previewUrl:_previewUrl,...ref})=>ref);
         if(onSubmit){
-          const images=await resolveChatImages(attachments,user?.id||'');
+          const images=await resolveChatImages(attachments,user?.accountId||user?.id||'');
           await onSubmit({text,attachments,images});
           for(const attachment of submittedAttachments)if(attachment.previewUrl)URL.revokeObjectURL(attachment.previewUrl);
           setPendingAttachments((current)=>current.filter((attachment)=>!submittedIds.has(attachment.id)));
         }else{
-          await send(targetId,targetKind,text,{accountId:user?.id||'',attachments,capabilities:pendingCapabilities});
+          await send(targetId,targetKind,text,{accountId:user?.accountId||user?.id||'',attachments,capabilities:pendingCapabilities});
         }
       }} />
     </div>

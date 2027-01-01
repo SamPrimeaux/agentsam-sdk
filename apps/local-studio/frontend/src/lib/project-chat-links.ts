@@ -1,5 +1,5 @@
 import type { WorkHost, WorkProjectChat, WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
-import type { ChatAttachmentReference } from "@/lib/content/chat-images";
+import { isVisionChatImage, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { listAccountChats, patchAccountChatIfPresent } from "@/lib/work/account-chats";
 import { defaultRunModeForTarget, useWorkStore } from "@/lib/work/store";
 
@@ -78,7 +78,7 @@ export const localStudioProjectChats: Pick<
       name: file.name,
       mimeType: file.mimeType,
       size: file.size,
-      kind: file.kind,
+      kind: file.kind === "image" && isVisionChatImage({ name: file.name, type: file.mimeType, size: file.size }) ? "image" : "file",
       source: { type: "remote", attachmentId: file.source.attachmentId, accountId: file.accountId },
       lifetime: "conversation",
     }));

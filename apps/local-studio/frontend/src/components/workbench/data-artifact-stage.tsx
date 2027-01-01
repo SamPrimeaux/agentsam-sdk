@@ -75,7 +75,7 @@ export function DataArtifactStage({tab}: {tab:SideTab}) {
     if (!user?.id) { setError('Sign in before importing data.'); return; }
     setUploading(true);setError('');
     try {
-      const ref=await stageChatFile(file,user.id);
+      const ref=await stageChatFile(file,user.accountId || user.id);
       const chatId=ask();
       useWorkStore.getState().setPendingComposerAttachments(chatId,current=>[...current,ref].slice(-20));
       setFileName(file.name);

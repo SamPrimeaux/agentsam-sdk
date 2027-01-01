@@ -17,7 +17,7 @@ import {
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
-import { MACHINE_TOOL_NAMES, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
+import { MACHINE_TOOL_NAMES, machineToolsForRunMode, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
 import { createToolRoundGuard } from "@inneranimalmedia/agentsam-sdk/agent/tool-round-policy";
 import { createUiToolRuntime } from "./ui-tool-runtime";
 import { CONNECTED_TOOL_NAMES, connectedToolsForRunMode, runConnectedTool } from "./connected-tools";
@@ -193,7 +193,8 @@ export async function streamChat(opts: {
 
   const desktop = isPackagedDesktop();
   const connectedMode = connectedToolsForRunMode(opts.runMode).length > 0 && providerSupportsUiTools(opts.provider);
-  const desktopAccountLoop = desktop && (connectedMode || Boolean(cloudRepo))
+  const attachmentContext = opts.messages.some(m => m.attachments?.length);
+  const desktopAccountLoop = desktop && (connectedMode || Boolean(cloudRepo) || (attachmentContext && providerSupportsUiTools(opts.provider)))
     && await identitySessionExists().catch(() => false);
   if (desktop && !desktopAccountLoop) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -309,7 +310,8 @@ export async function streamChat(opts: {
     ? { cloud_repo: { full_name: cloudRepo.fullName, base: cloudRepo.defaultBranch, branch: repoRuntime.branch } } : {};
   const githubRuntime = !cloudRepo && opts.messages.some(m => m.role === "user" && MENTIONS_GITHUB.test(m.content))
     ? createGithubToolRuntime(opts.chatId ?? "", opts.signal) : null;
-  const hasMachine = !cloudRepo && opts.runMode !== "ask" && await hasEnrolledMachine(opts.signal);
+  const hasMachine = (!cloudRepo || attachmentContext) && opts.runMode !== "ask" && providerSupportsUiTools(opts.provider) && await hasEnrolledMachine(opts.signal, opts.accountId);
+  const offeredMachineTools = new Set(hasMachine ? machineToolsForRunMode(opts.runMode, Boolean(cloudRepo)).map(tool => tool.name) : []);
   const hasConnectedTools = connectedMode && (!desktop || desktopAccountLoop);
   let combined = "";
   for (;;) {
@@ -392,7 +394,11 @@ export async function streamChat(opts: {
     wire = [...wire, { role: "assistant", content: roundText, tool_calls: calls }];
     for (const call of calls) {
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-      const onMachine = MACHINE_TOOL_NAMES.has(call.name);
+      if (MACHINE_TOOL_NAMES.has(call.name) && !offeredMachineTools.has(call.name)) {
+        wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult({ ok: false, error: "machine_tool_not_available_in_this_mode" }) });
+        continue;
+      }
+      const onMachine = offeredMachineTools.has(call.name);
       const onRepo = REPO_TOOL_NAMES.has(call.name) && (repoRuntime ?? githubRuntime);
       const onConnected = hasConnectedTools && CONNECTED_TOOL_NAMES.has(call.name);
       const kind = onConnected ? "connected" : onMachine ? "machine" : onRepo ? "repo" : "viewer";
@@ -400,7 +406,19 @@ export async function streamChat(opts: {
       emitActivity(`tool.${kind}.start`, label, onConnected ? undefined : call.arguments.slice(0, 200));
       const result = onConnected || onMachine ? await runApprovalBoundTool(
         call,
-        exactCall => onConnected ? runConnectedTool(exactCall, opts.signal, opts.chatId) : runMachineTool(exactCall, opts.signal),
+        async exactCall => {
+          if (onConnected) return runConnectedTool(exactCall, opts.signal, opts.chatId);
+          if (exactCall.name === "machine_attachment_materialize") {
+            let args: Record<string, unknown>;
+            try { args = JSON.parse(exactCall.arguments); } catch { return { ok: false, error: "arguments_invalid" }; }
+            if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, error: "arguments_invalid" };
+            const ref = viewerDeps.attachments.find(item => item.id === args.attachment_id);
+            if (!ref || ref.source.type !== "remote" || ref.source.accountId !== opts.accountId)
+              return { ok: false, error: "attachment_not_available_in_account_registry" };
+            return runMachineTool({ ...exactCall, arguments: JSON.stringify({ ...args, attachment_id: ref.source.attachmentId }) }, opts.signal, opts.accountId);
+          }
+          return runMachineTool(exactCall, opts.signal, opts.accountId);
+        },
         { signal: opts.signal, accountId: opts.accountId, kind: onConnected ? "connected" : "machine",
           onWaiting: () => emitActivity("tool.approval.waiting", "Waiting for approval", "Review this action in Approvals.") },
       ) : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);

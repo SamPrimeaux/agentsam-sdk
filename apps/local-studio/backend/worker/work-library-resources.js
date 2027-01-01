@@ -65,7 +65,7 @@ export async function listAccountLibraryResources(db, owner) {
   // Files lists saved resources and provider-owned media. The reusable template catalog
   // (studio_templates) is intentionally separate and is not surfaced as user files.
   const reads = [
-    db.prepare(`SELECT id,name,description,source,project_key,r2_bucket,artifact_type,mime_type,file_size_bytes,updated_at,
+    db.prepare(`SELECT id,name,description,source,project_key,r2_bucket,r2_key,artifact_type,mime_type,file_size_bytes,updated_at,
         thumbnail_r2_key,preview_r2_key,public_url,thumbnail_url,preview_url,is_public,archived_at,metadata_json
       FROM agentsam_artifacts WHERE user_id=? ORDER BY updated_at DESC LIMIT 400`).bind(owner).all(),
     db.prepare(`SELECT a.id,a.filename,a.label,a.mime_type,a.category,a.size,a.thumbnail_url,a.public_url,
@@ -113,7 +113,7 @@ export async function listAccountLibraryResources(db, owner) {
       id:'artifact:'+row.id,name,kind,source:'artifacts',sourceKind,sourceLabel,provider:bucketName === 'artifacts' ? 'agentsam' : 'cloudflare-r2',
       bucketName,projectKey:safe(row.project_key)||null,description:safe(row.description)||null,creativeType,
       mime:safe(row.mime_type)||null,sizeBytes:Number(row.file_size_bytes)||0,
-      providerId:row.id,artifactType:safe(row.artifact_type)||null,sizeLabel:readableSize(row.file_size_bytes),
+      original:row.r2_key ? privateLink : null,providerId:row.id,artifactType:safe(row.artifact_type)||null,sizeLabel:readableSize(row.file_size_bytes),
       ...when(row.updated_at),
       deleted: Boolean(row.archived_at),
       // Render previews by verified stored thumbnail availability, not by the
@@ -176,6 +176,8 @@ export async function listAccountLibraryResources(db, owner) {
       providerId:row.provider_resource_id||row.id,artifactType:safe(row.media_kind)||null,sizeLabel:readableSize(row.size_bytes),
       ...when(row.updated_at),
       preview:kind==='image'?imagePreview:null,
+      original:row.provider === 'r2' && row.object_key && row.bucket_name
+        ? '/api/work/library/media/'+encodeURIComponent(row.id)+'/file' : null,
       open:url,resourceType:'media',durationMs:Number(row.duration_ms)||null,
     };
   });
@@ -258,6 +260,33 @@ export async function serveAccountLibraryFile(env,owner,id,preview=false,options
     'cross-origin-resource-policy':'same-origin',
   };
   return new Response(object.body,{status:200,headers});
+}
+
+/** Resolve registered R2 media using its owner-scoped identity, never its thumbnail or public delivery URL. */
+export async function serveAccountLibraryMediaFile(env, owner, id, options={}) {
+  if (!owner || !env.DB?.prepare || !/^[A-Za-z0-9_-]{1,128}$/.test(id))
+    return Response.json({error:'not_found'},{status:404});
+  const row = await env.DB.prepare(
+    `SELECT m.filename,m.content_type,m.object_key,m.provider_account_id,b.bucket_name
+      FROM media_assets m JOIN r2_buckets b ON b.id=m.bucket_id
+      WHERE m.id=? AND m.created_by_user_id=? AND m.provider='r2' LIMIT 1`
+  ).bind(id,owner).first();
+  if (!row?.object_key || !row?.bucket_name) return Response.json({error:'original_unavailable'},{status:404});
+  const object = await readOauthR2Artifact(env, owner, {
+    r2_bucket:row.bucket_name,
+    metadata_json:JSON.stringify({cloudflare_account_id:row.provider_account_id}),
+  }, row.object_key, '', options);
+  if (object instanceof Response) return object;
+  if (!object?.body) return Response.json({error:'original_unavailable'},{status:404});
+  const name = safe(row.filename || id).replace(/[\r\n"\\]/g,'_').slice(0,100);
+  return new Response(object.body,{headers:{
+    'content-type':'application/octet-stream',
+    'content-disposition':'attachment; filename="'+name+'"',
+    'cache-control':'private, no-store',
+    'x-content-type-options':'nosniff',
+    'content-security-policy':"default-src 'none'",
+    'cross-origin-resource-policy':'same-origin',
+  }});
 }
 
 /** Rename, favorite, and archive the original artifact row. No new registry. */

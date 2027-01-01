@@ -2172,7 +2172,10 @@ export default {
 
     if (url.pathname === "/api/machines/tool") {
       if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
-      const accountId = await sessionAccount();
+      const requestedAccount = request.headers.get(WORKFLOW_ACCOUNT_HEADER);
+      const accountId = requestedAccount
+        ? await resolveStudioAccountIdForUser(env.DB, await sessionUser(), requestedAccount)
+        : await sessionAccount();
       if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
       if (Number(request.headers.get("content-length") || 0) > 1024 * 1024) return json({ ok: false, error: "request_too_large" }, 413);
       // A tool failure is a result the model reads, so it is not an HTTP error.

@@ -1,3 +1,4 @@
+import { getCurrentUserSnapshot } from '@/lib/auth/use-current-user';
 import { MAX_CHAT_FILE_CONTEXT_CHARS } from './chat-limits';
 import { MEDIA_LIMITS, classifyMedia, isImageFile, isTextFile } from "@inneranimalmedia/agentsam-assets-core";
 import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
@@ -5,6 +6,7 @@ import type { WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/con
 
 export type ChatImageReference = {
   id: string;
+  sha256?: string;
   name: string;
   mimeType: string;
   size: number;
@@ -15,6 +17,7 @@ export type ChatImageReference = {
 /** Chat files are account-local references, never content in the message or an unscoped URL. */
 export type ChatFileReference = {
   id: string;
+  sha256?: string;
   name: string;
   mimeType: string;
   size: number;
@@ -159,14 +162,7 @@ export async function stageChatFile(file: File, accountId: string): Promise<Chat
   if (!acceptsChatFile(file.name, file.type)) throw new Error('Unsupported file type: ' + file.name);
   const maxBytes = maxChatFileBytes(file);
   if (!file.size || file.size > maxBytes) throw new Error(`File must be ${Math.round(maxBytes / (1024 * 1024))} MB or smaller.`);
-  const mimeType = file.type || 'application/octet-stream';
-  const { provider } = createIndexedDbContentStorage(accountId);
-  const uploaded = await provider.upload({
-    name: file.name, mime: mimeType, bytes: new Uint8Array(await file.arrayBuffer()),
-  });
-  if (!uploaded.ref) throw new Error('File could not be stored on this device.');
-  return { id: crypto.randomUUID(), name: file.name, mimeType, size: file.size,
-    kind: 'file', source: { type: 'blob', blobId: uploaded.ref }, lifetime: 'conversation' };
+  return stageOriginalAttachment(file, accountId, 'file', file.type || 'application/octet-stream');
 }
 
 export const MAX_PROJECT_CONTEXT_FILES = 20;
@@ -182,6 +178,33 @@ async function projectFileJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({})) as { error?: string } & T;
   if (!response.ok) throw new Error(body.error || `Project file request failed (${response.status}).`);
   return body;
+}
+
+/** Store the unmodified original in the same private attachment registry as project files. */
+async function stageOriginalAttachment<K extends "file" | "image">(
+  file: File, accountId: string, kind: K, mimeType: string,
+): Promise<Extract<ChatAttachmentReference, { kind: K }>> {
+  const form = new FormData();
+  form.append("files", new Blob([file], { type: mimeType }), file.name);
+  const response = await fetch("/api/work/attachments", {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    headers: projectAccountHeaders(accountId), body: form,
+  });
+  const body = await projectFileJson<{ files: Array<{ id: string; accountId: string; name: string; size: number; mimeType: string; sha256: string }> }>(response);
+  const saved = body.files?.[0];
+  if (!saved || saved.accountId !== accountId || saved.size !== file.size || !saved.id || !/^[a-f0-9]{64}$/.test(saved.sha256)) {
+    throw new Error("Attachment upload did not return a verified account-owned original.");
+  }
+  const hash = await digestAttachment(file);
+  if (hash !== saved.sha256) throw new Error("Stored attachment integrity verification failed.");
+  return { id: saved.id, name: saved.name, size: saved.size, mimeType: saved.mimeType,
+    sha256: saved.sha256, kind, source: { type: "remote", attachmentId: saved.id, accountId },
+    lifetime: "conversation" } as Extract<ChatAttachmentReference, { kind: K }>;
+}
+
+async function digestAttachment(blob: Blob): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
+    byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** Upload project context directly to the authenticated Work API: D1 metadata + private R2 bytes. */
@@ -254,20 +277,31 @@ export async function downloadProjectContextFile(file: WorkProjectContextFile): 
 /** Verify the persisted reference before reading; never accept arbitrary model-provided URLs. */
 export async function readChatAttachment(ref: ChatAttachmentReference, accountId: string): Promise<Blob> {
   if (ref.source?.type === "remote") {
+    if (!accountId || ref.source.accountId !== accountId) throw new Error("Attachment belongs to a different account.");
     const response = await fetch(`/api/work/attachments/${encodeURIComponent(ref.source.attachmentId)}/file`, {
       credentials: "same-origin",
       cache: "no-store",
       headers: projectAccountHeaders(ref.source.accountId),
     });
-    if (!response.ok) throw new Error("Could not reopen the remote project attachment.");
+    if (!response.ok) throw new Error("Could not reopen the original attachment.");
     const blob = await response.blob();
-    if (!blob.size || blob.size !== ref.size) throw new Error("The remote attachment size did not match its project record.");
+    if (!blob.size || blob.size !== ref.size) throw new Error("The remote attachment size did not match its record.");
+    const receipt = response.headers.get("x-agentsam-attachment-sha256");
+    if ((ref.sha256 && receipt !== ref.sha256) || (receipt && await digestAttachment(blob) !== receipt))
+      throw new Error("Original attachment integrity verification failed.");
     return blob;
   }
   if (!accountId || ref.source?.type !== "blob" || !ref.source.blobId)
     throw new Error("Sign in to reopen this attached file.");
-  const { provider } = createIndexedDbContentStorage(accountId);
-  const head = await provider.head(ref.source.blobId);
+  let { provider } = createIndexedDbContentStorage(accountId);
+  let head = await provider.head(ref.source.blobId);
+  // Legacy device-local records were scoped by auth user, not account. Only
+  // allow the currently signed-in principal to recover those old originals.
+  const principal = getCurrentUserSnapshot();
+  if (!head && principal?.accountId === accountId && principal.id !== accountId) {
+    provider = createIndexedDbContentStorage(principal.id).provider;
+    head = await provider.head(ref.source.blobId);
+  }
   if (!head || !head.bytes || head.bytes !== ref.size || head.mime !== ref.mimeType)
     throw new Error("File bytes are unavailable or changed. Reattach the original file.");
   const url = provider.deliveryUrl(ref.source.blobId);
@@ -279,7 +313,8 @@ export async function readChatAttachment(ref: ChatAttachmentReference, accountId
 
 /** Convert a persisted attachment or local staged Blob through the shared AGENTSAM_WAI Markdown service. */
 export async function convertChatAttachmentToMarkdown(ref: ChatAttachmentReference, accountId: string): Promise<{ data?: string; tokens?: number | null; truncated?: boolean; error?: string }> {
-  const sourceAccount = ref.source?.type === "remote" ? ref.source.accountId : accountId;
+  const sourceAccount = accountId;
+  if (ref.source?.type === "remote" && ref.source.accountId !== accountId) return { error: "attachment_account_mismatch" };
   if (!sourceAccount) return { error: "account_required" };
   const url = "/api/work/markdown/convert";
   let response: Response;
@@ -357,22 +392,7 @@ export async function stageChatImage(file: File, accountId: string): Promise<Cha
   if (!accountId) throw new Error("Sign in before attaching images.");
   const mimeType = visionImageMime(file);
   if (!mimeType || !isVisionChatImage(file)) throw new Error("Use a PNG, JPEG, WebP, AVIF or SVG image no larger than 5 MB.");
-  const { provider } = createIndexedDbContentStorage(accountId);
-  const uploaded = await provider.upload({
-    name: file.name,
-    mime: mimeType,
-    bytes: new Uint8Array(await file.arrayBuffer()),
-  });
-  if (!uploaded.ref) throw new Error("Image could not be stored on this device.");
-  return {
-    id: crypto.randomUUID(),
-    name: file.name,
-    mimeType,
-    size: file.size,
-    kind: "image",
-    source: { type: "blob", blobId: uploaded.ref },
-    lifetime: "conversation",
-  };
+  return stageOriginalAttachment(file, accountId, "image", mimeType);
 }
 
 export async function resolveChatImages(
@@ -380,7 +400,7 @@ export async function resolveChatImages(
 ): Promise<ChatImagePayload[]> {
   const imageRefs = refs.filter((item): item is ChatImageReference => item.kind === "image");
   if (!imageRefs.length) return [];
-  if (!accountId && imageRefs.every((ref) => ref.source?.type !== "remote")) {
+  if (!accountId) {
     throw new Error("Sign in to reopen this image attachment.");
   }
   if (imageRefs.length > MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error("Send up to 10 images per message.");

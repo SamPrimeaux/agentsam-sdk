@@ -15,10 +15,10 @@ export function ConversationDocumentStage({ tab }: { tab: SideTab }) {
   const resource = tab.attachedResource;
   if (isPending) return <p role="status" className="p-4 text-sm">Opening document…</p>;
   if (!resource) return <p role="status" className="p-4 text-sm">Reopen this document from the conversation.</p>;
-  if (resource.source.type === 'blob' && !user?.id) {
+  if (!user?.id) {
     return <p role="status" className="p-4 text-sm">Sign in to open this document.</p>;
   }
-  const ownerId = resource.source.type === 'remote' ? resource.source.accountId : user?.id ?? '';
+  const ownerId = user?.accountId || user?.id || '';
   const resourceId = resource.source.type === 'remote' ? resource.source.attachmentId : resource.source.blobId;
   return <DocumentReader
     key={JSON.stringify([ownerId, resourceId, resource.size, resource.mimeType])}

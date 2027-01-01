@@ -2,7 +2,7 @@
 import { isArchiveFile, listArchive } from "./archive.ts";
 import { UI_TOOL_NAMES, type UiToolCall, type UiToolResult } from "./ui-tools.ts";
 
-export type RuntimeAttachment = { name: string; mimeType: string; size: number; kind: "image" | "file" };
+export type RuntimeAttachment = { id?: string; name: string; mimeType: string; size: number; kind: "image" | "file" };
 export type UiToolDeps<A extends RuntimeAttachment = RuntimeAttachment> = {
   attachments: A[];
   readAttachment(ref: A): Promise<Uint8Array>;
@@ -14,14 +14,14 @@ export type UiToolDeps<A extends RuntimeAttachment = RuntimeAttachment> = {
 
 type Match<T> = { found: T } | { error: "not_found" | "ambiguous"; candidates: string[] };
 
-function matchByName<T>(items: T[], nameOf: (item: T) => string, wanted: string): Match<T> {
+function matchByName<T>(items: T[], nameOf: (item: T) => string, wanted: string, identityOf = nameOf): Match<T> {
   const key = wanted.trim().toLowerCase();
   const names = items.map(nameOf);
   const exact = items.filter(item => nameOf(item).toLowerCase() === key);
   const pool = exact.length ? exact
     : items.filter(item => { const n = nameOf(item).toLowerCase(); return n.endsWith("/" + key) || n.includes(key); });
   // The same file attached twice is one file, not an ambiguity.
-  const unique = pool.filter((item, index) => pool.findIndex(other => nameOf(other) === nameOf(item)) === index);
+  const unique = pool.filter((item, index) => pool.findIndex(other => identityOf(other) === identityOf(item)) === index);
   if (unique.length === 1) return { found: unique[0] };
   return { error: unique.length ? "ambiguous" : "not_found", candidates: (unique.length ? unique.map(nameOf) : names).slice(0, 20) };
 }
@@ -31,6 +31,7 @@ function parseArgs(raw: string): Record<string, unknown> {
 }
 
 export function createUiToolRuntime<A extends RuntimeAttachment>(deps: UiToolDeps<A>) {
+  const originals = [...new Map(deps.attachments.filter(item => item.id).map(item => [item.id, item])).values()];
   const files = deps.attachments.filter(item => item.kind === "file");
   async function archiveEntries(ref: A) {
     return listArchive(await deps.readAttachment(ref));
@@ -41,17 +42,39 @@ export function createUiToolRuntime<A extends RuntimeAttachment>(deps: UiToolDep
       const args = parseArgs(call.arguments);
       const name = typeof args.name === "string" ? args.name : "";
       const entry = typeof args.entry === "string" && args.entry ? args.entry : undefined;
-      if (!name) return { ok: false, error: "name_required" };
       try {
+        if (call.name === "attachment_list") {
+          const offset = args.offset === undefined ? 0 : Number(args.offset);
+          if (!Number.isSafeInteger(offset) || offset < 0) return { ok: false, error: "offset_invalid" };
+          const page = originals.slice(offset, offset + 10).map(ref => ({ id: ref.id, name: ref.name, mime_type: ref.mimeType, bytes: ref.size }));
+          return { ok: true, attachments: page, total: originals.length,
+            ...(offset + page.length < originals.length ? { next_offset: offset + page.length } : {}) };
+        }
+        if (call.name === "attachment_read") {
+          const ref = originals.find(item => item.id === args.attachment_id);
+          if (!ref) return { ok: false, error: "attachment_not_in_conversation" };
+          const offset = args.offset === undefined ? 0 : Number(args.offset);
+          if (!Number.isSafeInteger(offset) || offset < 0 || offset > ref.size) return { ok: false, error: "offset_invalid" };
+          const encoding = args.encoding ?? "base64";
+          if (encoding !== "base64" && encoding !== "utf8") return { ok: false, error: "encoding_invalid" };
+          const bytes = await deps.readAttachment(ref);
+          if (bytes.byteLength !== ref.size) return { ok: false, error: "attachment_size_mismatch" };
+          const page = bytes.subarray(offset, offset + (encoding === "base64" ? 4096 : 1000));
+          const next = offset + page.length;
+          const content = encoding === "base64" ? btoa(String.fromCharCode(...page)) : new TextDecoder().decode(page);
+          return { ok: true, attachment_id: ref.id, encoding, content, offset, bytes: page.length, total_bytes: bytes.length,
+            ...(next < bytes.length ? { next_offset: next } : {}) };
+        }
+        if (!name) return { ok: false, error: "name_required" };
         if (call.name === "archive_inspect") {
-          const hit = matchByName(files, item => item.name, name);
+          const hit = matchByName(files, item => item.name, name, item => item.id || item.name);
           if (!("found" in hit)) return { ok: false, error: hit.error, available: hit.candidates };
           if (!isArchiveFile(hit.found.name, hit.found.mimeType)) return { ok: false, error: "not_an_archive", name: hit.found.name };
           const { entries, truncated } = await archiveEntries(hit.found);
           return { ok: true, name: hit.found.name, count: entries.length, truncated, entries: entries.slice(0, 200) };
         }
         // file_open: attachments first, then files in the active project.
-        const attachment = matchByName(deps.attachments, item => item.name, name);
+        const attachment = matchByName(deps.attachments, item => item.name, name, item => item.id || item.name);
         if ("found" in attachment) {
           const ref = attachment.found;
           if (entry) {

@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
 import { addCapabilityReference, validCapabilityReferences, type ComposerCapabilityReference } from "./composer-capability-reference";
+import { getCurrentUserSnapshot } from "@/lib/auth/use-current-user";
 import type { ChatAttachmentReference } from "@/lib/content/chat-images";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { titleFromText, uid } from "@/lib/utils";
@@ -1620,7 +1621,7 @@ export const useWorkStore = create<WorkState>()(
           let sawDelta = false;
           await streamChat({
             messages: payload,
-            accountId: context?.accountId || pendingBag?.accountId || "",
+            accountId: getCurrentUserSnapshot()?.accountId || context?.accountId || pendingBag?.accountId || getCurrentUserSnapshot()?.id || "",
             chatId: targetId,
             surface: targetKind,
             runMode: turnMode,
