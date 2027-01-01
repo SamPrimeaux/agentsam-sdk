@@ -13,6 +13,7 @@ await esbuildBuild({
     index: 'src/index.ts',
     appearance: 'src/appearance.ts',
     'contracts/index': 'src/contracts/index.ts',
+    'checkout/index': 'src/checkout/index.ts',
     'frontend/index': 'src/frontend/index.tsx',
     'fixtures/index': 'src/fixtures/index.ts',
   },

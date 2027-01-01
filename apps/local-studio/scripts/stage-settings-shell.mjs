@@ -11,6 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STUDIO_ADMIN_PRERENDERED_ROUTES } from '../shared/studio-admin-routes.mjs';
+import { CHECKOUT_SHELLS } from '../backend/worker/checkout-routes.js';
 
 const studio=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const nitro=(await import(path.join(studio,'.output/server/index.mjs'))).default;
@@ -50,6 +51,18 @@ for (const pathname of studioApps) {
      !html.includes('/assets/') || html.length<2500)
     throw new Error('Studio app SSR shell invalid for '+route+': HTTP '+rendered.status);
   const directory=path.join(studio,'.output/public/studio-app-shell',route);
+  await mkdir(directory,{recursive:true});
+  await writeFile(path.join(directory,'index.html'),html,'utf8');
+}
+// Public pricing/checkout plus the signed-in checkout (see worker/checkout-routes.js).
+for(const [pathname,name] of Object.entries(CHECKOUT_SHELLS)){
+  const rendered=await nitro.fetch(new Request(new URL(pathname,'https://agentsam.inneranimalmedia.com')),{},{
+    waitUntil(){},passThroughOnException(){},
+  });
+  const html=await rendered.text();
+  if(rendered.status!==200 || !html.startsWith('<!DOCTYPE html>') || !html.includes('/assets/'))
+    throw new Error('Checkout SSR shell invalid for '+pathname+': HTTP '+rendered.status);
+  const directory=path.join(studio,'.output/public/studio-public-shell',name);
   await mkdir(directory,{recursive:true});
   await writeFile(path.join(directory,'index.html'),html,'utf8');
 }

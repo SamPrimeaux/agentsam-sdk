@@ -19,6 +19,10 @@
       "types": "./dist/contracts/index.d.ts",
       "import": "./dist/contracts/index.js"
     },
+    "./checkout": {
+      "types": "./dist/checkout/index.d.ts",
+      "import": "./dist/checkout/index.js"
+    },
     "./frontend": {
       "types": "./dist/frontend/index.d.ts",
       "import": "./dist/frontend/index.js"

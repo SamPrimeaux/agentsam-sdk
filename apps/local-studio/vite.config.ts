@@ -466,6 +466,10 @@ export default defineConfig(({ command, isPreview }) => ({
         replacement: resolvePath(settingsSource, "index.ts"),
       },
       {
+        find: /^@inneranimalmedia\/agentsam-settings\/checkout$/,
+        replacement: resolvePath(settingsSource, "checkout/index.ts"),
+      },
+      {
         find: /^@inneranimalmedia\/agentsam-settings\/contracts$/,
         replacement: resolvePath(settingsSource, "contracts/index.ts"),
       },

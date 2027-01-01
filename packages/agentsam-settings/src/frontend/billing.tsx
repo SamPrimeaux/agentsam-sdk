@@ -102,10 +102,10 @@ export function SettingsBillingPanel({ host }: { host: SettingsHost }) {
 }
 
 import { useState as usePlanState } from "react";
-import { AGENTSAM_PLANS, AGENTSAM_TOKEN_TOPUPS, AGENTSAM_TRIAL, AI_USAGE_MARKUP_PERCENT, CHECKOUT_LIVE } from "../contracts/plans";
+import { AGENTSAM_PLANS, AGENTSAM_TOKEN_TOPUPS, AGENTSAM_TRIAL, AI_USAGE_MARKUP_PERCENT } from "../contracts/plans";
 
 /** Remastered plan picker. Download/install/account free; upsell in-app only.
- * Checkout placeholder is truthful: disabled until Stripe checkout wiring lands. */
+ * The checkout page itself owns payment availability messaging. */
 export function SettingsPlansPanel() {
   const [selected, setSelected] = usePlanState<string>("basic");
   const [topup, setTopup] = usePlanState<string>("topup-20");
@@ -129,9 +129,9 @@ export function SettingsPlansPanel() {
           <strong className="text-sm text-foreground">${t.usd}</strong>
           <span className="block text-xs text-muted-foreground">{t.label}</span></button>)}
       </div></div>
-    <button type="button" disabled={!CHECKOUT_LIVE} aria-disabled={!CHECKOUT_LIVE}
-      className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">
-      {CHECKOUT_LIVE ? "Continue to checkout" : "Checkout not live yet — no charge will be made"}
-    </button>
+    <a href={`/admin/checkout?plan=${selected}`}
+      className="flex min-h-11 w-fit items-center rounded-md bg-foreground px-4 text-sm font-medium text-background">
+      Continue to checkout
+    </a>
   </section>;
 }

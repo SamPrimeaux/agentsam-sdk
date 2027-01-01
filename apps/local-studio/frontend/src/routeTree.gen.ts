@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CheckoutRouteImport } from './routes/checkout'
+import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as appsAdminRouteRouteImport } from './routes/(apps)/admin/route'
 import { Route as appsAgentsamRouteImport } from './routes/(apps)/agentsam'
 import { Route as appsAnalyticsRouteImport } from './routes/(apps)/analytics'
@@ -52,6 +54,7 @@ import { Route as appsAdminBuildRouteImport } from './routes/(apps)/admin/build'
 import { Route as appsAdminCadRouteImport } from './routes/(apps)/admin/cad'
 import { Route as appsAdminCampaignsRouteImport } from './routes/(apps)/admin/campaigns'
 import { Route as appsAdminCanvasRouteImport } from './routes/(apps)/admin/canvas'
+import { Route as appsAdminCheckoutRouteImport } from './routes/(apps)/admin/checkout'
 import { Route as appsAdminCliRouteImport } from './routes/(apps)/admin/cli'
 import { Route as appsAdminCmsRouteImport } from './routes/(apps)/admin/cms'
 import { Route as appsAdminCollaborateRouteImport } from './routes/(apps)/admin/collaborate'
@@ -136,6 +139,16 @@ import { Route as appsAdminArtifactsTicketsTicketIdRouteImport } from './routes/
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CheckoutRoute = CheckoutRouteImport.update({
+  id: '/checkout',
+  path: '/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const appsAdminRouteRoute = appsAdminRouteRouteImport.update({
@@ -346,6 +359,11 @@ const appsAdminCampaignsRoute = appsAdminCampaignsRouteImport.update({
 const appsAdminCanvasRoute = appsAdminCanvasRouteImport.update({
   id: '/canvas',
   path: '/canvas',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminCheckoutRoute = appsAdminCheckoutRouteImport.update({
+  id: '/checkout',
+  path: '/checkout',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAdminCliRoute = appsAdminCliRouteImport.update({
@@ -767,6 +785,8 @@ const appsAdminArtifactsTicketsTicketIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/checkout': typeof CheckoutRoute
+  '/pricing': typeof PricingRoute
   '/admin': typeof appsAdminRouteRouteWithChildren
   '/agentsam': typeof appsAgentsamRouteWithChildren
   '/analytics': typeof appsAnalyticsRoute
@@ -808,6 +828,7 @@ export interface FileRoutesByFullPath {
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
+  '/admin/checkout': typeof appsAdminCheckoutRoute
   '/admin/cli': typeof appsAdminCliRoute
   '/admin/cms': typeof appsAdminCmsRoute
   '/admin/collaborate': typeof appsAdminCollaborateRoute
@@ -892,6 +913,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/checkout': typeof CheckoutRoute
+  '/pricing': typeof PricingRoute
   '/agentsam': typeof appsAgentsamRouteWithChildren
   '/analytics': typeof appsAnalyticsRoute
   '/browse': typeof appsBrowseRoute
@@ -927,6 +950,7 @@ export interface FileRoutesByTo {
   '/admin/cad': typeof appsAdminCadRoute
   '/admin/campaigns': typeof appsAdminCampaignsRoute
   '/admin/canvas': typeof appsAdminCanvasRoute
+  '/admin/checkout': typeof appsAdminCheckoutRoute
   '/admin/cli': typeof appsAdminCliRoute
   '/admin/cms': typeof appsAdminCmsRoute
   '/admin/collaborate': typeof appsAdminCollaborateRoute
@@ -1008,6 +1032,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/checkout': typeof CheckoutRoute
+  '/pricing': typeof PricingRoute
   '/(apps)/admin': typeof appsAdminRouteRouteWithChildren
   '/(apps)/agentsam': typeof appsAgentsamRouteWithChildren
   '/(apps)/analytics': typeof appsAnalyticsRoute
@@ -1049,6 +1075,7 @@ export interface FileRoutesById {
   '/(apps)/admin/cad': typeof appsAdminCadRoute
   '/(apps)/admin/campaigns': typeof appsAdminCampaignsRoute
   '/(apps)/admin/canvas': typeof appsAdminCanvasRoute
+  '/(apps)/admin/checkout': typeof appsAdminCheckoutRoute
   '/(apps)/admin/cli': typeof appsAdminCliRoute
   '/(apps)/admin/cms': typeof appsAdminCmsRoute
   '/(apps)/admin/collaborate': typeof appsAdminCollaborateRoute
@@ -1135,6 +1162,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/checkout'
+    | '/pricing'
     | '/admin'
     | '/agentsam'
     | '/analytics'
@@ -1176,6 +1205,7 @@ export interface FileRouteTypes {
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
+    | '/admin/checkout'
     | '/admin/cli'
     | '/admin/cms'
     | '/admin/collaborate'
@@ -1260,6 +1290,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/checkout'
+    | '/pricing'
     | '/agentsam'
     | '/analytics'
     | '/browse'
@@ -1295,6 +1327,7 @@ export interface FileRouteTypes {
     | '/admin/cad'
     | '/admin/campaigns'
     | '/admin/canvas'
+    | '/admin/checkout'
     | '/admin/cli'
     | '/admin/cms'
     | '/admin/collaborate'
@@ -1375,6 +1408,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/checkout'
+    | '/pricing'
     | '/(apps)/admin'
     | '/(apps)/agentsam'
     | '/(apps)/analytics'
@@ -1416,6 +1451,7 @@ export interface FileRouteTypes {
     | '/(apps)/admin/cad'
     | '/(apps)/admin/campaigns'
     | '/(apps)/admin/canvas'
+    | '/(apps)/admin/checkout'
     | '/(apps)/admin/cli'
     | '/(apps)/admin/cms'
     | '/(apps)/admin/collaborate'
@@ -1501,6 +1537,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CheckoutRoute: typeof CheckoutRoute
+  PricingRoute: typeof PricingRoute
   appsAdminRouteRoute: typeof appsAdminRouteRouteWithChildren
   appsAgentsamRoute: typeof appsAgentsamRouteWithChildren
   appsAnalyticsRoute: typeof appsAnalyticsRoute
@@ -1551,6 +1589,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/checkout': {
+      id: '/checkout'
+      path: '/checkout'
+      fullPath: '/checkout'
+      preLoaderRoute: typeof CheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/(apps)/admin': {
@@ -1845,6 +1897,13 @@ declare module '@tanstack/react-router' {
       path: '/canvas'
       fullPath: '/admin/canvas'
       preLoaderRoute: typeof appsAdminCanvasRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/checkout': {
+      id: '/(apps)/admin/checkout'
+      path: '/checkout'
+      fullPath: '/admin/checkout'
+      preLoaderRoute: typeof appsAdminCheckoutRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/admin/cli': {
@@ -2533,6 +2592,7 @@ interface appsAdminRouteRouteChildren {
   appsAdminCadRoute: typeof appsAdminCadRoute
   appsAdminCampaignsRoute: typeof appsAdminCampaignsRoute
   appsAdminCanvasRoute: typeof appsAdminCanvasRoute
+  appsAdminCheckoutRoute: typeof appsAdminCheckoutRoute
   appsAdminCliRoute: typeof appsAdminCliRoute
   appsAdminCmsRoute: typeof appsAdminCmsRoute
   appsAdminCollaborateRoute: typeof appsAdminCollaborateRoute
@@ -2576,6 +2636,7 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminCadRoute: appsAdminCadRoute,
   appsAdminCampaignsRoute: appsAdminCampaignsRoute,
   appsAdminCanvasRoute: appsAdminCanvasRoute,
+  appsAdminCheckoutRoute: appsAdminCheckoutRoute,
   appsAdminCliRoute: appsAdminCliRoute,
   appsAdminCmsRoute: appsAdminCmsRoute,
   appsAdminCollaborateRoute: appsAdminCollaborateRoute,
@@ -2712,6 +2773,8 @@ const appsSettingsRouteWithChildren = appsSettingsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CheckoutRoute: CheckoutRoute,
+  PricingRoute: PricingRoute,
   appsAdminRouteRoute: appsAdminRouteRouteWithChildren,
   appsAgentsamRoute: appsAgentsamRouteWithChildren,
   appsAnalyticsRoute: appsAnalyticsRoute,

@@ -24,6 +24,7 @@ import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
 import { handleHealthDiagnostics } from "./studio-health-diagnostics.js";
 import { resolveStudioSession, resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
+import { serveCheckoutRoute } from "./checkout-routes.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
 import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
@@ -1210,6 +1211,13 @@ export default {
     // identity portal; only the signed-in CMS API may create a real store.
     const merchantStart = await serveStudioMerchantStart(request,env,MERCHANT_ROUTES);
     if (merchantStart) return merchantStart;
+    // Runs before the /admin boundary so signed-out visitors reach public
+    // checkout instead of being pushed into an /admin login round-trip.
+    const checkoutPage = await serveCheckoutRoute(request, env, {
+      resolveUser: () => resolveSessionUserId(request, env),
+      hosts: ["agentsam.inneranimalmedia.com", "localhost", "127.0.0.1"],
+    });
+    if (checkoutPage) return checkoutPage;
     // Signing in (or up) mints the owning principal before any /admin/ shell,
     // script, editor, theme install or mutation is reachable. No site_id needed.
     const adminDenied = await guardStudioAdminBoundary(request, {
