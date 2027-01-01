@@ -46,7 +46,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
   }
 
   const user = (userId) => db.prepare(
-    `SELECT id, email, display_name, is_verified, default_account_id FROM auth_users WHERE id = ? AND status = 'active'`,
+    `SELECT id, email, display_name, is_verified, default_account_id, meta_json FROM auth_users WHERE id = ? AND status = 'active'`,
   ).bind(userId).first();
 
   const recent = async (column, value, purpose) => Number((await db.prepare(
@@ -108,24 +108,31 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
      WHERE ${column} = ? AND purpose = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
   ).bind(value, purpose).first();
 
-  const setTwoFactor = (userId, enabled) => db.prepare('UPDATE auth_users SET mfa_enabled = ? WHERE id = ?')
-    .bind(enabled ? 1 : 0, userId).run();
+  const passwordUser = (userId) => db.prepare(
+    "SELECT password_hash, salt, mfa_enabled FROM auth_users WHERE id = ? AND status = 'active'",
+  ).bind(userId).first();
+  const hasPassword = (row) => Boolean(row?.password_hash && row.password_hash !== 'oauth' && row.salt);
 
   return Object.freeze({
     async startTwoFactor(userId) {
       const row = await user(userId);
-      return row ? issueCode(row, ENROLL) : no('user_not_found', 404);
+      if (!row) return no('user_not_found', 404);
+      if (!hasPassword(await passwordUser(userId))) return no('local_password_required', 403);
+      return issueCode(row, ENROLL);
     },
 
     async confirmTwoFactor(userId, input) {
       const row = await user(userId);
       if (!row) return no('user_not_found', 404);
-      const result = await consumeCode(await pendingAttempt('user_id', userId, ENROLL), ENROLL, input);
-      if (!result.ok) return result;
-      await setTwoFactor(userId, true);
-      // The code reached the mailbox, which also proves the address.
-      await db.prepare('UPDATE auth_users SET is_verified = 1, verified_at = COALESCE(verified_at, ?) WHERE id = ?').bind(now(), userId).run();
+      if (!hasPassword(await passwordUser(userId))) return no('local_password_required', 403);
+      const attempt = await pendingAttempt('user_id', userId, ENROLL);
       const email = normalizeEmail(row.email);
+      if (!attempt || attempt.email !== email) return no('code_expired_or_invalid');
+      const result = await consumeCode(attempt, ENROLL, input);
+      if (!result.ok) return result;
+      // The code reached this mailbox, not a replacement address.
+      const updated = await db.prepare("UPDATE auth_users SET mfa_enabled = 1, is_verified = 1, verified_at = COALESCE(verified_at, ?) WHERE id = ? AND lower(email) = ? AND status = 'active'").bind(now(), userId, email).run();
+      if (changes(updated) !== 1) return no('code_expired_or_invalid');
       await notify({ kind: 'mfa_enabled', email, name: row.display_name, details: seen(email) });
       await progress(userId);
       return { ok: true, enabled: true };
@@ -135,7 +142,10 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
     async disableTwoFactor(userId) {
       const row = await user(userId);
       if (!row) return no('user_not_found', 404);
-      await setTwoFactor(userId, false);
+      await db.batch([
+        db.prepare('UPDATE auth_users SET mfa_enabled = 0 WHERE id = ?').bind(userId),
+        db.prepare("UPDATE identity_recovery_attempts SET status = 'superseded', updated_at = ? WHERE user_id = ? AND purpose IN (?, ?) AND status = 'pending'").bind(now(), userId, ENROLL, LOGIN),
+      ]);
       const email = normalizeEmail(row.email);
       await notify({ kind: 'mfa_disabled', email, name: row.display_name, details: seen(email) });
       return { ok: true, enabled: false };
@@ -149,6 +159,9 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
 
     async completeLoginChallenge(challenge, input) {
       const attempt = await pendingAttempt('id', clean(challenge), LOGIN);
+      if (!attempt) return no('code_expired_or_invalid');
+      const row = await db.prepare('SELECT email, mfa_enabled FROM auth_users WHERE id = ?').bind(attempt.user_id).first();
+      if (!row || row.mfa_enabled !== 1 || normalizeEmail(row.email) !== attempt.email) return no('code_expired_or_invalid');
       const result = await consumeCode(attempt, LOGIN, input);
       return result.ok ? { ok: true, userId: attempt.user_id } : result;
     },
@@ -180,7 +193,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
       const invite = team.invitations.find((item) => item.id === invitationId);
       if (!invite) return no('invitation_not_found', 404);
       if (!team.roles.includes(invite.role)) return no('forbidden', 403);
-      await settle(invitationId, 'revoked');
+      if (changes(await settle(invitationId, 'revoked')) !== 1) return no('invitation_expired_or_invalid');
       return { ok: true };
     },
 
@@ -326,19 +339,43 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
       return { ok: true, accountId: meta.account_id };
     },
 
+    /** Explicit, identity-specific consent; never inherit another member's preference. */
+    async setOnboardingReminders(userId, enabled) {
+      if (typeof enabled !== 'boolean') return no('reminders_boolean_required');
+      const result = await db.prepare(
+        `UPDATE auth_users SET meta_json = json_set(
+          CASE WHEN json_valid(meta_json) THEN
+            CASE WHEN json_type(meta_json) = 'object' THEN meta_json ELSE '{}' END
+          ELSE '{}' END, '$.onboarding_reminders', json(?))
+          WHERE id = ? AND status = 'active'`,
+      ).bind(JSON.stringify(enabled), userId).run();
+      if (changes(result) !== 1) return no('user_not_found', 404);
+      await progress(userId);
+      return { ok: true, remindersOptIn: enabled };
+    },
+
     /** Resume point computed from authoritative rows, so setup is never repeated. */
     async onboardingState(userId) {
       const row = await user(userId);
       if (!row) return no('user_not_found', 404);
-      const accountId = row.default_account_id || row.id;
       const membership = await db.prepare(
-        `SELECT 1 AS ok FROM account_memberships WHERE account_id = ? AND user_id = ? AND status = 'active'`,
-      ).bind(accountId, userId).first();
+        `SELECT m.account_id FROM account_memberships m JOIN accounts a ON a.id = m.account_id
+         WHERE m.user_id = ? AND m.status = 'active'
+         ORDER BY CASE WHEN m.account_id = ? THEN 0 ELSE 1 END, m.account_id LIMIT 1`,
+      ).bind(userId, row.default_account_id || '').first();
+      const accountId = membership?.account_id || null;
+      let remindersOptIn = false;
+      try { remindersOptIn = JSON.parse(row.meta_json || '{}')?.onboarding_reminders === true; } catch { /* opt-in absent */ }
       let deviceConnected = false;
       try {
         deviceConnected = Boolean(await db.prepare(
-          `SELECT 1 AS ok FROM agentsam_device_keys WHERE account_id = ? AND status = 'active' LIMIT 1`,
-        ).bind(accountId).first());
+          `SELECT 1 AS ok FROM agentsam_device_keys k
+           JOIN agentsam_plugin_installations i ON i.id = k.installation_id AND i.account_id = k.account_id
+           JOIN terminal_connections c ON c.instance_id = i.terminal_instance_id AND c.account_id = i.account_id
+           WHERE k.account_id = ? AND k.status = 'active' AND i.installation_kind = 'device'
+             AND c.is_active = 1 AND c.health_status = 'healthy' AND c.health_checked_at > ?
+           LIMIT 1`,
+        ).bind(accountId, now() - 300).first());
       } catch { /* installations without device enrollment */ }
       const steps = [
         { id: 'verify_email', required: true, done: row.is_verified === 1 },
@@ -346,7 +383,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress, cont
         { id: 'connect_device', required: false, done: deviceConnected },
       ];
       const next = steps.find((step) => step.required && !step.done);
-      return { ok: true, accountId, complete: !next, next: next?.id || null, steps };
+      return { ok: true, accountId, complete: !next, next: next?.id || null, steps, remindersOptIn };
     },
   });
 }

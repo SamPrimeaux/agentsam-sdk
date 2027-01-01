@@ -2,6 +2,23 @@
 export const LOCAL_HOOK_EVENTS = Object.freeze([
   'agentsam.session_start','agentsam.session_end','agentsam.agent_stop',
 ]);
+/** Stripe events an inbound Stripe receiver can hand to hooks and workflows. */
+export const STRIPE_HOOK_EVENTS = Object.freeze([
+  ['checkout.session.completed','Stripe checkout completed'],
+  ['checkout.session.async_payment_succeeded','Stripe delayed payment succeeded'],
+  ['checkout.session.async_payment_failed','Stripe delayed payment failed'],
+  ['payment_intent.succeeded','Stripe payment succeeded'],
+  ['payment_intent.payment_failed','Stripe payment failed'],
+  ['invoice.paid','Stripe invoice paid'],
+  ['invoice.payment_failed','Stripe invoice payment failed'],
+  ['customer.subscription.created','Stripe subscription started'],
+  ['customer.subscription.updated','Stripe subscription changed'],
+  ['customer.subscription.deleted','Stripe subscription ended'],
+  ['charge.refunded','Stripe refund'],
+  ['charge.dispute.created','Stripe dispute opened'],
+  ['charge.dispute.closed','Stripe dispute closed'],
+  ['radar.early_fraud_warning.created','Stripe early fraud warning'],
+]);
 export const STUDIO_HOOK_EVENT_OPTIONS=Object.freeze([
   {value:'workflow.started',label:'When a workflow starts',detail:'Runs after a published workflow begins.',trigger:'start'},
   {value:'workflow.completed',label:'When a workflow completes',detail:'Runs after a successful workflow.',trigger:'stop'},
@@ -9,6 +26,8 @@ export const STUDIO_HOOK_EVENT_OPTIONS=Object.freeze([
   ...LOCAL_HOOK_EVENTS.map((value,index)=>({value,trigger:'Notification',dispatchTrigger:value,
     label:['When an AgentSam session starts','When an AgentSam session ends','When an AgentSam agent stops'][index],
     detail:'Receives minimal lifecycle metadata from a signed-in AgentSam CLI.'})),
+  ...STRIPE_HOOK_EVENTS.map(([event,label])=>({value:'stripe.'+event,trigger:'Notification',dispatchTrigger:'stripe.'+event,label,
+    detail:'Runs after your Stripe webhook receiver verifies this event.'})),
   ...[
     ['webhook.test','Cloudflare Zero Trust test'],
     ['webhook.received','Cloudflare generic webhook'],

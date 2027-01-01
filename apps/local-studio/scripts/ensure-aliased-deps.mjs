@@ -20,7 +20,7 @@ const packagesRoot = path.join(root, 'packages');
 const studioNodeModules = path.join(studioRoot, 'node_modules');
 
 /** Source-aliased packages plus agentsam-ide, whose peer/build dependencies are staged beside its package dist. */
-const ALIASED = ['agentsam-ide', 'agentsam-nav', 'agentsam-workbench', 'agentsam-settings', 'agentsam-analytics'];
+const ALIASED = ['agentsam-ide', 'agentsam-nav', 'agentsam-workbench', 'agentsam-settings', 'agentsam-analytics', 'agentsam-payments'];
 
 const workspacePackages = new Map();
 for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {

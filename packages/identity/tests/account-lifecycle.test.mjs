@@ -13,7 +13,7 @@ function fixture() {
     CREATE TABLE accounts (id TEXT PRIMARY KEY, display_name TEXT);
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, status TEXT DEFAULT 'active',
       is_verified INTEGER NOT NULL DEFAULT 0, verified_at INTEGER, default_account_id TEXT,
-      mfa_enabled INTEGER DEFAULT 0, password_hash TEXT, salt TEXT);
+      mfa_enabled INTEGER DEFAULT 0, password_hash TEXT, salt TEXT, meta_json TEXT);
     CREATE TABLE account_memberships (account_id TEXT, user_id TEXT, role TEXT, status TEXT, created_at INTEGER, updated_at INTEGER, PRIMARY KEY (account_id, user_id));
     CREATE TABLE teams (id TEXT, account_id TEXT, name TEXT);
     CREATE TABLE team_members (id TEXT PRIMARY KEY, team_id TEXT, account_id TEXT, user_id TEXT, role TEXT, invited_by TEXT, status TEXT, UNIQUE(team_id, user_id));
@@ -133,6 +133,9 @@ test('the Worker router mails a code with a working brand sender and verifies it
   await call('/api/account/invitations', { email: 'new@portal.test' });
   assert.match(mail.at(-1).text, /https:\/\/portal\.test\/auth\/invite\?token=/);
   assert.match(await (await call('/auth/invite?token=x')).text(), /Accept invitation/);
+  assert.match(await (await call('/auth/onboarding')).text(), /Save reminder preference/);
+  assert.equal((await (await call('/api/account/onboarding', { reminders: true })).json()).remindersOptIn, true);
+  assert.match(await (await call('/auth/verify-email?next=%2F%0A%2Fevil.test')).text(), /href="\/"[^>]*>Go to the dashboard/);
 });
 
 test('two-factor: off by default, then a password sign-in needs the mailed code before any session exists', async () => {
@@ -152,16 +155,17 @@ test('two-factor: off by default, then a password sign-in needs the mailed code 
     app: { id: 'app.test' },
     routeRegistry: { resolve: () => '/auth/login' },
     sessionFromRequest: async () => ({ user, session: { account_id: 'guest' } }),
-    isNativeSessionRequest: () => false,
+    isNativeSessionRequest: (request) => request.headers.get('x-agentsam-native-client') === '1',
+    buildNativeLoginSuccessResponse: (result) => Response.json({ ok: true, session_id: result.sessionId }),
     loginWithPassword: async () => { throw new Error('a session must not be created before the code'); },
     buildLoginSuccessResponse: () => new Response(JSON.stringify({ ok: true, redirect: '/agentsam' })),
   };
-  const call = (path, body, method = 'POST') => handleIdentityWorkerRequest(
+  const call = (path, body, method = 'POST', secret = 'secret', native = false) => handleIdentityWorkerRequest(
     new Request(`https://portal.test${path}`, {
       method, body: body ? JSON.stringify(body) : undefined,
-      headers: { 'content-type': 'application/json', origin: 'https://portal.test', 'cf-connecting-ip': '203.0.113.7', 'user-agent': 'TestBrowser/1.0' },
+      headers: { 'content-type': 'application/json', origin: 'https://portal.test', 'cf-connecting-ip': '203.0.113.7', 'user-agent': 'TestBrowser/1.0', ...(native ? { 'x-agentsam-native-client': '1' } : {}) },
     }),
-    { DB: db, IDENTITY_RECOVERY_HMAC_SECRET: 'secret' },
+    { DB: db, IDENTITY_RECOVERY_HMAC_SECRET: secret },
     { adapter, identity, appPaths: { dashboard: '/agentsam', security: '/admin/settings/general?view=account' },
       sendTransactionalEmail: async (message) => { mail.push(message); return { ok: true }; } },
   );
@@ -177,6 +181,8 @@ test('two-factor: off by default, then a password sign-in needs the mailed code 
   assert.match(enabled.text, /User agent: TestBrowser\/1\.0/);
   assert.match(enabled.text, /Go to the dashboard: https:\/\/portal\.test\/agentsam/);
 
+  assert.equal((await call('/api/auth/login', { email: user.email, password: 'correct horse battery staple' }, 'POST', '')).status, 503);
+  assert.equal(sessions.length, 0);
   const login = await (await call('/api/auth/login', { email: user.email, password: 'correct horse battery staple' })).json();
   assert.equal(login.mfa_required, true);
   assert.equal(sessions.length, 0);
@@ -186,9 +192,21 @@ test('two-factor: off by default, then a password sign-in needs the mailed code 
   assert.equal(sessions.length, 1);
   assert.equal((await call('/api/auth/two-factor', { challenge: login.challenge, code })).status, 400);
 
+  const native = await (await call('/api/auth/login', { email: user.email, password: 'correct horse battery staple' }, 'POST', 'secret', true)).json();
+  assert.equal(native.mfa_required, true);
+  assert.equal(native.session_id, undefined);
+  const nativeCode = codeIn(mail.at(-1));
+  const nativeSession = await (await call('/api/auth/two-factor', { challenge: native.challenge, code: nativeCode }, 'POST', 'secret', true)).json();
+  assert.equal(nativeSession.session_id, 'sess_1');
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions.at(-1).type, 'desktop');
+
+  const stale = await (await call('/api/auth/login', { email: user.email, password: 'correct horse battery staple' })).json();
+  const staleCode = codeIn(mail.at(-1));
   assert.equal((await call('/api/account/two-factor/disable', { current_password: 'wrong' })).status, 403);
   assert.equal((await call('/api/account/two-factor/disable', { current_password: 'correct horse battery staple' })).status, 200);
   assert.equal(sqlite.prepare("SELECT mfa_enabled FROM auth_users WHERE id='guest'").get().mfa_enabled, 0);
+  assert.equal((await call('/api/auth/two-factor', { challenge: stale.challenge, code: staleCode })).status, 400);
 });
 
 test('team list shows pending invitations and only an inviter can revoke one', async () => {
@@ -200,4 +218,30 @@ test('team list shows pending invitations and only an inviter can revoke one', a
   assert.equal((await lifecycle.revokeInvitation({ actorId: 'guest', accountId: 'owner', invitationId })).ok, false);
   assert.equal((await lifecycle.revokeInvitation({ actorId: 'owner', accountId: 'owner', invitationId })).ok, true);
   assert.equal((await lifecycle.acceptInvitation({ userId: 'guest', token: tokenFrom(sent[0]) })).ok, false);
+});
+
+test('reminder consent is explicit, per identity, revocable and preserves other metadata', async () => {
+  const { lifecycle, sqlite } = fixture();
+  sqlite.exec(`UPDATE auth_users SET meta_json='{"other":"keep"}' WHERE id='guest'`);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, false);
+  assert.equal((await lifecycle.setOnboardingReminders('guest', 'true')).ok, false);
+  assert.equal((await lifecycle.setOnboardingReminders('guest', true)).remindersOptIn, true);
+  assert.equal((await lifecycle.onboardingState('owner')).remindersOptIn, false);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, true);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT meta_json FROM auth_users WHERE id='guest'").get().meta_json).other, 'keep');
+  await lifecycle.setOnboardingReminders('guest', false);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, false);
+  sqlite.exec("UPDATE auth_users SET default_account_id='owner' WHERE id='guest'");
+  assert.equal((await lifecycle.onboardingState('guest')).accountId, 'guest');
+});
+
+test('email two-factor enrollment requires a local password and cannot verify a replaced email', async () => {
+  const { lifecycle, sent, sqlite } = fixture();
+  assert.equal((await lifecycle.startTwoFactor('guest')).error, 'local_password_required');
+  const { saltHex, hashHex } = await hashPassword('correct horse battery staple');
+  sqlite.prepare("UPDATE auth_users SET password_hash=?,salt=? WHERE id='guest'").run(hashHex,saltHex);
+  assert.equal((await lifecycle.startTwoFactor('guest')).ok, true);
+  sqlite.exec("UPDATE auth_users SET email='replacement@example.test' WHERE id='guest'");
+  assert.equal((await lifecycle.confirmTwoFactor('guest', sent.at(-1).code)).error, 'code_expired_or_invalid');
+  assert.equal(sqlite.prepare("SELECT is_verified,mfa_enabled FROM auth_users WHERE id='guest'").get().is_verified, 0);
 });

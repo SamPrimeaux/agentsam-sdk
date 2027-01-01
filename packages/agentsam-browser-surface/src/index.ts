@@ -321,3 +321,5 @@ export class AgentSamBrowserSurface {
 
 export * from './providers/lightweight.js';
 export * from './providers/abs.js';
+
+export * from './actions.js';

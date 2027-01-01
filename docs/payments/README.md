@@ -33,10 +33,11 @@ do not tell a customer it works.
 - **Blocked:** AI Usage metered price — Stripe requires a Billing Meter
   first, and meter creation is not available through the Stripe MCP
   connector. Dashboard or API-key route required.
-- **Prepared (not merged/live):** `packages/agentsam-stripe` plugin skeleton
-  on PR #1545 (`fix/agentsam-apple-phase`).
-- **Not built:** checkout wiring, webhook handling, subscription state in
-  AgentSam, Connect onboarding for customers, Stripe App UI, Marketplace
+- **Built, not deployed:** `packages/agentsam-payments` (Stripe and sample
+  providers, webhook handler, credit ledger) and the Dashboard app in
+  `apps/agentsam-payments-console`. They replace `packages/agentsam-stripe`.
+- **Not built:** checkout wiring, webhook route and migration, subscription state in
+  AgentSam, Connect onboarding for customers, Marketplace
   listing.
 - Download, install, and account creation are free. Upsell happens inside
   the application, never before a user can enter. Desktop is a method of

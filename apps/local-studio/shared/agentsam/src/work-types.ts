@@ -143,6 +143,8 @@ export type SideTab = {
     /** Path inside an archive attachment to open first. */
     entry?: string;
   } | null;
+  /** Presentation belongs to the tab, including when the native viewport is hidden. */
+  browserUi?: { mode?: 'explore' | 'build'; previewOpen?: boolean; buildRequested?: boolean };
   /** In-app browser history stack (URLs only; srcdoc previews skip history). */
   history: string[];
   historyIndex: number;

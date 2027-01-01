@@ -90,7 +90,7 @@ function resolveKv(env, options = {}) {
 
 /** The user, only when they turned on email two-factor and the password matches. */
 async function passwordTwoFactorUser(deps, email, password) {
-  if (!deps.db?.batch || !deps.secret) return null;
+  if (!deps.db?.prepare) return null;
   let row;
   try {
     row = await deps.db.prepare(
@@ -98,7 +98,7 @@ async function passwordTwoFactorUser(deps, email, password) {
     ).bind(String(email || '').trim().toLowerCase()).first();
   } catch (error) {
     // Hosts without the column cannot have enabled it; any other failure must not skip the second step.
-    if (/no such column/i.test(String(error?.message))) return null;
+    if (/no such column:\s*(?:\w+\.)?mfa_enabled\b/i.test(String(error?.message))) return null;
     throw error;
   }
   if (!row?.password_hash || row.password_hash === 'oauth') return null;
@@ -292,16 +292,21 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       eventType: 'auth.started', status: 'ok', provider: 'email',
       ...authContext, stage: 'credential_verification', request,
     });
-    const twoFactor = await passwordTwoFactorUser(lifecycleDeps, body.email, body.password);
-    if (twoFactor) {
-      try {
+    try {
+      const twoFactor = await passwordTwoFactorUser(lifecycleDeps, body.email, body.password);
+      if (twoFactor) {
+        const user = await adapter.findUserById(twoFactor.id);
+        if (!user || (user.status && user.status !== 'active') || ('account_status' in user && user.account_status !== 'active')) {
+          return jsonResponse({ ok: false, error: 'Invalid Identity or Access Key' }, 401);
+        }
+        if (!lifecycleDeps.db?.batch || !lifecycleDeps.secret) return jsonResponse({ ok: false, error: 'two_factor_unavailable' }, 503);
         const challenge = await createAccountLifecycle(lifecycleDeps).startLoginChallenge(twoFactor.id);
         if (!challenge.ok) return jsonResponse({ ok: false, error: challenge.error }, challenge.status);
         return jsonResponse({ ok: true, mfa_required: true, challenge: challenge.challenge });
-      } catch {
-        console.error('[identity] two_factor_send_failed');
-        return jsonResponse({ ok: false, error: 'two_factor_unavailable' }, 503);
       }
+    } catch {
+      console.error('[identity] two_factor_unavailable');
+      return jsonResponse({ ok: false, error: 'two_factor_unavailable' }, 503);
     }
     const result = await identity.loginWithPassword({
       email: body.email,
@@ -335,10 +340,18 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
   if (path === '/api/auth/two-factor' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     if (!lifecycleDeps.db?.batch || !lifecycleDeps.secret) return jsonResponse({ ok: false, error: 'two_factor_unavailable' }, 503);
-    const checked = await createAccountLifecycle(lifecycleDeps).completeLoginChallenge(body.challenge, body.code);
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin && !identity.isNativeSessionRequest(request)) return jsonResponse({ ok: false, error: 'origin_not_allowed' }, 403);
+    if (!String(request.headers.get('content-type')).startsWith('application/json')) return jsonResponse({ ok: false, error: 'json_required' }, 415);
+    let checked;
+    try {
+      checked = await createAccountLifecycle(lifecycleDeps).completeLoginChallenge(body.challenge, body.code);
+    } catch {
+      return jsonResponse({ ok: false, error: 'two_factor_unavailable' }, 503);
+    }
     if (!checked.ok) return jsonResponse({ ok: false, error: checked.error }, checked.status);
     const user = await adapter.findUserById(checked.userId);
-    if (!user || (user.status && user.status !== 'active')) return jsonResponse({ ok: false, error: 'account_not_active' }, 403);
+    if (!user || (user.status && user.status !== 'active') || ('account_status' in user && user.account_status !== 'active')) return jsonResponse({ ok: false, error: 'account_not_active' }, 403);
     const clientType = identity.isNativeSessionRequest(request) ? 'desktop' : 'browser';
     const authContext = await resolveAuthClientContext(request, { appId: identity.app?.id || null, clientType, authMethod: 'password_email_otp' });
     const accountId = user.default_account_id || user.id;
@@ -397,11 +410,16 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       try {
         const sent = await createAccountLifecycle(lifecycleDeps).requestEmailVerification(result.user.id);
         // Land the new user where the emailed code is entered, then carry on.
-        if (sent.sent && !identity.isNativeSessionRequest(request)) {
-          next = `/auth/verify-email?sent=1${body.next ? `&next=${encodeURIComponent(body.next)}` : ''}`;
+        if (!identity.isNativeSessionRequest(request)) {
+          next = `/auth/verify-email?sent=${sent.sent ? '1' : '0'}${body.next ? `&next=${encodeURIComponent(body.next)}` : ''}`;
         }
         await options.onLifecycleProgress?.(result.user.id);
-      } catch { console.error('[identity] signup_verification_failed'); }
+      } catch {
+        console.error('[identity] signup_verification_failed');
+        if (!identity.isNativeSessionRequest(request)) {
+          next = `/auth/verify-email?sent=0${body.next ? `&next=${encodeURIComponent(body.next)}` : ''}`;
+        }
+      }
     }
     const response = identity.isNativeSessionRequest(request)
       ? identity.buildNativeLoginSuccessResponse(result, body.next)

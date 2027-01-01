@@ -1,3 +1,4 @@
+import { handleBrowserRelay } from './browser-relay-host.js';
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import { runDeviceAction } from './device-actions.js';
 import { runChatMachineTool } from './chat-machine-tools.js';
@@ -126,6 +127,9 @@ import { connectSandboxTerminal, handleSandboxTerminalUpgrade } from "./sandbox-
 import { handleGoogleCloudProvisionRoute } from "./google-cloud-provision.js";
 import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
+import * as agentsamPayments from "@inneranimalmedia/agentsam-payments";
+import { handlePaymentsRoutes } from "./payments-routes.js";
+import { handleStripeAppRoutes } from "./stripe-app-routes.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioLifecycleHooks } from "./studio-lifecycle-hooks.js";
@@ -239,6 +243,7 @@ function isIdentityPath(pathname) {
     IDENTITY_EXACT_PATHS.has(pathname) ||
     pathname.startsWith("/api/auth/") ||
     pathname === "/auth/verify-email" ||
+    pathname === "/auth/onboarding" ||
     pathname === "/auth/invite" ||
     pathname.startsWith("/api/oauth/") ||
     pathname === "/api/account" ||
@@ -1467,6 +1472,21 @@ export default {
       return handleGitHubAppWebhook(request, env);
     }
 
+    // Billing, prepaid credits, the Stripe webhook and the Stripe app backend.
+    if (url.pathname.startsWith("/api/billing") || url.pathname === "/api/webhooks/stripe") {
+      const handled = await handlePaymentsRoutes(request, env, {
+        payments: agentsamPayments,
+        resolveAccountId: async () => {
+          const userId = await resolveSessionUserId(request, env);
+          return userId ? resolveStudioAccountIdForUser(env.DB, userId) : null;
+        },
+      });
+      if (handled) return handled;
+    }
+    if (url.pathname.startsWith("/api/stripe-app/")) {
+      return handleStripeAppRoutes(request, env, { payments: agentsamPayments });
+    }
+
     // Completeful callbacks are public by design; the handler verifies the
     // provider signature before recording events in this Local Studio D1.
     if (url.pathname === "/api/webhooks/completeful") {
@@ -1527,6 +1547,13 @@ export default {
         sessionAccountId = await resolveStudioAccountIdForUser(env.DB, ctx?.user?.id, ctx?.session?.account_id);
       }
       return sessionAccountId;
+    }
+
+    if (url.pathname === '/api/browser-agent/socket' || url.pathname === '/api/browser-agent/action') {
+      return handleBrowserRelay(request, env, {
+        resolveSession: presented => resolveStudioSession(presented, env, {app:APP,routeRegistry:ROUTE_REGISTRY}),
+        resolveAccount: (userId, accountId) => resolveStudioAccountIdForUser(env.DB,userId,accountId),
+      });
     }
 
     // Authenticated diagnostics (bridge or session). Must stay above the

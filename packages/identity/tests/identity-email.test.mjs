@@ -4,7 +4,7 @@ import { renderIdentityEmail, listIdentityEmailTemplates, renderIdentityEmailTem
 
 test('every identity template has accessible text and HTML, escapes profile input, and only code messages include codes', () => {
   const kinds = listIdentityEmailTemplates();
-  assert.equal(kinds.length, 15);
+  assert.equal(kinds.length, 17);
   for (const { kind, needsCode } of kinds) {
     const message = renderIdentityEmail({ kind, brand: 'AgentSam', name: '<script>alert(1)</script>', from: 'support@example.test', to: 'user@example.test', code: '123456' });
     assert.equal(message.from, 'support@example.test');
@@ -52,5 +52,6 @@ test('generic R2 template compilation uses placeholders and non-deliverable prev
     assert.doesNotMatch(template.html, /@|123456/);
     assert.doesNotMatch(template.html, /href="https:\/\/(?!example\.invalid)/);
   }
+  assert.match(renderIdentityEmail({ kind: 'onboarding_reminder', brand: 'AgentSam Local Studio' }).html, /agentsam-mark-on-dark/);
   assert.doesNotMatch(renderIdentityEmail({ kind: 'welcome', brand: 'Other app' }).html, /agentsam-mark-on-dark/);
 });

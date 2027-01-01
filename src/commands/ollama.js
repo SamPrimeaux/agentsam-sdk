@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { checkDiskAdmission } from '../local-engine/runtime.js';
+import { discoverOllamaAssets, ollamaModelsRoot } from '../local-engine/assets.js';
 import { spawn, spawnSync } from 'node:child_process';
+import { usageError, processError } from '../../packages/agentsam-errors/src/cli.js';
 import { readProjectConfig, setLocalModelCapability, writeProjectConfig } from '../lib/project-config.js';
 import { OLLAMA_DEFAULT_ENDPOINT, resolveOllamaEndpoint } from '../../packages/agentsam-knowledge/src/providers/ollama-endpoint.js';
 
@@ -44,7 +48,7 @@ export function parseOllamaArgs(argv = []) {
     else if (!String(arg).startsWith('-') && opts.command === 'pull') {
       opts.model = opts.model || arg;
     } else if (arg === '--help' || arg === '-h') opts.command = 'help';
-    else throw new Error(`unknown ollama option: ${arg}`);
+    else throw usageError(`unknown ollama option: ${arg}`, { command: 'agentsam ollama' });
   }
   return opts;
 }
@@ -123,10 +127,10 @@ function installOllama() {
   };
   const plan = ollamaInstallPlan(process.platform, available);
   if (!plan) {
-    throw new Error('automatic Ollama install is unavailable on this host; install Ollama with your platform package manager, then rerun `agentsam ollama setup`');
+    throw processError('automatic Ollama install is unavailable on this host; install Ollama with your platform package manager, then rerun agentsam ollama setup', { command: 'agentsam ollama', reason: 'precondition_failed' });
   }
   const result = commandResult(plan.command, plan.args, { inherit: true, timeout: 20 * 60_000 });
-  if (result.status !== 0) throw new Error(`Ollama install failed via ${plan.manager}`);
+  if (result.status !== 0) throw processError(`Ollama install failed via ${plan.manager}`, { command: 'agentsam ollama install', nativeExitCode: result.status });
   return plan.manager;
 }
 
@@ -199,18 +203,44 @@ function binaryInfo() {
   if (!commandAvailable('ollama')) return { installed: false, version: null };
   const result = commandResult('ollama', ['--version']);
   return {
-    installed: result.status === 0,
+    installed: true,
     version: result.status === 0 ? clean(result.stdout || result.stderr) : null,
   };
 }
 
 function pullModel(model) {
   const result = commandResult('ollama', ['pull', model], { inherit: true, timeout: 60 * 60_000 });
-  if (result.status !== 0) throw new Error(`ollama pull failed for ${model}`);
+  if (result.status !== 0) throw processError(`ollama pull failed for ${model}`, { command: 'agentsam ollama pull', nativeExitCode: result.status });
+}
+
+export function requestedOllamaModels(opts) {
+  if (opts.command !== 'pull' && !(opts.command === 'setup' && opts.pull)) return [];
+  const models = [...new Set([opts.model, opts.embedModel].map(clean).filter(Boolean))];
+  if (!models.length) throw usageError('Specify a model explicitly; run agentsam engine assets audit before pulling.', { command: 'agentsam ollama pull', hints: { next: 'Run agentsam engine assets audit before pulling.' } });
+  if (models.some(model => model.startsWith('-') || /[\x00-\x20]/.test(model))) throw usageError('Invalid model name.', { command: 'agentsam ollama pull' });
+  return models;
+}
+
+function requireDiskSpace(target) {
+  let result;
+  try { result = checkDiskAdmission(target); }
+  catch (cause) { throw usageError('Invalid local disk admission configuration.', { command: 'agentsam ollama', cause }); }
+  if (!result.allowed) throw processError('Local storage admission refused: ' + (result.reason || 'minimum free space not met') + ' (' + target + ')', { command: 'agentsam ollama', reason: 'precondition_failed', hints: { next: 'Check the storage mount and available capacity with agentsam engine audit.' } });
+  return result;
+}
+
+function modelStorageTarget(env = process.env) {
+  const models = ollamaModelsRoot(env);
+  // A configured external model root must already exist. Do not recreate a
+  // missing external mount as a directory on the internal filesystem.
+  if (env.OLLAMA_MODELS) return models;
+  let target = models;
+  while (!fs.existsSync(target) && path.dirname(target) !== target) target = path.dirname(target);
+  return target;
 }
 
 function help() {
-  return `agentsam ollama <setup|status|list|pull> [options]\n\nLocal-only Ollama development kit. Nothing here configures an edge model.\n\n  setup                 Write OLLAMA_* values into the local project .env\n    --install           Explicitly install Ollama with a supported package manager\n    --start             Start the local Ollama service\n    --pull              Pull both configured chat + embedding models\n  status                Probe the local Ollama API and configured models\n  list                  Alias for status with model inventory\n  pull [model]          Pull one model, or both configured defaults when omitted\n\n  --base-url <url>      Default http://127.0.0.1:11434\n  --model <name>        Default qwen2.5-coder\n  --embed-model <name>  Default mxbai-embed-large\n  --cwd <path>          Project root (default current directory)\n  --env-file <path>     Env file to update (default <cwd>/.env)\n  --json                Machine-readable output\n\nRemote AgentSam sessions should use the existing user-hosted terminal tunnel to execute this CLI on the local machine; the Worker should not try to reach 127.0.0.1.\n`;
+  return `agentsam ollama <setup|status|list|install|start|pull> [options]\n\nLocal-only Ollama development kit. Nothing here configures an edge model.\n\n  setup                 Write OLLAMA_* values into the local project .env\n    --install           Explicitly install Ollama with a supported package manager\n    --start             Start the local Ollama service\n    --pull              Pull only explicitly named --model / --embed-model (legacy setup flag)\n  status                Probe the local Ollama API and configured models\n  list                  Alias for status with model inventory\n  install               Explicitly install Ollama only\n  start                 Start the installed Ollama service only\n  pull <model>          Pull an explicitly named model only\n\n  --base-url <url>      Default http://127.0.0.1:11434\n  --model <name>        Default qwen2.5-coder\n  --embed-model <name>  Default mxbai-embed-large\n  --cwd <path>          Project root (default current directory)\n  --env-file <path>     Env file to update (default <cwd>/.env)\n  --json                Machine-readable output\n  AGENTSAM_LOCAL_MIN_FREE_BYTES sets an optional disk admission floor.\n\nRemote AgentSam sessions should use the existing user-hosted terminal tunnel to execute this CLI on the local machine; the Worker should not try to reach 127.0.0.1.\n`;
 }
 
 function printResult(result, json) {
@@ -230,9 +260,10 @@ function printResult(result, json) {
     console.log(`  chat ready   ${result.api.chat_ready ? 'yes' : 'no'}`);
     console.log(`  embed ready  ${result.api.embed_ready ? 'yes' : 'no'}`);
   }
-  if (!result.binary.installed) console.log(`  next         agentsam ollama setup --install --start --pull`);
-  else if (!result.api.online) console.log(`  next         agentsam ollama setup --start`);
-  else if (!result.api.chat_ready || !result.api.embed_ready) console.log(`  next         agentsam ollama pull`);
+  console.log('  retained     ' + result.retained_assets.length + ' model asset(s); inventory with agentsam engine assets audit');
+  if (!result.binary.installed) console.log('  next         agentsam engine audit (install only if needed)');
+  else if (!result.api.online) console.log('  next         agentsam ollama start (if explicitly needed)');
+  else if (!result.api.chat_ready || !result.api.embed_ready) console.log('  next         agentsam engine assets audit; pull only a required, explicitly named model');
 }
 
 export async function runOllama(argv = []) {
@@ -241,10 +272,18 @@ export async function runOllama(argv = []) {
     process.stdout.write(help());
     return;
   }
-  if (!['setup', 'status', 'list', 'pull'].includes(opts.command)) {
-    throw new Error(`unknown ollama command: ${opts.command}`);
+  if (!['setup', 'status', 'list', 'install', 'start', 'pull'].includes(opts.command)) {
+    throw usageError(`unknown ollama command: ${opts.command}`, { command: 'agentsam ollama' });
   }
 
+  const requested = requestedOllamaModels(opts);
+  const planInstall = opts.command === 'install' || (opts.command === 'setup' && opts.install);
+  const planStart = opts.command === 'start' || (opts.command === 'setup' && opts.start);
+  if (planInstall && !commandAvailable('ollama')) requireDiskSpace(os.homedir());
+  if (requested.length) {
+    requireDiskSpace(os.homedir());
+    requireDiskSpace(modelStorageTarget());
+  }
   const root = path.resolve(opts.cwd || process.cwd());
   const config = resolveOllamaConfig(opts);
   let envFile = null;
@@ -255,17 +294,16 @@ export async function runOllama(argv = []) {
   if (opts.command === 'setup') {
     envFile = upsertOllamaEnvFile(opts.envFile || path.join(root, '.env'), config);
     projectConfig = updateProjectOllamaConfig(root, config);
-    if (!commandAvailable('ollama') && opts.install) installedBy = installOllama();
-    if (commandAvailable('ollama') && opts.start) startedBy = startOllama();
   }
 
-  if (opts.command === 'pull') {
-    if (!commandAvailable('ollama')) throw new Error('Ollama is not installed; run `agentsam ollama setup --install` first');
-    const requested = opts.model && opts.model !== OLLAMA_DEFAULTS.model ? [opts.model] : [config.model, config.embedModel];
-    for (const model of [...new Set(requested.filter(Boolean))]) pullModel(model);
-  } else if (opts.command === 'setup' && opts.pull) {
-    if (!commandAvailable('ollama')) throw new Error('Ollama is not installed; rerun setup with --install before --pull');
-    for (const model of [...new Set([config.model, config.embedModel])]) pullModel(model);
+  if (planInstall && !commandAvailable('ollama')) installedBy = installOllama();
+  if (planStart) {
+    if (!commandAvailable('ollama')) throw processError('Ollama is not installed; use the explicit install command if required.', { command: 'agentsam ollama', reason: 'precondition_failed', hints: { next: 'Run agentsam engine audit first; install Ollama only if needed.' } });
+    startedBy = startOllama();
+  }
+  if (requested.length) {
+    if (!commandAvailable('ollama')) throw processError('Ollama is not installed; use the explicit install command if required.', { command: 'agentsam ollama', reason: 'precondition_failed', hints: { next: 'Run agentsam engine audit first; install Ollama only if needed.' } });
+    for (const model of requested) pullModel(model);
   }
 
   if (startedBy) await new Promise((resolve) => setTimeout(resolve, 600));
@@ -278,6 +316,7 @@ export async function runOllama(argv = []) {
     project_config: projectConfig,
     installed_by: installedBy,
     started_by: startedBy,
+    retained_assets: discoverOllamaAssets(),
     binary: binaryInfo(),
     api: await probeOllama(config),
   };

@@ -122,3 +122,45 @@ missed between samples. Shared daemon use can include unrelated AgentSam work;
 GPU, network, energy, and cold launch require additional instrumented tests.
 Evidence includes sample/counter coverage and SHA-256 digests, but does not
 constitute signed attestation or claim release authority.
+
+## Ecosystem evolution (read-only synthesis)
+
+Use the same project-local workflow command; no new command family, scheduler,
+checkout, database or release authority is required.
+
+~~~sh
+agentsam workflows local review ecosystem-evolution
+agentsam workflows local run ecosystem-evolution
+agentsam workflows local run ecosystem-evolution --base FULL_VERIFIED_SOURCE_SHA --json
+~~~
+
+The workflow reads the **committed** DAG and Git blobs, not editor buffers or
+untracked files. It fingerprints declared repository contracts and computes a
+wire-file inventory digest over tracked Git object identities. A byte hash is
+not semantic compatibility. Its comparison defaults to the last locally
+observed origin/main ref; use the exact previous verified source SHA for a
+release delta. Missing or non-ancestor baselines broaden diagnostic impact.
+CI and the local workflow share one npm reverse-dependency calculation; native,
+dynamic, remote and unobserved relationships never authorize skipping work.
+
+The JSON observation includes source and baseline, contract hashes and gaps,
+affected packages, worktree registrations, a digest and explicit remaining
+evidence gates. Re-running on identical observations gives the same digest.
+The report intentionally excludes filesystem paths, remote credentials and
+account IDs. A dirty checkout is reported but does not contaminate committed
+source fingerprints. Successful invocation means observation succeeded, not
+that a release passed.
+
+This is the first local part of the evolution lifecycle. The authenticated
+host remains the owner of account-scoped cross-repository edges, Merkle
+snapshots and evidence ([Company Repository Graph](../../protocol/COMPANY_REPOSITORY_GRAPH_V1.md)).
+Use the existing CI, distribution, product release and deployment health
+authorities for subsequent gates. The delivery-closure audit determines
+possible cleanup; a worktree inventory alone does not confer deletion authority.
+No publish, deploy, remote probe, graph mutation, automatic cleanup or CI
+selection occurs. A later authenticated host workflow can consume the
+observation without duplicating these authorities.
+
+The existing canonical CI plan job retains the same observation beside its CI
+plan using the CI event range and already-computed package graph. No additional
+runner, checkout, credential, CI verdict rule or deployment trigger is added.

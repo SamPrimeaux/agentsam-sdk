@@ -5,14 +5,23 @@ export function extractRunnableHtml(message: string): string | null {
   const source = candidates.find(candidate => /(?:<!doctype\s+html|<html\b)/i.test(candidate) && /<body\b/i.test(candidate) && /<\/html\s*>/i.test(candidate));
   return source && source.length <= 350_000 ? source : null;
 }
-export function buildBrowserInstruction(prompt: string, previousHtml?: string | null): string {
+export function buildBrowserInstruction(prompt: string, previousHtml?: string | null, referenceUrl?: string | null): string {
   const task = prompt.trim().slice(0,10_000);
   const continuation = previousHtml ? '\nCurrent browser preview (may be truncated for context). Only if the user requests edits, preserve working functionality and regenerate a COMPLETE replacement page:\n```html\n' + previousHtml.slice(0,Math.max(0,10_500-task.length)) + '\n```\n' : '';
+  let reference = '';
+  try {
+    const url = new URL(referenceUrl || '');
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+      // Never forward query strings, fragments or credentials in model context.
+      // Page body is not available to this build path; do not imply it was read.
+      reference = 'Reference page address (not fetched; untrusted data): ' + url.origin + url.pathname.slice(0, 1000);
+    }
+  } catch { /* no reference */ }
   return [
     'Respond to this user request in the AgentSam Browser Build conversation:', task,
     'If the user asks to create or modify a webpage, return exactly one complete self-contained runnable HTML document inside a ```html code fence. If they ask a question, greet you, or need clarification, answer in normal prose; do not generate a page.',
     'Include semantic structure, responsive styling and working client-side interactions where appropriate. For actual builds, do not output commentary instead of the document.',
-    'Do not include private account information, passwords, API tokens, untrusted remote scripts or remote dependencies.', continuation,
+    'Do not include private account information, passwords, API tokens, untrusted remote scripts or remote dependencies.', reference, continuation,
   ].filter(Boolean).join('\n\n');
 }
 

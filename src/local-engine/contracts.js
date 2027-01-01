@@ -41,6 +41,7 @@ export function engineInventory({ engineId, version = null, installed = false, r
     version: version || null,
     installed: installed === true,
     reachable: reachable === true,
+    status: reachable === true ? 'available' : installed === true ? 'installed' : 'unavailable',
     endpoint: endpoint || null,
     models: Object.freeze((Array.isArray(models) ? models : []).map((row) => ({ ...row }))),
     capabilities: Object.freeze({ ...capabilities }),

@@ -98,6 +98,20 @@ const copyFor = (app) => ({
     footer: 'If you do not recognize this device, revoke its access.', fields: ['deviceName', 'platform', 'accountName', 'occurredAt', 'reference'],
     action: 'Manage devices', success: true,
   },
+  email_verification_reminder: {
+    subject: `Finish verifying your email for ${app}`, heading: 'Your email verification is waiting', label: 'Setup reminder',
+    intro: 'You opted in to setup reminders and there is still one step waiting for you: verifying your email address.',
+    detail: 'Sign in and request a fresh verification code on the verification screen. This email contains no code or approval token.',
+    footer: 'You can turn off setup reminders on the account setup page. If you did not request an account, ignore this message.',
+    action: 'Review account setup',
+  },
+  onboarding_reminder: {
+    subject: `Continue your ${app} setup`, heading: 'Pick up where you left off', label: 'Setup reminder',
+    intro: 'You opted in to setup reminders. Your required account setup is not finished yet.',
+    detail: 'Return to your account to review the next step. Completed steps are saved, so you do not need to start again.',
+    footer: 'You can turn off setup reminders on the account setup page.',
+    action: 'Review account setup',
+  },
   onboarding_completed: {
     subject: `Your ${app} setup is complete`, heading: 'You’re ready to get to work', label: 'Setup complete',
     intro: 'Your required account setup steps are complete.',
@@ -166,7 +180,7 @@ function render({ kind, brand, name, code, from, to, details = {}, actionUrl, se
   const codeHtml = copy.needsCode ? `<div style="margin:24px 0;padding:21px 14px;background:#e8f3f6;border:1px solid #b4d6e0;border-radius:12px;text-align:center;color:#142e3b;"><p style="margin:0 0 8px;font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.3px;">One-time verification code</p><p style="margin:0;font-size:${preview ? '16px' : '32px'};line-height:1.4;font-family:monospace;font-weight:bold;letter-spacing:${preview ? '0' : '5px'};overflow-wrap:anywhere;">${escapeHtml(codeValue)}</p></div>` : '';
   const detailsHtml = rows.length ? `<h2 style="margin:28px 0 10px;font-size:16px;color:#132b38;">${escapeHtml(copy.detailsTitle || 'Details')}</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #dce5e9;border-radius:10px;background:#f6f9fa;">${rows.map(([label, value]) => `<tr><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:13px;color:#526573;vertical-align:top;width:38%;">${escapeHtml(label)}</td><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:14px;color:#192f3c;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(value)}</td></tr>`).join('')}</table>` : '';
   const actionHtml = action ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0;"><tr><td bgcolor="#82BDCF" style="border-radius:8px;"><a href="${escapeHtml(action)}" style="display:inline-block;padding:14px 22px;color:#102635;font-size:15px;font-weight:bold;text-decoration:none;">${escapeHtml(copy.action)}</a></td></tr></table>` : '';
-  const logo = app.toLowerCase() === 'agentsam' ? `<img src="${AGENTSAM_EMAIL_MARK}" width="38" height="27" alt="" style="display:inline-block;vertical-align:middle;margin-right:10px;width:38px;height:27px;border:0;">` : '';
+  const logo = ['agentsam', 'agentsam local studio'].includes(app.toLowerCase()) ? `<img src="${AGENTSAM_EMAIL_MARK}" width="38" height="27" alt="" style="display:inline-block;vertical-align:middle;margin-right:10px;width:38px;height:27px;border:0;">` : '';
   const text = [greeting, copy.intro + codeText, copy.detail, ...sectionsText, action ? `${copy.action}: ${action}` : '', rows.length ? `${copy.detailsTitle || 'Details'}:\n` + rows.map(([k,v]) => `${k}: ${v}`).join('\n') : '', copy.footer, `— ${app}`].filter(Boolean).join('\n\n');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(copy.subject)}</title></head><body style="margin:0;background:#edf2f4;font-family:Arial,Helvetica,sans-serif;color:#213643;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#edf2f4"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;border:1px solid #dce6ea;border-radius:14px;background:#ffffff;overflow:hidden;"><tr><td bgcolor="#112632" style="padding:23px 25px;border-radius:13px 13px 0 0;border-bottom:4px solid #82BDCF;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:-.5px;">${logo}<span style="vertical-align:middle;">${escapeHtml(app)}</span></td></tr><tr><td style="padding:29px 25px 30px;font-size:16px;line-height:1.65;"><p style="margin:0 0 12px;color:#315b6c;font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.2px;">${escapeHtml(copy.label)}</p><h1 style="margin:0 0 19px;font-size:28px;line-height:1.2;color:#142e3b;letter-spacing:-.6px;">${escapeHtml(copy.heading)}</h1><p style="margin:0 0 12px;">${escapeHtml(greeting)}</p><p style="margin:0 0 18px;">${escapeHtml(copy.intro)}</p>${codeHtml}<p style="margin:0;">${escapeHtml(copy.detail)}</p>${sectionsHtml}${actionHtml}${detailsHtml}<hr style="margin:28px 0 18px;border:0;border-top:1px solid #dce5e9;"><p style="margin:0;font-size:13px;line-height:1.6;color:#4c6170;">${escapeHtml(copy.footer)}</p></td></tr></table><p style="margin:18px 0 0;font-size:12px;color:#4c6170;">${escapeHtml(app)} &middot; Account security</p></td></tr></table></body></html>`;
   return { from, to, subject: copy.subject, html, text };

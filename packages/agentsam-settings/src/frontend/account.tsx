@@ -39,6 +39,7 @@ const ERROR_COPY: Record<string, string> = {
   session_not_found: "That session already ended.",
   account_security_migration_required: "Account security isn't installed on this host yet.",
   account_api_not_supported: "This host doesn't provide account self-service.",
+  local_password_required: "Set a password before enabling email two-factor.",
   invalid_code: "That code is not correct. Check the latest email and try again.",
   code_expired_or_invalid: "That code has expired. Send a new one.",
   too_many_attempts: "Too many attempts. Send a new code.",
@@ -569,13 +570,13 @@ function TwoFactor({ host, overview, onSaved }: {
               {overview.profile.email}{emailVerified ? " · Verified" : " · Not verified yet"}
             </p>
           </div>
-          {step === "idle" && (twoFactor
+          {step === "idle" && hasPassword && (twoFactor
             ? <button type="button" className={secondaryButton} onClick={() => { setError(""); setStep("disable"); }}>Turn off</button>
             : <button type="button" className={primaryButton} disabled={busy}
                 onClick={() => void run(() => host.startTwoFactor?.(), "code")}>{busy ? "Sending code…" : "Turn on"}</button>)}
         </div>
         {!hasPassword && <p className="text-[11px] text-muted-foreground">
-          You sign in with a connected provider, which applies its own two-factor settings. Codes apply if you add a password.
+          You sign in with a connected provider, which applies its own two-factor settings. Set a password first to manage email two-factor.
         </p>}
         {step !== "idle" && (
           <form onSubmit={submit} className="space-y-3 rounded-lg border border-border/70 p-3">

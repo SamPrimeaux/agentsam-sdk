@@ -66,6 +66,7 @@ export interface AgentSamAbsBrowserProps {
   onExploreBack?: () => void;
   onExploreForward?: () => void;
   onExploreRefresh?: () => void;
+  exploreLoading?: boolean;
   theme?: AbsThemeMode;
   defaultTheme?: AbsThemeMode;
   onThemeChange?: (theme: AbsThemeMode) => void;
@@ -111,6 +112,7 @@ export function AgentSamAbsBrowser({
   onExploreBack,
   onExploreForward,
   onExploreRefresh,
+  exploreLoading = false,
   theme: controlledTheme,
   defaultTheme = 'dark',
   onThemeChange,
@@ -285,11 +287,11 @@ export function AgentSamAbsBrowser({
               <button
                 type="button"
                 disabled={!exploreUrl}
-                aria-label="Reload"
-                title="Reload"
+                aria-label={exploreLoading ? 'Stop loading' : 'Reload'}
+                title={exploreLoading ? 'Stop loading' : 'Reload'}
                 onClick={() => onExploreRefresh ? onExploreRefresh() : setExploreReloadKey((key) => key + 1)}
               >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.2 5.5"/><path d="M20 4v7h-7"/></svg>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{exploreLoading ? <path d="M7 7h10v10H7z"/> : <><path d="M20 11a8 8 0 1 0-2.2 5.5"/><path d="M20 4v7h-7"/></>}</svg>
               </button>
             </div>
             <form className="abs-omnibar" onSubmit={submitExplore}>
@@ -338,6 +340,7 @@ export function AgentSamAbsBrowser({
       </div>
 
       <div className="abs-browser-stage">
+        {mode === 'explore' && exploreLoading && <div className="abs-load-indicator" role="status" aria-label="Loading page" />}
         {mode === 'explore' ? (
           exploreUrl && exploreSurface ? (
             exploreSurface
