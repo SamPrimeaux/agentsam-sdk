@@ -140,6 +140,11 @@ export default defineConfig({
 				worker: "agentsam-sdk",
 				exportName: "CanvasWorkflow",
 			}),
+			ONBOARDING_WORKFLOW: bindings.workflow({
+				name: "agentsam-onboarding",
+				worker: "agentsam-sdk",
+				exportName: "OnboardingWorkflow",
+			}),
 			AGENTSAM_WAI: bindings.ai({}),
 			CF_VERSION_METADATA: bindings.versionMetadata(),
 			LOADER: bindings.workerLoader(),
@@ -148,6 +153,9 @@ export default defineConfig({
 		exports: {
 			CanvasWorkflow: exports.workflow({
 				name: "agentsam-canvas-workflows",
+			}),
+			OnboardingWorkflow: exports.workflow({
+				name: "agentsam-onboarding",
 			}),
 		},
 	},

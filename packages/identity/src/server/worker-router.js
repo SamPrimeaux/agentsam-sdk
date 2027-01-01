@@ -5,6 +5,8 @@ import { jsonResponse } from '../core/http-json.js';
 import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
 import { renderIdentityEmail } from '../recovery/identity-email.js';
+import { createAccountLifecycle } from '../lifecycle/account-lifecycle.js';
+import { handleLifecycleRequest } from '../lifecycle/lifecycle-routes.js';
 import { createPasswordResetService } from '../recovery/password-reset.js';
 import { createD1PasswordResetService, createPasswordResetCodeHasher } from '../recovery/d1-password-reset.js';
 import { getGoogleAuthUrl, exchangeGoogleCode } from '../providers/google/oauth.js';
@@ -86,6 +88,37 @@ function resolveKv(env, options = {}) {
   return options.kv || env?.SESSION_CACHE || env?.KV || null;
 }
 
+function createIdentityMailer(env, adapter, options) {
+  return async (kind, { email, name, code, details, path }) => {
+    const company = (options.requestHost && typeof adapter.getCompanyByHost === 'function'
+      ? await adapter.getCompanyByHost(options.requestHost).catch(() => null)
+      : null) || await adapter.getDefaultCompany().catch(() => null);
+    const from = company?.supportEmail;
+    if (!from) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
+    const origin = options.requestOrigin;
+    const message = renderIdentityEmail({
+      kind, brand: company?.name, from, to: email, name, code, details,
+      ...(path && origin ? { actionUrl: new URL(path, origin).href, trustedOrigin: origin } : {}),
+    });
+    // An explicit host transport is authoritative. Never fall back to Resend
+    // after a Cloudflare failure, which could duplicate sends.
+    if (typeof options.sendTransactionalEmail === 'function') {
+      const receipt = await options.sendTransactionalEmail(message);
+      if (receipt?.ok !== true) throw new Error('transactional_email_delivery_unconfirmed');
+      return;
+    }
+    // Compatibility for independently hosted identity deployments using Resend.
+    const apiKey = await resolveTransactionalEmailKey(env, company, options);
+    if (!apiKey) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ ...message, from: `${String(company?.name || 'Your App').replace(/[\r\n<>]/g, ' ')} <${from}>`, to: [email] }),
+    });
+    if (!res.ok) throw new Error(`transactional_email_failed:${res.status}`);
+  };
+}
+
 function buildPasswordResetService(env, adapter, options = {}) {
   if (options.passwordReset) return options.passwordReset;
   if (!adapter) return null;
@@ -104,30 +137,7 @@ function buildPasswordResetService(env, adapter, options = {}) {
     };
   };
 
-  const sendIdentityEmail = async (kind, { email, name, code }) => {
-    const company = (options.requestHost && typeof adapter.getCompanyByHost === 'function'
-      ? await adapter.getCompanyByHost(options.requestHost).catch(() => null)
-      : null) || await adapter.getDefaultCompany().catch(() => null);
-    const from = company?.supportEmail;
-    if (!from) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
-    const message = renderIdentityEmail({ kind, brand: company?.name, from, to: email, name, code });
-    // An explicit host transport is authoritative. Never fall back to Resend
-    // after a Cloudflare failure, which could duplicate sends.
-    if (typeof options.sendTransactionalEmail === 'function') {
-      const receipt = await options.sendTransactionalEmail(message);
-      if (receipt?.ok !== true) throw new Error('transactional_email_delivery_unconfirmed');
-      return;
-    }
-    // Compatibility for independently hosted identity deployments using Resend.
-    const apiKey = await resolveTransactionalEmailKey(env, company, options);
-    if (!apiKey) throw Object.assign(new Error('email_not_configured'), { code: 'email_not_configured' });
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ ...message, from: `${String(company?.name || 'Your App').replace(/[\r\n<>]/g, ' ')} <${from}>`, to: [email] }),
-    });
-    if (!res.ok) throw new Error(`transactional_email_failed:${res.status}`);
-  };
+  const sendIdentityEmail = createIdentityMailer(env, adapter, options);
   const sendResetEmail = (input) => sendIdentityEmail('password_reset', input);
   const sendResetCompletedEmail = typeof options.sendTransactionalEmail === 'function'
     ? (input) => sendIdentityEmail('password_reset_completed', input) : undefined;
@@ -234,6 +244,15 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
   const resetPath = () => identity.routeRegistry.resolve(identity.app.id, IDENTITY_ROUTE_IDS.RESET)
     || loginPath();
   const passwordReset = buildPasswordResetService(env, adapter, { ...options, requestHost: url.hostname });
+  const mailer = createIdentityMailer(env, adapter, { ...options, requestHost: url.hostname, requestOrigin: url.origin });
+  const lifecycleDeps = {
+    db: adapter?.backend === 'iam-compat' ? env?.DB : null,
+    secret: env?.IDENTITY_RECOVERY_HMAC_SECRET || env?.VAULT_MASTER_KEY,
+    sendEmail: ({ kind, ...input }) => mailer(kind, input),
+    onProgress: options.onLifecycleProgress,
+  };
+  const lifecycleResponse = await handleLifecycleRequest(request, { identity, loginPath: loginPath(), ...lifecycleDeps });
+  if (lifecycleResponse) return lifecycleResponse;
 
   // ── API: email auth ─────────────────────────────────────────────────────
   if (path === '/api/auth/login' && method === 'POST') {
@@ -314,6 +333,13 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       sessionId: result.sessionId, ...authContext, request,
     };
     await adapter.logAuthEvent({ ...eventBase, eventType: 'signup', status: 'ok', stage: 'session_created' });
+    // Best effort: signup already committed, and /auth/verify-email can resend.
+    if (lifecycleDeps.db?.batch && lifecycleDeps.secret) {
+      try {
+        await createAccountLifecycle(lifecycleDeps).requestEmailVerification(result.user.id);
+        await options.onLifecycleProgress?.(result.user.id);
+      } catch { console.error('[identity] signup_verification_failed'); }
+    }
     const response = identity.isNativeSessionRequest(request)
       ? identity.buildNativeLoginSuccessResponse(result, body.next)
       : attachAuthDeviceCookie(identity.buildLoginSuccessResponse(request, result.sessionId, body.next), authContext, request);
@@ -1037,6 +1063,18 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   } catch (error) {
     console.error('[identity] oauth_provision_failed', provider, String(error?.message || error).slice(0, 160));
     return fail(['account_not_active', 'sso_explicit_link_required'].includes(error?.code) ? error.code : 'identity_resolution_failed', 'identity_resolution');
+  }
+
+  // Google already proved this address. Only passwordless accounts are marked, so a
+  // password set by someone else on an unproven address never becomes trusted.
+  if (provider === 'google' && adapter.backend === 'iam-compat' && env?.DB?.prepare
+      && (profile.email_verified === true || profile.verified_email === true)) {
+    try {
+      await env.DB.prepare(
+        `UPDATE auth_users SET is_verified = 1, verified_at = ?
+         WHERE lower(email) = ? AND password_hash = 'oauth' AND is_verified = 0`,
+      ).bind(Math.floor(Date.now() / 1000), String(normalized.email).toLowerCase()).run();
+    } catch { console.error('[identity] oauth_email_verification_failed'); }
   }
 
   return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });

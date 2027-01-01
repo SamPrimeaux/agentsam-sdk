@@ -53,22 +53,27 @@ challenge sender in `worker-router.js`; adding the templates does not fix that.
   wait for server-side events containing only opaque IDs and version;
   re-read authority after every wake, retry or expiry; retain explicit
   pending/verified/declined/expired/failed states and do not mark optional
-  integrations required. No new workflow binding/table yet.
+  integrations required.
 
-## Integration gates
+## Connected behavior (hosted `iam-compat` Worker)
 
-1. Audit canonical identity, membership invitation, and device-enrollment
-   verification persistence; ensure identity methods are verified independently.
-2. Connect email verification challenge issuance/consumption and membership
-   acceptance to the shared sender using existing stores where suitable.
-3. Wire trusted committed events to a durable Canvas orchestration adapter;
-   keep credentials, MFA secrets and pairing codes out of workflow history.
-4. Verify actual Cloudflare provider acceptance and persistent receipt for a
-   deliberately authorized test recipient. Treat provider acceptance as
-   distinct from inbox delivery or verification.
-5. Test repeat, resume, expired challenge, wrong recipient/account, revoked
-   membership, cross-account devices and late/duplicate events on web,
-   native and CLI.
+- `/auth/verify-email` and `POST /api/account/verify-email/{request,confirm}`:
+  15-minute code, 8 guesses, 3 sends per hour. Password signup sends one
+  automatically. Google sign-in with a verified email marks passwordless
+  accounts verified.
+- `POST /api/account/invitations` (owner or admin; only the owner grants admin)
+  and `/auth/invite`: 7-day token bound to the invited address.
+- `GET /api/account/onboarding` computes the resume point from current rows.
+- `OnboardingWorkflow` (`ONBOARDING_WORKFLOW`) sends `onboarding_completed`
+  after verified email and active membership. A device is optional.
+- `device_connected` is sent once, after a successful execution probe on a key
+  activated in the previous 24 hours.
+
+One-time secrets are stored hashed in `identity_recovery_attempts`.
+
+Not connected yet: MFA notices, invitation management UI (list, revoke), and
+account switching into an invited account. Provider acceptance and inbox
+delivery still need a live check with an authorized recipient.
 
 ## Generate generic R2 objects
 

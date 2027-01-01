@@ -94,7 +94,7 @@ test('binding checks distinguish operation proof, missing, failure and unprobed 
     HYPERDRIVE:{connectionString:'private-string'},
   },{d1:true,probeHyperdrive:async()=>({rows:[{ok:1}]})});
   const states=Object.fromEntries(result.bindings.map(row=>[row.name,row.status]));
-  assert.equal(result.count,19);
+  assert.equal(result.count,20);
   assert.equal(states.ARTIFACTS,'verified');
   assert.equal(states.CMS_CONTENT,'failed');
   assert.equal(states.COMMUNICATIONS,'unavailable');
