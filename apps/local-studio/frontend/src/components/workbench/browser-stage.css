@@ -107,3 +107,8 @@
   .as-browser-shared-composer{padding:8px 12px 12px;}
 }
 @media(prefers-reduced-motion:reduce){.as-browser-thinking-dot{animation:none}}
+
+.as-work-browser-actions .as-browser-reference { display:block; width: auto; max-width: min(28vw, 260px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding: 0 8px; font-size:12px; }
+
+.abs-load-indicator { height: 3px; flex-shrink: 0; background: var(--app-accent, var(--primary)); animation: as-browser-load 1.25s ease-in-out infinite; }
+@keyframes as-browser-load { 0% { opacity: .35; } 50% { opacity: 1; } 100% { opacity: .35; } }

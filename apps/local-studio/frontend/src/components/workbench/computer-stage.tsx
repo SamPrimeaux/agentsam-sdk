@@ -66,7 +66,7 @@ export function ComputerFullscreen({
 
       <div className="min-h-0 flex-1 bg-card">
         {tab?.kind === "browser" ? (
-          <BrowserStage tab={tab} />
+          <BrowserStage key={tab.id} tab={tab} />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
             <p className="text-sm text-muted-foreground">
