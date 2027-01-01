@@ -114,3 +114,13 @@ possible later via Apple Developer Support. Do not block the sprint on it.
 6. Updater signing key custody unresolved (`bundle:app` false-red).
 7. App name "AgentSam" availability in App Store Connect unchecked.
 8. IAP vs Stripe-in-app decision owed before App Store submission.
+
+## Update — code readiness slice (PR #1600)
+
+Sam authorized code readiness Jan 1. Built: iOS bundle config generation
+(Team ID from env only), ios:check/init/dev/build scripts, APNs entitlement
++ Swift + truthful `apns_status` scaffold, support page, signing env
+placeholders, tests. Still blocked: enrollment/payment (no Team ID yet),
+full Xcode + disk on iMac (no `gen/apple` until `tauri ios init` runs
+there), APNs backend schema/key, App Store Connect record. Detail:
+`docs/apple/ios-readiness.md`.

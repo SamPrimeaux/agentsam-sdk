@@ -327,7 +327,7 @@ const desktopSpa = manifest.feature_flags?.desktop_spa === true;
 const launchUrl = offlineShell || desktopSpa
   ? 'index.html'
   : new URL(manifest.launch_path || '/', manifest.base_url).toString();
-const rawPlatform = String(process.env.TAURI_ENV_PLATFORM || '').toLowerCase();
+const rawPlatform = String(flags.target || process.env.TAURI_ENV_PLATFORM || '').toLowerCase();
 const targetFamily = rawPlatform === 'ios' || rawPlatform === 'android' ? 'mobile' : 'desktop';
 
 const agentsamdSidecar = targetFamily === 'desktop'
@@ -480,6 +480,19 @@ const config = {
       ? { createUpdaterArtifacts: true }
       : {}),
     ...(targetFamily === 'desktop' ? { macOS: { signingIdentity: signing.identity, entitlements: 'entitlements.plist' } } : {}),
+    // iOS: Team ID comes from the environment after Apple Developer
+    // enrollment activates -- never hardcode it, never commit a placeholder.
+    // Absent team = unsigned simulator-only config; ios-readiness reports it.
+    ...(rawPlatform === 'ios'
+      ? {
+          iOS: {
+            minimumSystemVersion: '15.0',
+            ...(process.env.APPLE_DEVELOPMENT_TEAM
+              ? { developmentTeam: process.env.APPLE_DEVELOPMENT_TEAM }
+              : {}),
+          },
+        }
+      : {}),
     ...(agentsamdSidecar
       ? {
           externalBin: [
@@ -536,6 +549,7 @@ const config = {
       desktop: {
         schemes: [manifest.deep_link_scheme],
       },
+      mobile: [{ scheme: [manifest.deep_link_scheme] }],
     },
     ...(targetFamily === 'desktop' && pubkey && manifest.feature_flags?.auto_update !== false
       ? {

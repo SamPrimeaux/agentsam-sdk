@@ -9,6 +9,7 @@ mod desktop_continuity_contract;
 mod login_items;
 mod macos_permissions;
 mod menu;
+mod push;
 mod quick_capture;
 mod rc_helper;
 mod swift_island;
@@ -157,6 +158,7 @@ fn main() {
             agent_sam_pet::toggle_agent_sam_pet,
             agent_sam_pet::close_agent_sam_pet,
             tray::sync_native_notifications,
+            push::apns_status,
             menu::native_menu_ready,
             selftest::native_selftest_ack,
             color_panel::native_color_panel_supported,
