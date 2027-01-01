@@ -334,7 +334,11 @@
             }
         }
         #ssoSignIn { display: contents; }
-    </style>
+    .two-factor { width: 100%; }
+.two-factor .subtitle { margin-bottom: 16px; }
+.two-factor .forgot-prompt a { color: #007AFF; text-decoration: none; }
+.two-factor-error { color: #FF3B30; margin-top: 8px; }
+</style>
 </head>
 
 <body>
@@ -430,6 +434,16 @@
         </p>
 
         <div id="errorMsg" class="error-msg" aria-live="polite"></div>
+    </form>
+
+    <form id="twoFactorForm" class="two-factor" hidden>
+        <p class="subtitle">Two-factor authentication is on. We sent a 6-digit code to <strong id="twoFactorEmail"></strong>. It expires in 10 minutes.</p>
+        <div class="input-group">
+            <input type="text" id="twoFactorCode" class="input-field" placeholder="6-digit code" required autocomplete="one-time-code" inputmode="numeric" maxlength="6">
+        </div>
+        <button type="submit" id="twoFactorBtn" class="btn-primary">Verify and sign in</button>
+        <p class="forgot-prompt"><a href="">Start over</a></p>
+        <div id="twoFactorError" class="error-msg" aria-live="polite"></div>
     </form>
 
     <form id="backupCodeForm" style="width: 100%; display: none; margin-top: 0;">
@@ -596,6 +610,11 @@
             });
             var data = await res.json().catch(function() { return {}; });
 
+            if (res.ok && data.ok && data.mfa_required) {
+                showTwoFactor(data.challenge, nextParam, email);
+                return;
+            }
+
             if (res.ok && data.ok) {
                 btn.textContent = 'Success';
                 btn.style.background = '#10B981';
@@ -626,6 +645,34 @@
             btn.textContent = 'Connect';
         }
     });
+
+    function showTwoFactor(challenge, next, email) {
+        var form = document.getElementById('twoFactorForm');
+        document.getElementById('loginForm').style.display = 'none';
+        document.getElementById('twoFactorEmail').textContent = email;
+        form.hidden = false;
+        document.getElementById('twoFactorCode').focus();
+        form.onsubmit = async function (e) {
+            e.preventDefault();
+            var button = document.getElementById('twoFactorBtn');
+            var error = document.getElementById('twoFactorError');
+            button.disabled = true;
+            error.classList.remove('visible');
+            var res = await fetch(window.location.origin + '/api/auth/two-factor', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ challenge: challenge, code: document.getElementById('twoFactorCode').value, next: next || undefined }),
+                credentials: 'include'
+            }).catch(function () { return null; });
+            var data = res ? await res.json().catch(function () { return {}; }) : {};
+            if (res && res.ok && data.ok) { window.location.href = data.redirect || '/'; return; }
+            error.innerText = data.error === 'invalid_code' ? 'That code is not correct.'
+                : data.error === 'too_many_attempts' ? 'Too many attempts. Start over to get a new code.'
+                : 'That code expired. Start over to get a new one.';
+            error.classList.add('visible', 'two-factor-error');
+            button.disabled = false;
+        };
+    }
 
     var backupCodeToggle = document.getElementById('backupCodeToggle');
     var backupCodeForm = document.getElementById('backupCodeForm');

@@ -13,7 +13,9 @@ their presentation without changing their challenge or provider logic.
 | account_invitation | An authorized account administrator issued a pending membership invitation |
 | membership_accepted | Identity verified the invited recipient and persisted active membership |
 | mfa_required | Identity created a real sign-in challenge for a registered authenticator |
-| mfa_enabled | Identity committed enrollment of an authenticator |
+| two_factor_code | Email OTP for password sign-in or email two-factor enrollment |
+| mfa_enabled | Identity committed enrollment of email two-factor authentication |
+| mfa_disabled | Identity committed removal of email two-factor authentication |
 | device_connection_requested | A valid enrollment request exists for the correct account and device |
 | device_connected | Device enrollment and authenticated runtime verification have both succeeded |
 | email_verification_reminder, onboarding_reminder | Explicit, revocable per-user consent and an incomplete required setup checkpoint |

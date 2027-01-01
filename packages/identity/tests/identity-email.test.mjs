@@ -4,7 +4,7 @@ import { renderIdentityEmail, listIdentityEmailTemplates, renderIdentityEmailTem
 
 test('every identity template has accessible text and HTML, escapes profile input, and only code messages include codes', () => {
   const kinds = listIdentityEmailTemplates();
-  assert.equal(kinds.length, 15);
+  assert.equal(kinds.length, 17);
   for (const { kind, needsCode } of kinds) {
     const message = renderIdentityEmail({ kind, brand: 'AgentSam', name: '<script>alert(1)</script>', from: 'support@example.test', to: 'user@example.test', code: '123456' });
     assert.equal(message.from, 'support@example.test');

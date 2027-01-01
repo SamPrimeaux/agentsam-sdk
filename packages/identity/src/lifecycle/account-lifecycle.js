@@ -6,6 +6,9 @@
 const VERIFY = 'email_verify';
 const INVITE = 'account_invite';
 const VERIFY_TTL = 15 * 60;
+const ENROLL = 'mfa_enroll';
+const LOGIN = 'mfa_login';
+const TWO_FACTOR_TTL = 10 * 60;
 const INVITE_TTL = 7 * 24 * 60 * 60;
 const MAX_ATTEMPTS = 8;
 
@@ -22,7 +25,17 @@ function sixDigits() {
   return String(value[0] % 1000000).padStart(6, '0');
 }
 
-export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
+const utc = (seconds = now()) => `${new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+
+/** Who made this request, as shown in confirmation emails. */
+export function requestContext(request) {
+  return {
+    ipAddress: clean(request?.headers?.get('cf-connecting-ip') || request?.headers?.get('x-forwarded-for')?.split(',')[0]),
+    userAgent: clean(request?.headers?.get('user-agent')),
+  };
+}
+
+export function createAccountLifecycle({ db, secret, sendEmail, onProgress, context = {} }) {
   if (!db?.batch || !secret || typeof sendEmail !== 'function') throw new Error('account_lifecycle_not_configured');
 
   async function hash(...parts) {
@@ -44,6 +57,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
   const progress = async (userId) => {
     try { await onProgress?.(userId); } catch { console.error('[identity] lifecycle_progress_failed'); }
   };
+  const seen = (email) => ({ user: email, occurredAt: utc(), ...context });
   const notify = async (message) => {
     try { await sendEmail(message); } catch { console.error('[identity] lifecycle_notification_failed', message.kind); }
   };
@@ -58,7 +72,131 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
     `UPDATE identity_recovery_attempts SET status = ?, updated_at = ? WHERE id = ? AND status = 'pending'`,
   ).bind(status, now(), rowId).run();
 
+  async function issueCode(row, purpose) {
+    const email = normalizeEmail(row.email);
+    if (await recent('user_id', row.id, purpose) >= 6) return no('too_many_requests', 429);
+    const attemptId = `${id('mfa')}${id('c')}`;
+    const code = sixDigits();
+    await db.batch([
+      db.prepare(`UPDATE identity_recovery_attempts SET status = 'superseded', updated_at = ?
+                  WHERE lower(email) = ? AND purpose = ? AND status = 'pending'`).bind(now(), email, purpose),
+      insert(attemptId, row.id, email, purpose, await hash(purpose, attemptId, email, code), TWO_FACTOR_TTL, {}),
+    ]);
+    try {
+      await sendEmail({ kind: 'two_factor_code', email, name: row.display_name, code, details: seen(email) });
+    } catch (error) {
+      await settle(attemptId, 'delivery_failed');
+      throw error;
+    }
+    return { ok: true, sent: true, challenge: attemptId };
+  }
+
+  async function consumeCode(attempt, purpose, input) {
+    if (!attempt || attempt.expires_at <= now()) return no('code_expired_or_invalid');
+    const counted = await db.prepare(
+      `UPDATE identity_recovery_attempts SET attempt_count = attempt_count + 1, updated_at = ?
+       WHERE id = ? AND status = 'pending' AND attempt_count < ?`,
+    ).bind(now(), attempt.id, MAX_ATTEMPTS).run();
+    if (changes(counted) !== 1) return no('too_many_attempts', 429);
+    if (await hash(purpose, attempt.id, attempt.email, clean(input).replace(/\s/g, '')) !== attempt.code_hash) return no('invalid_code');
+    if (changes(await settle(attempt.id, 'consumed')) !== 1) return no('code_expired_or_invalid');
+    return { ok: true };
+  }
+
+  const pendingAttempt = (column, value, purpose) => db.prepare(
+    `SELECT id, user_id, email, code_hash, expires_at FROM identity_recovery_attempts
+     WHERE ${column} = ? AND purpose = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+  ).bind(value, purpose).first();
+
+  const passwordUser = (userId) => db.prepare(
+    "SELECT password_hash, salt, mfa_enabled FROM auth_users WHERE id = ? AND status = 'active'",
+  ).bind(userId).first();
+  const hasPassword = (row) => Boolean(row?.password_hash && row.password_hash !== 'oauth' && row.salt);
+
   return Object.freeze({
+    async startTwoFactor(userId) {
+      const row = await user(userId);
+      if (!row) return no('user_not_found', 404);
+      if (!hasPassword(await passwordUser(userId))) return no('local_password_required', 403);
+      return issueCode(row, ENROLL);
+    },
+
+    async confirmTwoFactor(userId, input) {
+      const row = await user(userId);
+      if (!row) return no('user_not_found', 404);
+      if (!hasPassword(await passwordUser(userId))) return no('local_password_required', 403);
+      const attempt = await pendingAttempt('user_id', userId, ENROLL);
+      const email = normalizeEmail(row.email);
+      if (!attempt || attempt.email !== email) return no('code_expired_or_invalid');
+      const result = await consumeCode(attempt, ENROLL, input);
+      if (!result.ok) return result;
+      // The code reached this mailbox, not a replacement address.
+      const updated = await db.prepare("UPDATE auth_users SET mfa_enabled = 1, is_verified = 1, verified_at = COALESCE(verified_at, ?) WHERE id = ? AND lower(email) = ? AND status = 'active'").bind(now(), userId, email).run();
+      if (changes(updated) !== 1) return no('code_expired_or_invalid');
+      await notify({ kind: 'mfa_enabled', email, name: row.display_name, details: seen(email) });
+      await progress(userId);
+      return { ok: true, enabled: true };
+    },
+
+    /** The caller must have re-checked the password. */
+    async disableTwoFactor(userId) {
+      const row = await user(userId);
+      if (!row) return no('user_not_found', 404);
+      await db.batch([
+        db.prepare('UPDATE auth_users SET mfa_enabled = 0 WHERE id = ?').bind(userId),
+        db.prepare("UPDATE identity_recovery_attempts SET status = 'superseded', updated_at = ? WHERE user_id = ? AND purpose IN (?, ?) AND status = 'pending'").bind(now(), userId, ENROLL, LOGIN),
+      ]);
+      const email = normalizeEmail(row.email);
+      await notify({ kind: 'mfa_disabled', email, name: row.display_name, details: seen(email) });
+      return { ok: true, enabled: false };
+    },
+
+    /** Called only after the password matched; no session exists yet. */
+    async startLoginChallenge(userId) {
+      const row = await user(userId);
+      return row ? issueCode(row, LOGIN) : no('user_not_found', 404);
+    },
+
+    async completeLoginChallenge(challenge, input) {
+      const attempt = await pendingAttempt('id', clean(challenge), LOGIN);
+      if (!attempt) return no('code_expired_or_invalid');
+      const row = await db.prepare('SELECT email, mfa_enabled FROM auth_users WHERE id = ?').bind(attempt.user_id).first();
+      if (!row || row.mfa_enabled !== 1 || normalizeEmail(row.email) !== attempt.email) return no('code_expired_or_invalid');
+      const result = await consumeCode(attempt, LOGIN, input);
+      return result.ok ? { ok: true, userId: attempt.user_id } : result;
+    },
+
+    async listTeam({ actorId, accountId }) {
+      const actor = await db.prepare(
+        `SELECT role FROM account_memberships WHERE account_id = ? AND user_id = ? AND status = 'active'`,
+      ).bind(accountId, actorId).first();
+      if (!actor) return no('forbidden', 403);
+      const roles = actor.role === 'owner' ? ['admin', 'member', 'viewer'] : actor.role === 'admin' ? ['member', 'viewer'] : [];
+      const members = (await db.prepare(
+        `SELECT u.email, u.display_name, m.role FROM account_memberships m JOIN auth_users u ON u.id = m.user_id
+         WHERE m.account_id = ? AND m.status = 'active' ORDER BY m.created_at`,
+      ).bind(accountId).all()).results || [];
+      const invitations = roles.length ? (await db.prepare(
+        `SELECT id, email, expires_at, json_extract(metadata_json, '$.role') AS role FROM identity_recovery_attempts
+         WHERE purpose = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC`,
+      ).bind(`${INVITE}:${accountId}`, now()).all()).results || [] : [];
+      return {
+        ok: true, roles,
+        members: members.map((m) => ({ email: m.email, name: m.display_name, role: m.role })),
+        invitations: invitations.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expires_at })),
+      };
+    },
+
+    async revokeInvitation({ actorId, accountId, invitationId }) {
+      const team = await this.listTeam({ actorId, accountId });
+      if (!team.ok) return team;
+      const invite = team.invitations.find((item) => item.id === invitationId);
+      if (!invite) return no('invitation_not_found', 404);
+      if (!team.roles.includes(invite.role)) return no('forbidden', 403);
+      if (changes(await settle(invitationId, 'revoked')) !== 1) return no('invitation_expired_or_invalid');
+      return { ok: true };
+    },
+
     async requestEmailVerification(userId) {
       const row = await user(userId);
       if (!row) return no('user_not_found', 404);
@@ -73,7 +211,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
         insert(attemptId, userId, email, VERIFY, await hash(VERIFY, attemptId, email, code), VERIFY_TTL, {}),
       ]);
       try {
-        await sendEmail({ kind: 'signup_verification', email, name: row.display_name, code });
+        await sendEmail({ kind: 'signup_verification', email, name: row.display_name, code, details: seen(email) });
       } catch (error) {
         await settle(attemptId, 'delivery_failed');
         throw error;
@@ -106,7 +244,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
           .bind(now(), userId, email, attempt.id),
       ]);
       if (changes(results[0]) !== 1 || changes(results[1]) !== 1) return no('code_expired_or_invalid');
-      await notify({ kind: 'email_verification_completed', email, name: row.display_name, path: '/', details: { email, reference: attempt.id } });
+      await notify({ kind: 'email_verification_completed', email, name: row.display_name, details: seen(email) });
       await progress(userId);
       return { ok: true, verified: true };
     },
@@ -141,7 +279,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
       try {
         await sendEmail({
           kind: 'account_invitation', email, path: `/auth/invite?token=${encodeURIComponent(token)}`,
-          details: { accountName: actor.display_name, teamName: team?.name, role, email, expiresAt: new Date((now() + INVITE_TTL) * 1000).toISOString() },
+          details: { accountName: actor.display_name, teamName: team?.name, role, email, expiresAt: utc(now() + INVITE_TTL) },
         });
       } catch (error) {
         await settle(inviteId, 'delivery_failed');
@@ -196,7 +334,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
       const results = await db.batch(statements);
       if (changes(results[0]) !== 1) return no('invitation_expired_or_invalid');
       const account = await db.prepare(`SELECT display_name FROM accounts WHERE id = ?`).bind(meta.account_id).first();
-      await notify({ kind: 'membership_accepted', email, name: row.display_name, path: '/', details: { accountName: account?.display_name, role: meta.role, reference: invite.id } });
+      await notify({ kind: 'membership_accepted', email, name: row.display_name, details: { ...seen(email), accountName: account?.display_name, role: meta.role } });
       await progress(userId);
       return { ok: true, accountId: meta.account_id };
     },

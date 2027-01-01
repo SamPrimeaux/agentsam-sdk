@@ -4,6 +4,16 @@ export const IDENTITY_EMAIL_TEMPLATE_VERSION = '1.1.0';
 export const AGENTSAM_EMAIL_MARK = 'https://agentsam.inneranimalmedia.com/brand/agentsam-mark-on-dark.svg';
 export const AGENTSAM_EMAIL_ACCENT = '#82BDCF';
 
+const REQUEST_FIELDS = ['user', 'occurredAt', 'ipAddress', 'userAgent'];
+const BACKUP_CODES = {
+  body: 'Backup codes let you get back into your account if you lose access to your email or password. Each code works once. Keep them somewhere safe and separate from your password.',
+  link: 'Download and store your backup codes',
+};
+const TWO_FACTOR = (app) => ({
+  title: 'Email two-factor authentication is on',
+  body: `Each time you sign in to ${app} with your password, we’ll send a one-time code to your verified email address. Enter that code in addition to your password to complete sign-in.`,
+});
+
 const copyFor = (app) => ({
   password_reset: {
     subject: `Reset your ${app} password`, heading: 'Reset your password', label: 'Account recovery',
@@ -22,26 +32,35 @@ const copyFor = (app) => ({
     intro: 'Confirm that this email address belongs to you. Enter the one-time code on your account verification screen.',
     detail: 'This code expires in 15 minutes. Never share it with anyone.',
     footer: 'If you did not request an account, ignore this email.', needsCode: true,
+    fields: REQUEST_FIELDS, detailsTitle: 'Request details',
   },
   email_verification_completed: {
-    subject: `Your ${app} email address is verified`, heading: 'Email address verified', label: 'Verification complete',
-    intro: 'Your email address has been verified successfully.',
-    detail: 'Return to your account to continue setup, review your security settings or accept any pending invitations. Verification alone does not grant membership or device access.',
-    footer: 'If you did not verify this address, review your account security immediately.', fields: ['email', 'occurredAt', 'reference'],
-    action: `Continue to ${app}`, success: true,
+    subject: `[Confirmation] Your ${app} email address is verified`, heading: 'Email address verified', label: 'Verification complete',
+    intro: `You successfully verified the email address associated with your ${app} account. You now have full access to your dashboard.`,
+    detail: 'You can turn on two-factor authentication, invite your team and review signed-in devices from your account settings at any time.',
+    sections: [{ title: 'Protect your account', ...BACKUP_CODES }],
+    footer: 'If you did not verify this address, review your account security immediately.', fields: REQUEST_FIELDS,
+    detailsTitle: 'Verification details', action: 'Go to the dashboard', success: true,
+  },
+  two_factor_code: {
+    subject: `Your ${app} verification code`, heading: 'Confirm it’s you', label: 'Two-factor authentication',
+    intro: 'Enter this one-time code to continue.',
+    detail: 'This code expires in 10 minutes. Never share it with anyone, including support.',
+    footer: 'If you did not try to sign in, change your password now. Someone may know it.', needsCode: true,
+    fields: REQUEST_FIELDS, detailsTitle: 'Request details',
   },
   account_invitation: {
     subject: `You have an invitation to ${app}`, heading: 'You’re invited to join an account', label: 'Account invitation',
     intro: 'A team has invited you to collaborate. Sign in with the invited email address and review the account, team and proposed role before accepting.',
     detail: 'You can accept or decline the invitation from the authenticated invitation screen. Access is granted only after the invitation is validated and accepted.',
-    footer: 'If you were not expecting this invitation, you can ignore it.', fields: ['accountName', 'teamName', 'role', 'email', 'expiresAt'],
+    footer: 'If you were not expecting this invitation, you can ignore it.', fields: ['accountName', 'teamName', 'role', 'email', 'expiresAt'], detailsTitle: 'Invitation details',
     action: 'Review invitation',
   },
   membership_accepted: {
     subject: `Your ${app} membership is active`, heading: 'You’re now a member', label: 'Membership confirmed',
     intro: 'Your invitation has been accepted and your membership is active.',
     detail: 'Your account and team permissions determine what you can access. Switch accounts to see your new workspace.',
-    footer: 'If you did not accept this invitation, contact the account administrator.', fields: ['accountName', 'teamName', 'role', 'occurredAt', 'reference'],
+    footer: 'If you did not accept this invitation, contact the account administrator.', fields: ['user', 'accountName', 'teamName', 'role', 'occurredAt', 'ipAddress', 'userAgent'], detailsTitle: 'Membership details',
     action: `Open ${app}`, success: true,
   },
   mfa_required: {
@@ -51,11 +70,19 @@ const copyFor = (app) => ({
     footer: 'If the request was not yours, review your account security.', fields: ['deviceName', 'occurredAt', 'reference'],
   },
   mfa_enabled: {
-    subject: `Multi-factor authentication enabled for ${app}`, heading: 'Your account is better protected', label: 'Security confirmation',
-    intro: 'Multi-factor authentication has been enabled for your account.',
-    detail: 'Use your registered authenticator when prompted. Keep recovery codes in a secure place, and review your registered methods in account security settings.',
-    footer: 'If you did not enable this method, review account security immediately.', fields: ['method', 'occurredAt', 'reference'],
-    action: 'Review security settings', success: true,
+    subject: `[Confirmation] Two-factor authentication enabled for ${app}`, heading: 'Your account is better protected', label: 'Security confirmation',
+    intro: 'Two-factor authentication by email is now enabled for your account.',
+    detail: 'You can change your two-factor authentication preferences any time from your account security settings.',
+    sections: [TWO_FACTOR(app), { title: 'Download your backup codes', ...BACKUP_CODES }],
+    footer: 'If you did not enable this, review account security immediately.', fields: REQUEST_FIELDS,
+    detailsTitle: 'Verification details', action: 'Go to the dashboard', success: true,
+  },
+  mfa_disabled: {
+    subject: `Two-factor authentication turned off for ${app}`, heading: 'Two-factor authentication is off', label: 'Security notification',
+    intro: 'Email two-factor authentication was turned off for your account. Password sign-ins no longer ask for a code.',
+    detail: 'We recommend turning it back on from your account security settings.',
+    footer: 'If you did not make this change, reset your password immediately.', fields: REQUEST_FIELDS,
+    detailsTitle: 'Change details', action: 'Go to the dashboard',
   },
   device_connection_requested: {
     subject: `Review a device connection for ${app}`, heading: 'A device wants to connect', label: 'Device verification',
@@ -107,6 +134,7 @@ const copyFor = (app) => ({
 });
 
 const fieldLabels = Object.freeze({
+  user: 'User', ipAddress: 'IP address', userAgent: 'User agent',
   email: 'Email address', accountName: 'Account', teamName: 'Team', role: 'Proposed or assigned role',
   deviceName: 'Device', platform: 'Platform', method: 'Verification method',
   occurredAt: 'Time (UTC)', expiresAt: 'Expires (UTC)', reference: 'Event reference',
@@ -133,7 +161,7 @@ export function listIdentityEmailTemplates(brand = 'AgentSam') {
   }));
 }
 
-function render({ kind, brand, name, code, from, to, details = {}, actionUrl, trustedOrigin }, preview = false) {
+function render({ kind, brand, name, code, from, to, details = {}, actionUrl, securityUrl, trustedOrigin }, preview = false) {
   const app = appName(brand);
   const catalog = copyFor(app);
   if (!Object.hasOwn(catalog, kind)) throw new TypeError('unknown_identity_email_kind');
@@ -143,14 +171,18 @@ function render({ kind, brand, name, code, from, to, details = {}, actionUrl, tr
   const rows = (copy.fields || []).filter(key => Object.hasOwn(details, key) && clean(details[key]))
     .map(key => [fieldLabels[key], clean(details[key])]);
   const action = copy.action && trustedActionUrl(actionUrl, trustedOrigin);
+  const security = trustedActionUrl(securityUrl, trustedOrigin);
+  const sections = copy.sections || [];
+  const sectionsText = sections.map((part) => [part.title, part.body, part.link && security ? `${part.link}: ${security}` : ''].filter(Boolean).join('\n'));
+  const sectionsHtml = sections.map((part) => `<h2 style="margin:26px 0 8px;font-size:17px;color:#132b38;">${escapeHtml(part.title)}</h2><p style="margin:0;">${part.link && security ? `<a href="${escapeHtml(security)}" style="color:#1f6f8b;font-weight:bold;">${escapeHtml(part.link)}</a>. ` : ''}${escapeHtml(part.body)}</p>`).join('');
   const codeValue = preview ? '{{verification_code}}' : String(code ?? '');
   const codeText = copy.needsCode ? `\n\nVerification code: ${codeValue}` : '';
   const codeHtml = copy.needsCode ? `<div style="margin:24px 0;padding:21px 14px;background:#e8f3f6;border:1px solid #b4d6e0;border-radius:12px;text-align:center;color:#142e3b;"><p style="margin:0 0 8px;font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.3px;">One-time verification code</p><p style="margin:0;font-size:${preview ? '16px' : '32px'};line-height:1.4;font-family:monospace;font-weight:bold;letter-spacing:${preview ? '0' : '5px'};overflow-wrap:anywhere;">${escapeHtml(codeValue)}</p></div>` : '';
-  const detailsHtml = rows.length ? `<h2 style="margin:28px 0 10px;font-size:16px;color:#132b38;">Verification details</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #dce5e9;border-radius:10px;background:#f6f9fa;">${rows.map(([label, value]) => `<tr><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:13px;color:#526573;vertical-align:top;width:38%;">${escapeHtml(label)}</td><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:14px;color:#192f3c;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(value)}</td></tr>`).join('')}</table>` : '';
+  const detailsHtml = rows.length ? `<h2 style="margin:28px 0 10px;font-size:16px;color:#132b38;">${escapeHtml(copy.detailsTitle || 'Details')}</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #dce5e9;border-radius:10px;background:#f6f9fa;">${rows.map(([label, value]) => `<tr><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:13px;color:#526573;vertical-align:top;width:38%;">${escapeHtml(label)}</td><td style="padding:11px 14px;border-bottom:1px solid #e4ecef;font-size:14px;color:#192f3c;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(value)}</td></tr>`).join('')}</table>` : '';
   const actionHtml = action ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0;"><tr><td bgcolor="#82BDCF" style="border-radius:8px;"><a href="${escapeHtml(action)}" style="display:inline-block;padding:14px 22px;color:#102635;font-size:15px;font-weight:bold;text-decoration:none;">${escapeHtml(copy.action)}</a></td></tr></table>` : '';
   const logo = ['agentsam', 'agentsam local studio'].includes(app.toLowerCase()) ? `<img src="${AGENTSAM_EMAIL_MARK}" width="38" height="27" alt="" style="display:inline-block;vertical-align:middle;margin-right:10px;width:38px;height:27px;border:0;">` : '';
-  const text = [greeting, copy.intro + codeText, copy.detail, action ? `${copy.action}: ${action}` : '', rows.length ? 'Verification details:\n' + rows.map(([k,v]) => `${k}: ${v}`).join('\n') : '', copy.footer, `— ${app}`].filter(Boolean).join('\n\n');
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(copy.subject)}</title></head><body style="margin:0;background:#edf2f4;font-family:Arial,Helvetica,sans-serif;color:#213643;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#edf2f4"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;border:1px solid #dce6ea;border-radius:14px;background:#ffffff;overflow:hidden;"><tr><td bgcolor="#112632" style="padding:23px 25px;border-radius:13px 13px 0 0;border-bottom:4px solid #82BDCF;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:-.5px;">${logo}<span style="vertical-align:middle;">${escapeHtml(app)}</span></td></tr><tr><td style="padding:29px 25px 30px;font-size:16px;line-height:1.65;"><p style="margin:0 0 12px;color:#315b6c;font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.2px;">${escapeHtml(copy.label)}</p><h1 style="margin:0 0 19px;font-size:28px;line-height:1.2;color:#142e3b;letter-spacing:-.6px;">${escapeHtml(copy.heading)}</h1><p style="margin:0 0 12px;">${escapeHtml(greeting)}</p><p style="margin:0 0 18px;">${escapeHtml(copy.intro)}</p>${codeHtml}<p style="margin:0;">${escapeHtml(copy.detail)}</p>${actionHtml}${detailsHtml}<hr style="margin:28px 0 18px;border:0;border-top:1px solid #dce5e9;"><p style="margin:0;font-size:13px;line-height:1.6;color:#4c6170;">${escapeHtml(copy.footer)}</p></td></tr></table><p style="margin:18px 0 0;font-size:12px;color:#4c6170;">${escapeHtml(app)} &middot; Account security</p></td></tr></table></body></html>`;
+  const text = [greeting, copy.intro + codeText, copy.detail, ...sectionsText, action ? `${copy.action}: ${action}` : '', rows.length ? `${copy.detailsTitle || 'Details'}:\n` + rows.map(([k,v]) => `${k}: ${v}`).join('\n') : '', copy.footer, `— ${app}`].filter(Boolean).join('\n\n');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(copy.subject)}</title></head><body style="margin:0;background:#edf2f4;font-family:Arial,Helvetica,sans-serif;color:#213643;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#edf2f4"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;border:1px solid #dce6ea;border-radius:14px;background:#ffffff;overflow:hidden;"><tr><td bgcolor="#112632" style="padding:23px 25px;border-radius:13px 13px 0 0;border-bottom:4px solid #82BDCF;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:-.5px;">${logo}<span style="vertical-align:middle;">${escapeHtml(app)}</span></td></tr><tr><td style="padding:29px 25px 30px;font-size:16px;line-height:1.65;"><p style="margin:0 0 12px;color:#315b6c;font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.2px;">${escapeHtml(copy.label)}</p><h1 style="margin:0 0 19px;font-size:28px;line-height:1.2;color:#142e3b;letter-spacing:-.6px;">${escapeHtml(copy.heading)}</h1><p style="margin:0 0 12px;">${escapeHtml(greeting)}</p><p style="margin:0 0 18px;">${escapeHtml(copy.intro)}</p>${codeHtml}<p style="margin:0;">${escapeHtml(copy.detail)}</p>${sectionsHtml}${actionHtml}${detailsHtml}<hr style="margin:28px 0 18px;border:0;border-top:1px solid #dce5e9;"><p style="margin:0;font-size:13px;line-height:1.6;color:#4c6170;">${escapeHtml(copy.footer)}</p></td></tr></table><p style="margin:18px 0 0;font-size:12px;color:#4c6170;">${escapeHtml(app)} &middot; Account security</p></td></tr></table></body></html>`;
   return { from, to, subject: copy.subject, html, text };
 }
 
@@ -162,6 +194,6 @@ export function renderIdentityEmail(input) {
 export function renderIdentityEmailTemplate(kind) {
   const details = Object.fromEntries(Object.keys(fieldLabels).map(k => [k, '{{' + k + '}}']));
   const result = render({ kind, brand: 'AgentSam', name: '{{recipient_name}}', details,
-    actionUrl: 'https://example.invalid/verification-preview', trustedOrigin: 'https://example.invalid' }, true);
+    actionUrl: 'https://example.invalid/verification-preview', securityUrl: 'https://example.invalid/security-preview', trustedOrigin: 'https://example.invalid' }, true);
   return { subject: result.subject, html: result.html, text: result.text };
 }

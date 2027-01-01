@@ -1877,6 +1877,7 @@ export default {
         // deployment selects the compatibility adapter explicitly (no SDK default).
         identityProfile: "iam-compat",
         onLifecycleProgress: (userId) => signalOnboarding(env, userId),
+        appPaths: { dashboard: "/agentsam", security: "/admin/settings/general?view=account" },
         resolveCredential: createIdentityCredentialResolver(env),
         sso: createSsoProviders(env, decryptSecret, {
           origin: url.origin,

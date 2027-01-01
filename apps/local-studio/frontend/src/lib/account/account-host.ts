@@ -4,6 +4,7 @@ import type {
   SettingsAccountOverview,
   SettingsAccountProfile,
   SettingsBackupCodeStatus,
+  SettingsTeam,
 } from "@inneranimalmedia/agentsam-settings/contracts";
 import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions.ts";
 import { accountSession, type ApiSession } from "./sessions.ts";
@@ -113,6 +114,24 @@ export const studioAccountHost: SettingsAccountHost = {
       "/api/account/backup-codes", "POST", currentPassword ? { current_password: currentPassword } : {},
     );
     return { codes: result.codes, status: result.backupCodes };
+  },
+  async startTwoFactor() {
+    await accountRequest("/api/account/two-factor/request", "POST", {});
+  },
+  async confirmTwoFactor(code) {
+    await accountRequest("/api/account/two-factor/confirm", "POST", { code });
+  },
+  async disableTwoFactor(currentPassword) {
+    await accountRequest("/api/account/two-factor/disable", "POST", { current_password: currentPassword });
+  },
+  async readTeam() {
+    return accountRequest<SettingsTeam & { ok: boolean }>("/api/account/invitations");
+  },
+  async inviteTeamMember(email, role) {
+    await accountRequest("/api/account/invitations", "POST", { email, role });
+  },
+  async revokeTeamInvitation(id) {
+    await accountRequest(`/api/account/invitations/${encodeURIComponent(id)}`, "DELETE", {});
   },
   async signOut() {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => null);

@@ -10,7 +10,7 @@ export async function notifyDeviceConnected(env, accountId, connectionId) {
   try {
     const now = Math.floor(Date.now() / 1000);
     const row = await env.DB.prepare(
-      `SELECT k.id AS key_id, u.id AS user_id, u.email, u.display_name, a.display_name AS account_name,
+      `SELECT k.id AS key_id, k.label AS device_name, u.id AS user_id, u.email, u.display_name, a.display_name AS account_name,
               co.name AS brand, co.support_email
        FROM terminal_connections c
        JOIN agentsam_plugin_installations i ON i.account_id = c.account_id
@@ -32,7 +32,7 @@ export async function notifyDeviceConnected(env, accountId, connectionId) {
     if (claimed?.meta?.changes !== 1) return;
     const message = renderIdentityEmail({
       kind: 'device_connected', brand: row.brand, from: row.support_email, to: row.email, name: row.display_name,
-      details: { accountName: row.account_name, occurredAt: new Date(now * 1000).toISOString(), reference: row.key_id },
+      details: { user: row.email, deviceName: row.device_name, accountName: row.account_name, occurredAt: new Date(now * 1000).toISOString(), reference: row.key_id },
     });
     const email = createCloudflareEmailAdapter({ sendEmail: ({ message: out }) => env.EMAIL.send(out) });
     await email.send({ message, meta: { purpose: 'identity' } });

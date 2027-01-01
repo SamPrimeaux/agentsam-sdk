@@ -78,8 +78,25 @@
           password: loginBody.password,
           next: loginBody.next || '/agentsam',
         });
+        if (login.mfa_required) return jsonResponse({ ok: true, mfa_required: true, challenge: login.challenge });
         notifyAuthenticated(login);
         return jsonResponse({ ok: true, user: login.user, redirect: '/agentsam' });
+      } catch (error) {
+        return jsonResponse({ ok: false, error: error?.message || String(error) }, 401);
+      }
+    }
+
+    if (url.pathname === '/api/auth/two-factor') {
+      try {
+        var twoFactorBody = parseBody(init);
+        var verified = await callIdentity({
+          op: 'two_factor',
+          challenge: twoFactorBody.challenge,
+          code: twoFactorBody.code,
+          next: twoFactorBody.next || '/agentsam',
+        });
+        notifyAuthenticated(verified);
+        return jsonResponse({ ok: true, user: verified.user, redirect: '/agentsam' });
       } catch (error) {
         return jsonResponse({ ok: false, error: error?.message || String(error) }, 401);
       }

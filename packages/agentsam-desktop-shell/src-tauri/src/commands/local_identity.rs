@@ -633,6 +633,7 @@ async fn service_studio_bridge(
 fn identity_service_route(op: &str) -> Result<(Method, &'static str, bool), String> {
     match op {
         "login" => Ok((Method::POST, "/api/auth/login", true)),
+        "two_factor" => Ok((Method::POST, "/api/auth/two-factor", true)),
         "signup" => Ok((Method::POST, "/api/auth/signup", true)),
         "status" => Ok((Method::GET, "/api/auth/me", false)),
         "public_config" => Ok((Method::GET, "/api/public-config", false)),
@@ -699,9 +700,27 @@ async fn service_identity_bridge(
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
 
-    if status.is_success() && matches!(op.as_str(), "login" | "signup" | "native_exchange") {
+    if status.is_success()
+        && matches!(
+            op.as_str(),
+            "login" | "two_factor" | "signup" | "native_exchange"
+        )
+    {
         let mut value: Value = serde_json::from_str(&body)
             .map_err(|_| "identity_session_response_invalid".to_string())?;
+        if op == "login"
+            && value.get("ok").and_then(Value::as_bool) == Some(true)
+            && value.get("mfa_required").and_then(Value::as_bool) == Some(true)
+        {
+            let challenge = value
+                .get("challenge")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| "identity_challenge_missing".to_string())?;
+            return Ok(
+                json!({"ok": true, "mfa_required": true, "challenge": challenge}).to_string(),
+            );
+        }
         let session_id = value
             .get("session_id")
             .and_then(Value::as_str)
@@ -994,6 +1013,15 @@ mod tests {
 
         let invalid_value = json!({"headers": [["If-Match", "bad\r\nX-User-Id: forged"]]});
         assert!(parse_studio_service_api_options(&invalid_value, "api").is_err());
+    }
+
+    #[test]
+    fn email_two_factor_uses_native_session_delivery() {
+        let (method, path, native_session) =
+            identity_service_route("two_factor").expect("two-factor route");
+        assert_eq!(method, Method::POST);
+        assert_eq!(path, "/api/auth/two-factor");
+        assert!(native_session);
     }
 
     #[test]
