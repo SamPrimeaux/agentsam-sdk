@@ -3,8 +3,9 @@ use crate::{FileFact, MachineReceipt, ENGINE_VERSION};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const DETAIL_SCHEMA: &str = "agentsam.machine.detail.v1";
 pub const MAX_FACTS_IN_RECEIPT: usize = 48;
@@ -62,16 +63,16 @@ pub fn externalize_and_bound(
     write_json(&artifact_dir.join("graph.json"), &receipt.edges)?;
 
     // Pull structured manifests from enrich artifacts when present.
-    let mut asset_manifest: Option<Value> = None;
-    let mut route_manifest: Option<Value> = None;
-    let mut frontend_manifest: Option<Value> = None;
-    let mut theme_evidence: Option<Value> = None;
+    let mut asset_manifest: Option<&Value> = None;
+    let mut route_manifest: Option<&Value> = None;
+    let mut frontend_manifest: Option<&Value> = None;
+    let mut theme_evidence: Option<&Value> = None;
     for art in &receipt.artifacts {
         match art.get("kind").and_then(|v| v.as_str()) {
-            Some("asset_manifest") => asset_manifest = Some(art.clone()),
-            Some("route_manifest") => route_manifest = Some(art.clone()),
-            Some("frontend_manifest") => frontend_manifest = Some(art.clone()),
-            Some("theme_evidence") => theme_evidence = Some(art.clone()),
+            Some("asset_manifest") => asset_manifest = Some(art),
+            Some("route_manifest") => route_manifest = Some(art),
+            Some("frontend_manifest") => frontend_manifest = Some(art),
+            Some("theme_evidence") => theme_evidence = Some(art),
             _ => {}
         }
     }
@@ -128,7 +129,9 @@ pub fn externalize_and_bound(
             "asset_manifest",
             "asset-manifest.json",
             &artifact_dir_text,
-            asset_manifest.as_ref().and_then(|m| m.get("summary").cloned()),
+            asset_manifest
+                .as_ref()
+                .and_then(|m| m.get("summary").cloned()),
         ));
     }
     if route_manifest.is_some() {
@@ -181,17 +184,37 @@ pub fn externalize_and_bound(
 }
 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(value)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    fs::write(path, text)
+    // Artifacts can be hundreds of MiB. Stream compact JSON into a sibling
+    // temporary file instead of building another complete pretty-printed String.
+    // Publish only a completely flushed artifact.
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "artifact filename required"))?;
+    let temp = path.with_file_name(format!(
+        ".{}.{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    ));
+    let file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temp)?;
+    let result = (|| {
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, value).map_err(io::Error::other)?;
+        writer.flush()?;
+        drop(writer);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
-fn artifact_descriptor(
-    kind: &str,
-    filename: &str,
-    dir: &str,
-    summary: Option<Value>,
-) -> Value {
+fn artifact_descriptor(kind: &str, filename: &str, dir: &str, summary: Option<Value>) -> Value {
     let mut obj = json!({
         "kind": kind,
         "schema": "agentsam.machine.artifact_ref.v1",
@@ -270,8 +293,13 @@ fn select_high_value_edges(edges: &[Value], limit: usize) -> Vec<Value> {
     }
     let priority = |t: &str| -> i32 {
         match t {
-            "template_contains_section" | "layout_contains_section" | "section_uses_snippet"
-            | "document_uses_stylesheet" | "loads_stylesheet" | "imports" | "source_references_asset" => 100,
+            "template_contains_section"
+            | "layout_contains_section"
+            | "section_uses_snippet"
+            | "document_uses_stylesheet"
+            | "loads_stylesheet"
+            | "imports"
+            | "source_references_asset" => 100,
             "navigation_link" => 60,
             "asset_reference" => 40,
             _ => 20,
@@ -309,4 +337,26 @@ fn select_high_value_edges(edges: &[Value], limit: usize) -> Vec<Value> {
         out.push(e.clone());
     }
     out
+}
+
+#[cfg(test)]
+mod artifact_writer_tests {
+    use super::*;
+
+    #[test]
+    fn artifact_writer_is_compact_and_preserves_json_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graph.json");
+        let value = json!({"facts": [{"id": "a", "name": "test"}, {"id": "b"}]});
+        write_json(&path, &value).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), value);
+        assert!(bytes.len() < serde_json::to_string_pretty(&value).unwrap().len());
+        write_json(&path, &json!({"facts": []})).unwrap();
+        assert_eq!(
+            serde_json::from_reader::<_, Value>(fs::File::open(&path).unwrap()).unwrap(),
+            json!({"facts": []})
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }

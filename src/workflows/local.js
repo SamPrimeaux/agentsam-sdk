@@ -10,11 +10,16 @@ const SCRIPT = 'scripts/performance/desktop_process_footprint.py';
 
 export async function runLocalWorkflow(argv, { root = process.cwd(), write = console.log } = {}) {
   const [verb = 'list', key, ...rest] = argv;
+  if (key === 'ecosystem-evolution' && ['run','review','help'].includes(verb)) {
+    const { runEvolutionWorkflow } = await import('./evolution.js');
+    return runEvolutionWorkflow(argv, {root,write});
+  }
   // Keep distribution CI's exact allowlist, detached checkout, and receipt
   // verifier separate from live-host diagnostics.
   if (verb === 'help' || argv.includes('--help')) {
     if (key !== KEY) {
       const code = await runLocalDistribution(argv, { root, write });
+      write('Ecosystem observation: local review|run ecosystem-evolution [--base FULL_SHA] [--json]');
       write('Live macOS diagnostic: local review|run desktop-process-footprint [--duration SECONDS] [--interval SECONDS] [--phase idle|interactive] [--app PATH]');
       write('Verify diagnostic evidence: local verify <evidence-directory>');
       return code;
@@ -31,6 +36,9 @@ export async function runLocalWorkflow(argv, { root = process.cwd(), write = con
     const code = await runLocalDistribution(argv, { root, write });
     if (code === 0 && fs.existsSync(flowPath)) {
       write(KEY + ' · Installed desktop process footprint (macOS, live diagnostic) · 4 steps');
+    }
+    if (code === 0 && fs.existsSync(path.join(repo,'.agentsam/workflows/ecosystem-evolution.json'))) {
+      write('ecosystem-evolution · Ecosystem evolution and delivery reconciliation · 5 steps');
     }
     return code;
   }

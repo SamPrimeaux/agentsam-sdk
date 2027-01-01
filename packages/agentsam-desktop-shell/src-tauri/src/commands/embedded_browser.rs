@@ -2,11 +2,13 @@
 //! This is a child WKWebView/WebView2/WebKitGTK viewport, not an HTML iframe.
 use serde::{Deserialize, Serialize};
 use tauri::{
-    webview::{NewWindowResponse, WebviewBuilder},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url, WebviewUrl, Window,
+    webview::{Color, NewWindowResponse, PageLoadEvent, WebviewBuilder},
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl,
+    Window,
 };
 
 const LOCATION_EVENT: &str = "agentsam://embedded-browser-location";
+const LOAD_EVENT: &str = "agentsam://embedded-browser-load";
 const OPEN_TAB_EVENT: &str = "agentsam://embedded-browser-new-tab";
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -26,6 +28,30 @@ struct BrowserLocationEvent {
     title: Option<String>,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct BrowserLoadEvent {
+    session_id: String,
+    url: String,
+    loading: bool,
+}
+
+fn verify_caller(caller: &Webview, window: &Window) -> Result<(), String> {
+    if caller.label() != window.label() {
+        return Err("browser_host_webview_required".into());
+    }
+    Ok(())
+}
+
+fn parse_background(raw: Option<&str>) -> Option<Color> {
+    let value = raw?.strip_prefix('#')?;
+    if value.len() != 6 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let rgb = u32::from_str_radix(value, 16).ok()?;
+    Some(Color((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255))
+}
+
 fn browser_label(window: &Window, session_id: &str) -> Result<String, String> {
     if session_id.is_empty()
         || session_id.len() > 80
@@ -39,9 +65,18 @@ fn browser_label(window: &Window, session_id: &str) -> Result<String, String> {
 }
 
 fn web_url(raw: &str) -> Result<Url, String> {
-    let url = Url::parse(raw.trim()).map_err(|_| "invalid_browser_url".to_owned())?;
+    if raw.trim() != raw || raw.chars().any(|c| c.is_control() || c == '\\') {
+        return Err("invalid_browser_url".into());
+    }
+    let url = Url::parse(raw).map_err(|_| "invalid_browser_url".to_owned())?;
     match url.scheme() {
-        "http" | "https" if url.host_str().is_some() => Ok(url),
+        "http" | "https"
+            if url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            Ok(url)
+        }
         _ => Err("browser_only_supports_http_and_https".to_owned()),
     }
 }
@@ -76,16 +111,25 @@ fn browser_rect(window: &Window, bounds: BrowserBounds) -> Result<Rect, String> 
 pub async fn embedded_browser_sync(
     app: AppHandle,
     window: Window,
+    caller: Webview,
     session_id: String,
     url: String,
     bounds: BrowserBounds,
+    background_color: Option<String>,
 ) -> Result<(), String> {
+    verify_caller(&caller, &window)?;
     let label = browser_label(&window, &session_id)?;
     let url = web_url(&url)?;
     let rect = browser_rect(&window, bounds)?;
+    let background = parse_background(background_color.as_deref());
     if let Some(webview) = app.get_webview(&label) {
         if webview.window().label() != window.label() {
             return Err("browser_window_mismatch".into());
+        }
+        if let Some(color) = background {
+            webview
+                .set_background_color(Some(color))
+                .map_err(|e| e.to_string())?;
         }
         webview.set_bounds(rect).map_err(|e| e.to_string())?;
         webview.show().map_err(|e| e.to_string())?;
@@ -100,10 +144,17 @@ pub async fn embedded_browser_sync(
     let new_tab_session = session_id.clone();
     let new_tab_window = window.label().to_string();
     let builder = WebviewBuilder::new(label, WebviewUrl::External(url))
-        .on_navigation(|next| {
-            matches!(next.scheme(), "http" | "https") && next.host_str().is_some()
-        })
+        .on_navigation(|next| web_url(next.as_str()).is_ok())
         .on_page_load(move |webview, payload| {
+            let _ = webview.app_handle().emit_to(
+                &target_window,
+                LOAD_EVENT,
+                BrowserLoadEvent {
+                    session_id: event_session.clone(),
+                    url: payload.url().to_string(),
+                    loading: matches!(payload.event(), PageLoadEvent::Started),
+                },
+            );
             let _ = webview.app_handle().emit_to(
                 &target_window,
                 LOCATION_EVENT,
@@ -132,7 +183,7 @@ pub async fn embedded_browser_sync(
             }
         })
         .on_new_window(move |next, _| {
-            if matches!(next.scheme(), "http" | "https") && next.host_str().is_some() {
+            if web_url(next.as_str()).is_ok() {
                 let _ = app.emit_to(
                     &new_tab_window,
                     OPEN_TAB_EVENT,
@@ -145,6 +196,11 @@ pub async fn embedded_browser_sync(
             }
             NewWindowResponse::Deny
         });
+    let builder = if let Some(color) = background {
+        builder.background_color(color)
+    } else {
+        builder
+    };
     window
         .add_child(builder, rect.position, rect.size)
         .map_err(|e| e.to_string())?;
@@ -156,9 +212,11 @@ pub async fn embedded_browser_sync(
 pub async fn embedded_browser_resize(
     app: AppHandle,
     window: Window,
+    caller: Webview,
     session_id: String,
     bounds: BrowserBounds,
 ) -> Result<(), String> {
+    verify_caller(&caller, &window)?;
     let label = browser_label(&window, &session_id)?;
     let rect = browser_rect(&window, bounds)?;
     if let Some(webview) = app.get_webview(&label) {
@@ -175,8 +233,10 @@ pub async fn embedded_browser_resize(
 pub async fn embedded_browser_hide(
     app: AppHandle,
     window: Window,
+    caller: Webview,
     session_id: String,
 ) -> Result<(), String> {
+    verify_caller(&caller, &window)?;
     let label = browser_label(&window, &session_id)?;
     if let Some(webview) = app.get_webview(&label) {
         if webview.window().label() != window.label() {
@@ -191,8 +251,10 @@ pub async fn embedded_browser_hide(
 pub async fn embedded_browser_close(
     app: AppHandle,
     window: Window,
+    caller: Webview,
     session_id: String,
 ) -> Result<(), String> {
+    verify_caller(&caller, &window)?;
     let label = browser_label(&window, &session_id)?;
     if let Some(webview) = app.get_webview(&label) {
         if webview.window().label() != window.label() {
@@ -207,9 +269,11 @@ pub async fn embedded_browser_close(
 pub async fn embedded_browser_action(
     app: AppHandle,
     window: Window,
+    caller: Webview,
     session_id: String,
     action: String,
 ) -> Result<(), String> {
+    verify_caller(&caller, &window)?;
     let label = browser_label(&window, &session_id)?;
     let webview = app.get_webview(&label).ok_or("browser_session_not_open")?;
     if webview.window().label() != window.label() {
@@ -220,6 +284,27 @@ pub async fn embedded_browser_action(
         "forward" => webview.eval("window.history.forward()"),
         "reload" => webview.reload(),
         "focus" => webview.set_focus(),
+        "stop" => {
+            #[cfg(target_os = "macos")]
+            webview
+                .with_webview(|platform| unsafe {
+                    let view = platform.inner().cast::<objc2::runtime::AnyObject>();
+                    let _: () = objc2::msg_send![view, stopLoading];
+                })
+                .map_err(|e| e.to_string())?;
+            #[cfg(not(target_os = "macos"))]
+            webview.eval("window.stop()").map_err(|e| e.to_string())?;
+            let _ = app.emit_to(
+                window.label(),
+                LOAD_EVENT,
+                BrowserLoadEvent {
+                    session_id,
+                    url: webview.url().map(|u| u.to_string()).unwrap_or_default(),
+                    loading: false,
+                },
+            );
+            return Ok(());
+        }
         _ => return Err("unsupported_browser_action".into()),
     }
     .map_err(|e| e.to_string())
@@ -235,5 +320,7 @@ mod tests {
         assert!(web_url("file:///etc/passwd").is_err());
         assert!(web_url("javascript:alert(1)").is_err());
         assert!(web_url("chrome://extensions/").is_err());
+        assert!(web_url("https://user:password@example.com/").is_err());
+        assert!(web_url(" https://example.com/").is_err());
     }
 }

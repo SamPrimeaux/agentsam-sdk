@@ -11,7 +11,7 @@ function fixture() {
     PRAGMA foreign_keys=ON;
     CREATE TABLE accounts (id TEXT PRIMARY KEY, display_name TEXT);
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, status TEXT DEFAULT 'active',
-      is_verified INTEGER NOT NULL DEFAULT 0, verified_at INTEGER, default_account_id TEXT);
+      is_verified INTEGER NOT NULL DEFAULT 0, verified_at INTEGER, default_account_id TEXT, meta_json TEXT);
     CREATE TABLE account_memberships (account_id TEXT, user_id TEXT, role TEXT, status TEXT, created_at INTEGER, updated_at INTEGER, PRIMARY KEY (account_id, user_id));
     CREATE TABLE teams (id TEXT, account_id TEXT, name TEXT);
     CREATE TABLE team_members (id TEXT PRIMARY KEY, team_id TEXT, account_id TEXT, user_id TEXT, role TEXT, invited_by TEXT, status TEXT, UNIQUE(team_id, user_id));
@@ -130,4 +130,19 @@ test('the Worker router mails a code with a working brand sender and verifies it
   await call('/api/account/invitations', { email: 'new@portal.test' });
   assert.match(mail.at(-1).text, /https:\/\/portal\.test\/auth\/invite\?token=/);
   assert.match(await (await call('/auth/invite?token=x')).text(), /Accept invitation/);
+});
+
+test('reminder consent is explicit, per identity, revocable and preserves other metadata', async () => {
+  const { lifecycle, sqlite } = fixture();
+  sqlite.exec(`UPDATE auth_users SET meta_json='{"other":"keep"}' WHERE id='guest'`);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, false);
+  assert.equal((await lifecycle.setOnboardingReminders('guest', 'true')).ok, false);
+  assert.equal((await lifecycle.setOnboardingReminders('guest', true)).remindersOptIn, true);
+  assert.equal((await lifecycle.onboardingState('owner')).remindersOptIn, false);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, true);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT meta_json FROM auth_users WHERE id='guest'").get().meta_json).other, 'keep');
+  await lifecycle.setOnboardingReminders('guest', false);
+  assert.equal((await lifecycle.onboardingState('guest')).remindersOptIn, false);
+  sqlite.exec("UPDATE auth_users SET default_account_id='owner' WHERE id='guest'");
+  assert.equal((await lifecycle.onboardingState('guest')).accountId, 'guest');
 });

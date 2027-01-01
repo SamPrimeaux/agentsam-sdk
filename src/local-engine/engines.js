@@ -1,7 +1,8 @@
 import { resolveOllamaConfig, probeOllama, probeOllamaModel } from '../commands/ollama.js';
 import { createOllamaChatAdapter } from '../providers/ollama-chat.js';
+import { discoverOllamaAssets } from './assets.js';
 import { capabilityCard, engineInventory, engineError, normalizeChatResult, normalizeEmbedResult } from './contracts.js';
-import { executable, fetchJson, runCommand, unsupported } from './runtime.js';
+import { fetchJson, runCommand, probeEngineBinary, unsupported } from './runtime.js';
 
 function modelNames(body) {
   return Array.isArray(body?.models) ? body.models.map((row) => ({ name: row.name || row.model || '', size: row.size || null, digest: row.digest || null })).filter((row) => row.name) : [];
@@ -21,7 +22,7 @@ export function createOllamaEngine(options = {}) {
         installed: binary.installed, reachable: api.online, endpoint: config.baseUrl,
         models: api.models || [],
         capabilities: { chat: api.chat_ready, embed: api.embed_ready, 'chat.streaming': false, 'chat.tools': true, 'model.unload': true },
-        evidence: [{ source: 'ollama', endpoint: config.baseUrl, status: api.status }],
+        evidence: [{ source: 'ollama', endpoint: config.baseUrl, status: api.status }, { source: 'offline-model-manifests', assets: discoverOllamaAssets({ env }) }],
         warnings: api.error ? [api.error] : [],
       });
     },
@@ -53,33 +54,37 @@ export function createOllamaEngine(options = {}) {
 
 function openAiEndpoint(options, defaultUrl) {
   const env = options.env || process.env;
-  return String(options.endpoint || env[options.envKey || 'AGENTSAM_LOCAL_ENGINE_ENDPOINT'] || defaultUrl).replace(/\/$/, '');
+  return String(options.endpoint || env[options.envKey] || env.AGENTSAM_LOCAL_ENGINE_ENDPOINT || defaultUrl).replace(/\/$/, '');
 }
 
-function createOpenAiCompatibleEngine({ id, endpoint, command, versionArgs = ['--version'], env = process.env, capabilities = {}, options = {} }) {
+function createOpenAiCompatibleEngine({ id, endpoint, env = process.env, capabilities = {}, options = {} }) {
   const fetchImpl = options.fetchImpl || fetch;
   return {
     id,
     async discover() {
-      const binary = runCommand(command, versionArgs, { env });
-      const health = await fetchJson(`${endpoint}/v1/models`, {}, fetchImpl);
+      const binary = probeEngineBinary(id, { ...options, env });
+      const health = options.endpointCollision
+        ? { ok: false, status: null, body: null, error: 'Ambiguous engine endpoint: configure distinct per-engine endpoints.' }
+        : await fetchJson(`${endpoint}/v1/models`, {}, fetchImpl);
+      const validModelList = health.ok && (Array.isArray(health.body?.data) || Array.isArray(health.body?.models));
       return engineInventory({
         engineId: id,
         version: binary.ok ? String(binary.stdout || binary.stderr).trim() : null,
-        installed: binary.ok,
-        reachable: health.ok,
+        installed: binary.installed,
+        reachable: validModelList,
         endpoint,
         models: modelNames(health.body?.data ? { models: health.body.data.map((row) => ({ name: row.id })) } : health.body),
         capabilities,
         evidence: [
-          { source: 'binary-probe', command, binary: binary.binary || null, ok: binary.ok, exit_status: binary.status },
-          { source: 'openai-compatible', endpoint, ok: health.ok, status: health.status },
+          { source: 'binary-probe', command: binary.command, binary: binary.binary || null, ok: binary.ok, exit_status: binary.status, error_code: binary.error?.code || null },
+          { source: 'openai-compatible', endpoint, ok: validModelList, status: health.status, engine_identity_verified: false },
         ],
-        warnings: health.error ? [health.error] : [],
+        warnings: health.error ? [health.error] : !validModelList ? ['Endpoint did not return a valid model inventory.'] : ['OpenAI-compatible response proves API reachability, not engine identity.'],
       });
     },
     async capabilities({ model = null } = {}) { return capabilityCard({ engineId: id, model, status: 'unknown', capabilities, evidence: [{ source: 'adapter declaration', endpoint }], warnings: ['Model-specific capabilities require a live probe.'] }); },
     async chat({ model, messages = [], tools = [], responseFormat = null, onEvent, signal } = {}) {
+      if (options.endpointCollision) throw engineError('LOCAL_ENGINE_ENDPOINT_AMBIGUOUS', 'Configure distinct per-engine endpoints.', { engine_id: id });
       const started = performance.now();
       const response = await fetchJson(`${endpoint}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, messages, tools: tools.length ? tools : undefined, response_format: responseFormat || undefined, stream: false }), signal }, fetchImpl);
       if (!response.ok) throw engineError('LOCAL_ENGINE_CHAT_FAILED', response.error || `${id} chat failed`, { engine_id: id });
@@ -88,6 +93,7 @@ function createOpenAiCompatibleEngine({ id, endpoint, command, versionArgs = ['-
       return normalizeChatResult({ model, output_text: text, tool_calls: choice.message?.tool_calls || [], usage: response.body?.usage || {}, timing: { elapsed_ms: performance.now() - started, ttft_ms: null } }, id);
     },
     async embed({ model, inputs = [], signal } = {}) {
+      if (options.endpointCollision) throw engineError('LOCAL_ENGINE_ENDPOINT_AMBIGUOUS', 'Configure distinct per-engine endpoints.', { engine_id: id });
       const response = await fetchJson(`${endpoint}/v1/embeddings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, input: inputs }), signal }, fetchImpl);
       if (!response.ok) throw engineError('LOCAL_ENGINE_EMBED_FAILED', response.error || `${id} embedding failed`, { engine_id: id });
       const embeddings = (response.body?.data || []).sort((a, b) => a.index - b.index).map((row) => row.embedding);
@@ -98,12 +104,10 @@ function createOpenAiCompatibleEngine({ id, endpoint, command, versionArgs = ['-
 }
 
 export function createMlxLmEngine(options = {}) {
-  const endpoint = openAiEndpoint(options, 'http://127.0.0.1:8080');
+  const endpoint = openAiEndpoint({ envKey: 'AGENTSAM_MLX_ENDPOINT', ...options }, 'http://127.0.0.1:8080');
   return createOpenAiCompatibleEngine({
     id: 'mlx-lm',
     endpoint,
-    command: options.command || 'python3',
-    versionArgs: options.versionArgs || ['-c', 'import importlib.metadata as m; print(m.version("mlx-lm"))'],
     env: options.env || process.env,
     capabilities: {
       chat: true,
@@ -118,11 +122,10 @@ export function createMlxLmEngine(options = {}) {
 }
 
 export function createLlamaCppEngine(options = {}) {
-  const endpoint = openAiEndpoint(options, 'http://127.0.0.1:8080');
+  const endpoint = openAiEndpoint({ envKey: 'AGENTSAM_LLAMA_CPP_ENDPOINT', ...options }, 'http://127.0.0.1:8081');
   return createOpenAiCompatibleEngine({
     id: 'llama.cpp',
     endpoint,
-    command: options.command || 'llama-server',
     env: options.env || process.env,
     capabilities: {
       chat: true,
@@ -139,4 +142,19 @@ export function createLlamaCppEngine(options = {}) {
   });
 }
 
-export function defaultLocalEngines(options = {}) { return [createOllamaEngine(options), createMlxLmEngine(options.mlx || options), createLlamaCppEngine(options.llamaCpp || options)]; }
+function endpointIdentity(endpoint) {
+  try {
+    const url = new URL(endpoint);
+    const host = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'loopback' : url.hostname;
+    return url.protocol + '//' + host + ':' + (url.port || (url.protocol === 'https:' ? '443' : '80'));
+  } catch { return endpoint; }
+}
+
+export function defaultLocalEngines(options = {}) {
+  const mlx = { ...options, ...options.mlx };
+  const llama = { ...options, ...options.llamaCpp };
+  const mlxEndpoint = openAiEndpoint({ envKey: 'AGENTSAM_MLX_ENDPOINT', ...mlx }, 'http://127.0.0.1:8080');
+  const llamaEndpoint = openAiEndpoint({ envKey: 'AGENTSAM_LLAMA_CPP_ENDPOINT', ...llama }, 'http://127.0.0.1:8081');
+  const collision = endpointIdentity(mlxEndpoint) === endpointIdentity(llamaEndpoint);
+  return [createOllamaEngine(options), createMlxLmEngine({ ...mlx, endpoint: mlxEndpoint, endpointCollision: collision }), createLlamaCppEngine({ ...llama, endpoint: llamaEndpoint, endpointCollision: collision })];
+}

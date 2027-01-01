@@ -1172,7 +1172,7 @@ export const useWorkStore = create<WorkState>()(
             return {
               ...t,
               url,
-              srcdoc: null,
+              srcdoc: t.kind === "browser" ? t.srcdoc : null,
               title: hostname(url) || t.title,
               history,
               historyIndex: history.length - 1,
@@ -1190,7 +1190,7 @@ export const useWorkStore = create<WorkState>()(
               ...t,
               historyIndex: next,
               url,
-              srcdoc: null,
+              srcdoc: t.kind === "browser" ? t.srcdoc : null,
               title: hostname(url) || t.title,
             };
           }),
@@ -1199,7 +1199,7 @@ export const useWorkStore = create<WorkState>()(
         set((s) => ({
           sideTabs: s.sideTabs.map((t) =>
             t.id === id
-              ? { ...t, srcdoc, url: "", title: title ?? t.title }
+              ? { ...t, srcdoc, url: t.kind === "browser" ? t.url : "", title: title ?? t.title }
               : t,
           ),
         })),

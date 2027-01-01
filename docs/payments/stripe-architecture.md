@@ -26,10 +26,10 @@ in Stripe settings; do not hand-roll four payment stacks.
 What it is: `https://mcp.stripe.com`. A user authorizes once (OAuth) and an
 agent can call Stripe tools on that account. No app registration by us.
 
-Use for: the `agentsam-stripe` plugin inside AgentSam, so a user (or their
+Use for: the `agentsam-payments` package inside AgentSam, so a user (or their
 agent) can inspect/manage their own Stripe from our app with clean OAuth.
 
-State: plugin skeleton **Prepared** on PR #1545; not merged, not live.
+State: OAuth connect is not built.
 Single authorization approves all plugin tools; account-scoped; health is
 only "connected" when grant + scopes + fresh probe all pass.
 
@@ -86,7 +86,7 @@ Connect.
 
 Use for: distribution/discovery inside Stripe and a Dashboard-native
 management surface. It is a door, not the payments engine — the canonical
-plugin stays `agentsam-stripe`; the Marketplace app is a generated door of
+package stays `agentsam-payments`; the Marketplace app is a generated door of
 it, never a second implementation.
 
 Hard constraints from Stripe docs:

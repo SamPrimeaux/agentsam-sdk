@@ -43,6 +43,7 @@ jobs:
         id: plan
         env:
           CI_RECEIPT_PATH: ${{ runner.temp }}/ci-plan.json
+          CI_EVOLUTION_PATH: ${{ runner.temp }}/ecosystem-evolution.json
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/control-plane.mjs plan
       - name: Retain source and impact plan
@@ -50,7 +51,9 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: ci-plan
-          path: ${{ runner.temp }}/ci-plan.json
+          path: |
+            ${{ runner.temp }}/ci-plan.json
+            ${{ runner.temp }}/ecosystem-evolution.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -303,6 +306,15 @@ jobs:
 
       - name: Verify app-scoped Cloudflare SDK dependency links
         run: node --test apps/local-studio/scripts/ensure-aliased-deps.test.mjs apps/local-studio/scripts/studio-source-deps.test.mjs
+
+      - name: Verify payments package, billing routes and Stripe app
+        run: |
+          npm install --prefix packages/agentsam-payments --no-workspaces --no-audit --no-fund
+          npm --prefix packages/agentsam-payments test
+          node --test apps/local-studio/backend/worker/payments-routes.test.mjs
+          npm install --prefix apps/agentsam-payments-console --no-audit --no-fund
+          npm --prefix apps/agentsam-payments-console run typecheck
+          npm --prefix apps/agentsam-payments-console test
 
       - name: Verify AgentSamForms account ownership, drafts and submissions
         run: node --test apps/local-studio/backend/worker/agentsam-forms.test.mjs

@@ -77,6 +77,38 @@ function normalizeGitHub(eventType, payload) {
   };
 }
 
+const id = value => clean(typeof value === "string" ? value : value?.id) || null;
+const amount = value => (Number.isSafeInteger(value) ? value : null);
+
+/**
+ * The only parts of a Stripe event that are kept or handed to hooks. Names,
+ * emails, addresses and card details in the payload are dropped here.
+ */
+export function stripeEventDetails(event) {
+  const source = object(event?.data?.object);
+  return strip({
+    objectId: id(source.id),
+    objectType: clean(source.object) || null,
+    amount: amount(source.amount_total) ?? amount(source.amount_paid) ?? amount(source.amount_due) ?? amount(source.amount),
+    amountRefunded: amount(source.amount_refunded),
+    currency: clean(source.currency) || null,
+    customerId: id(source.customer),
+    paymentIntentId: id(source.payment_intent),
+    subscriptionId: id(source.subscription),
+    clientReferenceId: clean(source.client_reference_id).slice(0, 200) || null,
+    status: clean(source.payment_status || source.status) || null,
+    connectedAccountId: id(event?.account),
+    livemode: typeof event?.livemode === "boolean" ? event.livemode : null,
+  });
+}
+
+function normalizeStripe(eventType, payload) {
+  return {
+    eventKey: "stripe." + eventType,
+    summary: strip({ provider: "stripe", eventType, outcome: "recorded", ...object(payload.details) }),
+  };
+}
+
 function normalizeGeneric(provider, eventType, payload) {
   return {
     eventKey: provider + "." + eventType,
@@ -112,6 +144,7 @@ export function normalizeProviderWebhookEvent({ provider, eventType, payload }) 
   const kind = clean(eventType);
   if (provider === "openai") return normalizeOpenAI(kind, body);
   if (provider === "github") return normalizeGitHub(kind, body);
+  if (provider === "stripe") return normalizeStripe(kind, body);
   return normalizeGeneric(clean(provider) || "provider", kind, body);
 }
 
@@ -121,7 +154,7 @@ export function normalizeProviderWebhookEvent({ provider, eventType, payload }) 
  * Returns the fields the receiver stores on its ledger row.
  */
 export async function consumeProviderWebhookEvent(env, {
-  accountId, webhookId = null, provider, eventType, deliveryId, ledgerId = null, payload, occurredAtUnix = null,
+  accountId, webhookId = null, provider, eventType, deliveryId, ledgerId = null, payload, occurredAtUnix = null, attempt = 1,
 }) {
   let normalized;
   try { normalized = normalizeProviderWebhookEvent({ provider, eventType, payload }); }
@@ -144,7 +177,7 @@ export async function consumeProviderWebhookEvent(env, {
       source: { kind: "webhook", ref: clean(webhookId) || clean(provider) },
       accountId,
       correlationId: completionKey || normalized.summary.objectId || clean(deliveryId) || undefined,
-      metadata: { trigger: normalized.eventKey, idempotencyKey: completionKey || clean(provider) + ":" + clean(deliveryId) },
+      metadata: { trigger: normalized.eventKey, idempotencyKey: (completionKey || clean(provider) + ":" + clean(deliveryId)) + (attempt > 1 ? ":attempt" + attempt : "") },
       payload: normalized.summary,
     }, {
       log_only: async ({ hook }) => ({ metadata: { recorded: true, hook_id: hook.id } }),
@@ -162,10 +195,14 @@ export async function consumeProviderWebhookEvent(env, {
     usageCapture = await captureOpenAIUsage(env, { accountId, responseId: normalized.summary.objectId, ledgerId });
   }
 
+  // Stripe redelivers anything we do not acknowledge, and a workflow is started
+  // at most once per event, so a start that failed is safe to ask for again.
+  const retry = clean(provider) === "stripe" && (dispatchError || dispatch.errors > 0);
+
   return {
-    status: "processed",
-    errorCode: null,
-    errorMessage: null,
+    status: retry ? "failed" : "processed",
+    errorCode: retry ? "hook_dispatch_failed" : null,
+    errorMessage: retry ? "A hook did not start; waiting for the provider to redeliver." : null,
     metadata: {
       consumer: "provider-webhook-analytics",
       event_key: normalized.eventKey,

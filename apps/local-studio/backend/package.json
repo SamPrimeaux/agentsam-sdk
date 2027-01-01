@@ -22,6 +22,7 @@
     "@inneranimalmedia/agentsam-goap": "file:../../../packages/agentsam-goap",
     "@inneranimalmedia/agentsam-hooks": "file:../../../packages/agentsam-hooks",
     "@inneranimalmedia/agentsam-identity": "file:../../../packages/identity",
+    "@inneranimalmedia/agentsam-payments": "file:../../../packages/agentsam-payments",
     "@inneranimalmedia/agentsam-local-shared": "file:../shared/agentsam",
     "@inneranimalmedia/agentsam-provider-completeful": "file:../../../packages/providers/completeful",
     "@inneranimalmedia/agentsam-queue-control": "file:../../../packages/agentsam-queue-control",
@@ -33,7 +34,8 @@
     "@inneranimalmedia/primetech-procedures": "2.6.22",
     "@simplewebauthn/server": "^14.2.1",
     "better-auth": "1.7.32",
-    "postal-mime": "^4.2.1"
+    "postal-mime": "^4.2.1",
+    "stripe": "^23.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.16.5",
