@@ -33,7 +33,7 @@ type SettingsSecret = {
 };
 type SettingsSecretInput = {
   service: string; name: string; value: string;
-  type: SettingsSecret["type"]; description?: string;
+  type: SettingsSecret["type"]; description?: string; replaceId?: string;
 };
 type SettingsService = {
   serviceName: string; label: string; kind: string; description?: string | null;
@@ -251,6 +251,9 @@ function SecretsView({ host, onChanged }: Props) {
   const [value, setValue] = useState("");
   const [secretType, setSecretType] = useState<SettingsSecretInput["type"]>("api_key");
   const [description, setDescription] = useState("");
+  const [replaceId, setReplaceId] = useState<string>();
+  function resetSecretForm() { setReplaceId(undefined); setService(""); setName(""); setValue(""); setDescription(""); setSecretType("api_key"); }
+  function replace(item: SettingsSecret) { setReplaceId(item.id); setService(item.service); setName(item.name); setSecretType(item.type); setDescription(item.description || ""); setValue(""); setError(""); }
 
   async function refresh() {
     setLoading(true); setError("");
@@ -260,7 +263,6 @@ function SecretsView({ host, onChanged }: Props) {
         host.listServices?.() ?? Promise.resolve({ services: [], canManage: false }),
       ]);
       setItems(secretResult); setRegistry(serviceResult);
-      if (!service && serviceResult.services[0]) setService(serviceResult.services[0].serviceName);
     } catch (cause) { setError(errorLabel(cause)); }
     finally { setLoading(false); }
   }
@@ -274,8 +276,8 @@ function SecretsView({ host, onChanged }: Props) {
     if (!host.createSecret) { setError("Provider secret storage is not available from this host."); return; }
     setSaving(true); setError("");
     try {
-      await host.createSecret({ service, name: name.trim() || service, value, type: secretType, description: description.trim() });
-      setValue(""); setDescription(""); setName("");
+      await host.createSecret({ service, name: name.trim(), value, type: secretType, description: description.trim(), replaceId });
+      resetSecretForm();
       await refresh(); await onChanged?.();
     } catch (cause) { setError(errorLabel(cause)); }
     finally { setSaving(false); }
@@ -293,20 +295,20 @@ function SecretsView({ host, onChanged }: Props) {
     <Header title="Provider secrets" description="Store account-owned provider credentials for AgentSam and connected services. Values are encrypted at rest and never returned to the browser after saving." action={<button className={secondaryButton} onClick={() => void refresh()} disabled={loading}><RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`}/>Refresh</button>}/>
     {error && <Notice>{error}</Notice>}
     <form onSubmit={(event) => void create(event)} className="rounded-lg border border-border p-3">
-      <div className="mb-3"><h3 className="text-[12px] font-semibold">Add or replace a provider secret</h3><p className="mt-1 text-[10px] text-muted-foreground">Saving the same service and name replaces its current value without creating a duplicate.</p></div>
+      <div className="mb-3"><h3 className="text-[12px] font-semibold">{replaceId ? "Replace selected provider secret" : "Add a provider secret"}</h3><p className="mt-1 text-[10px] text-muted-foreground">{replaceId ? "Only the selected credential will be rotated after owner verification." : "Adding a key never replaces an existing credential."}</p></div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Service"><select className={inputClass} required value={service} onChange={(event) => { setService(event.target.value); setName(""); const next = activeServices.find((item) => item.serviceName === event.target.value); setSecretType(next?.credentialType || "api_key"); }}><option value="">Choose a service</option>{activeServices.map((item) => <option key={item.serviceName} value={item.serviceName}>{item.label}</option>)}</select></Field>
-        <Field label="Secret name"><input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder={service || "default"} maxLength={100}/></Field>
-        <Field label="Secret type"><select className={inputClass} value={secretType} onChange={(event) => setSecretType(event.target.value as typeof secretType)}><option value="api_key">API key</option><option value="token">Token</option><option value="password">Password</option><option value="certificate">Certificate</option><option value="credential">Credential bundle / JSON</option><option value="custom">Custom</option></select></Field>
+        <Field label="Service"><select className={inputClass} required disabled={Boolean(replaceId) || saving} value={service} onChange={(event) => { setService(event.target.value); setName(""); setValue(""); setDescription(""); const next = activeServices.find((item) => item.serviceName === event.target.value); setSecretType(next?.credentialType || "api_key"); }}><option value="">Choose a service</option>{activeServices.map((item) => <option key={item.serviceName} value={item.serviceName}>{item.label}</option>)}</select></Field>
+        <Field label="Secret name"><input className={inputClass} required disabled={Boolean(replaceId) || saving} value={name} onChange={(event) => setName(event.target.value)} placeholder="Credential label" maxLength={100}/></Field>
+        <Field label="Secret type"><select className={inputClass} disabled={Boolean(replaceId) || saving} value={secretType} onChange={(event) => setSecretType(event.target.value as typeof secretType)}><option value="api_key">API key</option><option value="token">Token</option><option value="password">Password</option><option value="certificate">Certificate</option><option value="credential">Credential bundle / JSON</option><option value="custom">Custom</option></select></Field>
         <Field label="Description"><input className={inputClass} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} placeholder="Optional purpose or environment"/></Field>
       </div>
       <Field label={secretType === "credential" ? "Credential bundle" : "Secret value"} hint="This value is sent directly to the authenticated Worker for encryption. It is never included in the list response.">
         {secretType === "credential" ? <textarea className="min-h-24 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-foreground/50" required value={value} onChange={(event) => setValue(event.target.value)} placeholder='{"access_key_id":"…","secret_access_key":"…"}'/> : <input className={inputClass} required type="password" autoComplete="new-password" value={value} onChange={(event) => setValue(event.target.value)} placeholder="Paste provider credential"/>}
       </Field>
-      <div className="mt-3 flex justify-end"><button className={primaryButton} type="submit" disabled={saving || !service || value.trim().length < 8}>{saving ? "Encrypting…" : "Save secret"}</button></div>
+      <div className="mt-3 flex justify-end gap-2">{replaceId && <button type="button" className={secondaryButton} disabled={saving} onClick={resetSecretForm}>Cancel replacement</button>}<button className={primaryButton} type="submit" disabled={saving || !service || !name.trim() || value.trim().length < 8}>{saving ? "Encrypting…" : replaceId ? "Replace secret" : "Save new secret"}</button></div>
     </form>
     <div className="flex items-center gap-2"><div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"/><input className={`${inputClass} pl-9`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search saved secrets"/></div><span className="text-[10px] text-muted-foreground">{items.length} saved</span></div>
-    {loading ? <div className="rounded-lg border border-border p-6 text-center text-[11px] text-muted-foreground">Loading provider secrets…</div> : filtered.length ? <div className="space-y-2">{filtered.map((item) => <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 p-3"><div className="flex min-w-0 items-center gap-2.5"><div className="rounded-md border border-border bg-muted p-2"><LockKeyhole className="size-4"/></div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="truncate text-[11px] font-semibold">{item.name}</span><Status value={item.isActive ? "active" : "inactive"}/></div><div className="mt-0.5 text-[10px] text-muted-foreground">{item.service} · {item.type} · •••• {item.last4 || "••••"}{item.cryptoFormat === "asrust-v1" ? " · ASRust custody" : ""}</div><div className="mt-0.5 text-[9px] text-muted-foreground">{item.description || "No description"} · {item.usageCount || 0} uses</div></div></div><div className="flex items-center gap-2"><span className="hidden text-[9px] text-muted-foreground sm:inline">Updated {dateLabel(item.updatedAt)}</span>{item.isActive && <button className={dangerButton} disabled={saving} onClick={() => void remove(item)}><Trash2 className="size-3"/>Deactivate</button>}</div></article>)}</div> : <div className="rounded-lg border border-dashed border-border p-7 text-center"><LockKeyhole className="mx-auto size-5 text-muted-foreground"/><p className="mt-2 text-[12px] font-medium">{query ? "No matching secrets" : "No provider secrets saved"}</p><p className="mt-1 text-[10px] text-muted-foreground">Add an API key, token or credential bundle above. Nothing here is prefilled with demo values.</p></div>}
+    {loading ? <div className="rounded-lg border border-border p-6 text-center text-[11px] text-muted-foreground">Loading provider secrets…</div> : filtered.length ? <div className="space-y-2">{filtered.map((item) => <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 p-3"><div className="flex min-w-0 items-center gap-2.5"><div className="rounded-md border border-border bg-muted p-2"><LockKeyhole className="size-4"/></div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="truncate text-[11px] font-semibold">{item.name}</span><Status value={item.isActive ? "active" : "inactive"}/></div><div className="mt-0.5 text-[10px] text-muted-foreground">{item.service} · {item.type} · •••• {item.last4 || "••••"}{item.cryptoFormat === "asrust-v1" ? " · ASRust custody" : ""}</div><div className="mt-0.5 text-[9px] text-muted-foreground">{item.description || "No description"} · {item.usageCount || 0} uses</div></div></div><div className="flex items-center gap-2"><span className="hidden text-[9px] text-muted-foreground sm:inline">Updated {dateLabel(item.updatedAt)}</span>{item.isActive && <button className={secondaryButton} disabled={saving} onClick={() => replace(item)}>Replace</button>}{item.isActive && <button className={dangerButton} disabled={saving} onClick={() => void remove(item)}><Trash2 className="size-3"/>Deactivate</button>}</div></article>)}</div> : <div className="rounded-lg border border-dashed border-border p-7 text-center"><LockKeyhole className="mx-auto size-5 text-muted-foreground"/><p className="mt-2 text-[12px] font-medium">{query ? "No matching secrets" : "No provider secrets saved"}</p><p className="mt-1 text-[10px] text-muted-foreground">Add an API key, token or credential bundle above. Nothing here is prefilled with demo values.</p></div>}
     {selectedService?.description && <p className="text-[10px] text-muted-foreground">{selectedService.description}</p>}
   </div>;
 }

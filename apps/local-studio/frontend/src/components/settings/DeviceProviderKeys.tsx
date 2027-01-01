@@ -13,7 +13,7 @@ import {
   type ProviderKeyStatus,
 } from "@/lib/desktop/tauri";
 import { vaultRequest } from "@/lib/vault/client";
-import { canonicalProviderId, planProviderSync } from "@/lib/vault/device-sync";
+import { planProviderSync } from "@/lib/vault/device-sync";
 import { announceModelInventoryChanged } from "@/lib/work/model-inventory";
 import type { StudioInventoryModel } from "@/lib/work/models";
 import type { VaultSecret } from "./types";
@@ -52,21 +52,24 @@ const EMPTY_STATE: ProviderState = {
   rejected: false,
 };
 
-function accountSecretsByProvider(secrets: VaultSecret[]): Map<DeviceProviderId, VaultSecret> {
+function accountSecretsByProvider(secrets: VaultSecret[]): Map<DeviceProviderId, VaultSecret[]> {
   const supported = new Set<DeviceProviderId>(DEVICE_PROVIDERS.map((provider) => provider.id));
-  const map = new Map<DeviceProviderId, VaultSecret>();
+  const map = new Map<DeviceProviderId, VaultSecret[]>();
   for (const secret of secrets) {
-    const provider = canonicalProviderId(secret.service) as DeviceProviderId;
-    if (supported.has(provider) && !map.has(provider)) map.set(provider, secret);
+    const provider = secret.service as DeviceProviderId;
+    if (supported.has(provider) && secret.kind === "provider_key" && secret.type === "api_key") {
+      map.set(provider, [...(map.get(provider) || []), secret]);
+    }
   }
   return map;
 }
-
+function chooseAccountKey(local: ProviderKeyStatus, candidates: VaultSecret[]): VaultSecret | null {
+  if (local.synced_secret_id) return candidates.find((candidate) => candidate.id === local.synced_secret_id) || null;
+  return candidates.length === 1 ? candidates[0] : null;
+}
 function keyIsSynced(local: ProviderKeyStatus, account: VaultSecret | null): boolean {
-  if (!account || !local.exists) return false;
-  if (!local.synced_secret_id) return Boolean(account.last4) && account.last4 === local.last4;
-  if (local.synced_secret_id !== account.id) return false;
-  return !(account.last4 && local.last4 && account.last4 !== local.last4);
+  return Boolean(account && local.exists && local.synced_secret_id === account.id
+    && account.last4 && local.last4 === account.last4 && local.synced_last4 === account.last4);
 }
 
 export function DeviceProviderKeys({
@@ -95,12 +98,14 @@ export function DeviceProviderKeys({
       setSignedIn(connected);
 
       let accountReady = false;
-      let account = new Map<DeviceProviderId, VaultSecret>();
+      let account = new Map<DeviceProviderId, VaultSecret[]>();
+      let complete = false;
       if (connected) {
         try {
-          const response = await vaultRequest<{ secrets?: VaultSecret[] }>("/api/vault/secrets");
+          const response = await vaultRequest<{ secrets?: VaultSecret[]; count?: number }>("/api/vault/secrets");
           if (response.ok) {
             accountReady = true;
+            complete = Number.isInteger(response.data.count) && Number(response.data.count) < 100;
             account = accountSecretsByProvider(response.data.secrets || []);
           }
         } catch {
@@ -110,18 +115,19 @@ export function DeviceProviderKeys({
 
       const local = new Map<DeviceProviderId, ProviderKeyStatus>();
       const syncErrors = new Set<DeviceProviderId>();
+      const conflicts = new Set<DeviceProviderId>();
       let inventoryChanged = false;
 
       for (const { id } of DEVICE_PROVIDERS) {
         let status = await providerKeyStatus(id);
-        let accountSecret = account.get(id) || null;
+        const candidates = account.get(id) || [];
+        let accountSecret = chooseAccountKey(status, candidates);
+        const ambiguous = candidates.length > 0 && !accountSecret;
+        const action = planProviderSync(status, accountSecret ? {id:accountSecret.id,last4:accountSecret.last4} : null, {ambiguous,complete});
+        if (connected && accountReady && action === "conflict") conflicts.add(id);
 
         if (sync && connected && accountReady) {
           try {
-            const action = planProviderSync(
-              status,
-              accountSecret ? { id: accountSecret.id, last4: accountSecret.last4 } : null,
-            );
             if (action === "pull" && accountSecret) {
               await providerKeySyncFromAccount(id, accountSecret.id);
               inventoryChanged = true;
@@ -135,6 +141,7 @@ export function DeviceProviderKeys({
                 vault_item_id: pushed.secret_id,
                 name: "AgentSam synced",
                 type: "api_key",
+                kind: "provider_key",
                 service: id,
                 description: "Synchronized with AgentSam",
                 expires_at: null,
@@ -144,12 +151,8 @@ export function DeviceProviderKeys({
                 updated_at: Date.now() / 1000,
                 last4: pushed.last4,
               };
-              account.set(id, accountSecret);
+              account.set(id, [accountSecret]);
               onAccountChanged?.();
-            } else if (action === "delete_local") {
-              await providerKeyDelete(id);
-              inventoryChanged = true;
-              status = await providerKeyStatus(id);
             }
           } catch {
             syncErrors.add(id);
@@ -175,7 +178,7 @@ export function DeviceProviderKeys({
               synced_secret_id: null,
               synced_last4: null,
             };
-            const accountSecret = account.get(id) || null;
+            const accountSecret = chooseAccountKey(status, account.get(id) || []);
             const discovery = inventory?.discovery?.[id];
             const machineProvider = inventory?.providers?.find((provider) => provider.id === id);
             const machineAvailable = machineProvider?.configured === true;
@@ -185,7 +188,9 @@ export function DeviceProviderKeys({
 
             let message = connected ? "Not configured" : "Not stored on this device";
             if (rejected) message = `${label} rejected this key`;
-            else if (syncErrors.has(id)) {
+            else if (conflicts.has(id)) {
+              message = "Credential conflict · Existing keys kept unchanged";
+            } else if (syncErrors.has(id)) {
               message = status.exists
                 ? "Saved on this device · Account sync needs retry"
                 : "Saved in account · Device sync needs retry";
@@ -213,7 +218,7 @@ export function DeviceProviderKeys({
               id,
               {
                 exists: status.exists,
-                accountExists: Boolean(accountSecret),
+                accountExists: Boolean(account.get(id)?.length),
                 synced,
                 machineAvailable,
                 checking: false,
@@ -247,6 +252,7 @@ export function DeviceProviderKeys({
     }));
 
     try {
+      if ((await providerKeyStatus(provider)).exists) throw new Error("device_key_already_exists");
       await providerKeySet(provider, value);
       const inventory = await invokeLocalProvider<InventoryPayload>({ operation: "inventory" });
       if (inventory.discovery?.[provider]?.error === "provider_credential_rejected") {
@@ -261,15 +267,6 @@ export function DeviceProviderKeys({
           },
         }));
         return;
-      }
-
-      if (await identitySessionExists().catch(() => false)) {
-        try {
-          await providerKeySyncToAccount(provider);
-          onAccountChanged?.();
-        } catch {
-          // A valid local key remains usable and will retry sync on refresh/focus.
-        }
       }
 
       setDrafts((current) => ({ ...current, [provider]: "" }));
@@ -319,7 +316,7 @@ export function DeviceProviderKeys({
 
       {deviceChecked && signedIn ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <span>Sync reconciles device copies with your account vault.</span>
+          <span>Sync copies only unambiguous keys. Conflicts keep both credentials unchanged.</span>
           <Button type="button" variant="secondary" size="sm" disabled={refreshing}
             onClick={() => void refresh(true)}>Sync device keys</Button>
         </div>

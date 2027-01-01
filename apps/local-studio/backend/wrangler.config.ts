@@ -7,6 +7,7 @@ export default defineWranglerConfig({
 		"@inneranimalmedia/agentsam-analytics/server": "../../../packages/agentsam-analytics/src/server/index.ts",
 		"@inneranimalmedia/agentsam-connector-cloudflare/families/basin": "../../../packages/connectors/cfoa/src/families/basin.js",
 		"@inneranimalmedia/financial-analytics/server": "../../../packages/financial-analytics/src/server/index.ts",
+		"@inneranimalmedia/agentsam-payments/commerce": "../../../packages/agentsam-payments/src/commerce/index.ts",
 		"@inneranimalmedia/agentsam-payments": "../../../packages/agentsam-payments/src/index.ts",
 	},
 	rules: [

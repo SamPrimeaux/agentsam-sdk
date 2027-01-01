@@ -5,6 +5,7 @@ import Stripe from 'stripe';
 export interface StripeEvent {
   id: string;
   type: string;
+  livemode?: boolean;
   /** Set only for events from a connected account. */
   account?: string;
   data: { object: Record<string, any> };
