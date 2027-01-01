@@ -22,7 +22,7 @@ test('companion Mail panel shows the real inbox in place and never redirects to 
 
   // Inbox/Sent toggle plus sender/subject/time/preview/unread rows.
   assert.match(panel, /\['inbox', 'Inbox', Inbox\], \['sent', 'Sent', Send\]/);
-  assert.match(panel, /aria-pressed=\{folder === name\}/);
+  assert.match(panel, /aria-pressed=\{!approvalFolder && folder === name\}/);
   assert.match(panel, /companion-mail-unread-dot/);
   assert.match(panel, /companion-mail-preview/);
   assert.match(panel, /formatMailTime\(item\)/);
@@ -63,7 +63,26 @@ test('companion Mail modal replies and forwards through the real send endpoint, 
   // The endpoint queues delivery; the copy says so instead of claiming sent.
   assert.match(panel, /queued for delivery from/);
   // Unverified senders get disabled actions with the reason, not a fake send.
-  assert.match(panel, /disabled=\{!sendable\}/);
+  assert.match(panel, /disabled=\{!sendable \|\| threadLoading \|\| !!threadError\}/);
   assert.match(panel, /Sending isn’t verified for this mailbox yet/);
   assert.match(panel, /mailbox\.provider === 'google_gmail' \|\| mailbox\.verification_status === 'verified'/);
+});
+
+test('mail reader has real message selection and settings, with separate existing mail approval queue',()=>{
+  const panel = read('apps/local-studio/frontend/agentsam/CompanionMail.tsx');
+  assert.match(panel,/companion-mail-reader-list/);
+  assert.match(panel,/aria-label="Agent mail settings"/);
+  assert.match(panel,/Dialog open=\{settingsOpen\}/);
+  assert.match(panel,/CodeApprovalMenu inline resourceFilter="mail"/);
+  assert.match(panel,/hasAttachments &&/);
+  assert.match(panel,/openMessages.find\(message => message.id === openPreview\?\.id\)/);
+});
+test('conversation activity only uses exact thread records and opens a real run events inspector',()=>{
+  const stage = read('apps/local-studio/frontend/agentsam/CompanionStage.tsx');
+  const activity = read('apps/local-studio/frontend/agentsam/CompanionActivity.tsx');
+  assert.match(stage,/CompanionActivity key=\{chat.id\} chat=\{chat\}/);
+  assert.match(activity,/run.conversationId === chat.id/);
+  assert.match(activity,/events\?limit=200/);
+  assert.match(activity,/Dialog open=\{Boolean\(turn \|\| run\)\}/);
+  assert.match(activity,/No execution steps recorded/);
 });

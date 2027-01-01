@@ -207,9 +207,28 @@ test('model controls are provider-declared while approvals remain one account-wi
   assert.match(controlStyles, /prefers-reduced-motion:reduce/);
   assert.match(upstream, /applyStudioModelControls/);
   assert.match(upstream, /generationConfig/);
-  assert.match(approval, /Plugin installation and accepted OAuth scopes authorize tool access/);
-  assert.match(approval, /single account-wide execution preference/);
-  assert.match(approval, /risk checks and execution restrictions still apply/);
+  assert.match(approval, /Account-wide/);
+  assert.match(approval, /tool grants, risk checks and runtime restrictions still apply/);
+  assert.match(approval, /Protected changes require your approval key/);
   assert.match(approval, /Account execution policy/);
   assert.match(approval, /async function decide\(id: string, decision: \"approved\" \| \"denied\"\)/);
+});
+
+test('Code composer environment, execution policy and model effort controls refine presentation without changing dispatch', () => {
+  const code = read('frontend/src/components/workbench/code-workspace.tsx');
+  const model = read('frontend/src/components/workbench/model-select.tsx');
+  const approval = read('frontend/src/components/workbench/code-approval-menu.tsx');
+  assert.match(code, /aria-label="Code environment"/);
+  assert.match(code, /Find a project or repository/);
+  assert.match(code, /!activeCodeProjectId && !cloudRepo/);
+  assert.match(code, /setActiveCodeProject\(id\)/);
+  assert.match(code, /CodeMachinePicker/);
+  assert.match(code, /CodeBranchPicker/);
+  assert.match(model, /effort !== "auto"/);
+  assert.doesNotMatch(model, />Default<|Model default/);
+  assert.match(model, /aria-valuetext=\{effortControlLabel \|\| effort\}/);
+  assert.doesNotMatch(approval, /Session approvals|activityVisible/);
+  assert.match(approval, /type ApprovalMode = "ask" \| "auto" \| "custom"/);
+  assert.match(picker, /const shown=shownGroups.flatMap\(group=>group.entries\)/);
+  assert.match(picker, /scrollIntoView\(\{block:'nearest'\}\)/);
 });

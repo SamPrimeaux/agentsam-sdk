@@ -34,9 +34,22 @@ test('companion and Code share independently loaded approval styles and retain d
  const css=readFileSync(new URL('../frontend/src/components/workbench/code-approval-menu.css',import.meta.url),'utf8');
  assert.match(ui,/import "\.\/code-approval-menu\.css"/);
  assert.match(css,/\.code-approval-view \{/);
- assert.match(ui,/const \[history, setHistory\] = useState\(true\)/);
+ assert.match(ui,/const \[history, setHistory\] = useState\(resourceFilter !== "mail"\)/);
  assert.match(ui,/setHistory\(true\);/);
  assert.match(ui,/visibilitychange/);
  assert.match(ui,/clearInterval/);
  assert.match(ui,/Account execution policy/);
+});
+
+test('composer chooses execution policy only; Companion owns actionable approvals',()=>{
+ const ui=readFileSync(new URL('../frontend/src/components/workbench/code-approval-menu.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(ui,/Session approvals|showActivity|activityVisible/i);
+ assert.match(ui,/if \(!inline \|\| decidingId\) return/);
+ assert.match(ui,/resourceFilter/);
+ assert.match(ui,/loadComposerCatalog/);
+ assert.match(ui,/code-approval-request-disclosure/);
+ assert.equal(presentApproval({toolKey:'github.push'}).resourceKind,'github');
+ assert.equal(presentApproval({toolName:'Send email'}).resourceKind,'mail');
+ assert.equal(presentApproval({toolKey:'cloudflare.dns.update'}).resourceKind,'cloudflare');
+ assert.equal(presentApproval({toolKey:'stripe.refund'}).resourceKind,'stripe');
 });

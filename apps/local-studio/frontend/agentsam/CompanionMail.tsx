@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Forward, Inbox, LoaderCircle, Reply, Send, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Forward, Inbox, LoaderCircle, Mail, Paperclip, RefreshCw, Reply, Send, Settings, ShieldCheck, X } from 'lucide-react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { CodeApprovalMenu } from '@/components/workbench/code-approval-menu';
 
 /**
  * Agent mailbox inside the companion panel.
@@ -132,6 +133,8 @@ export function CompanionMail() {
   const [addresses, setAddresses] = useState<AgentMailbox[] | null>(null);
   const [selected, setSelected] = useState('');
   const [folder, setFolder] = useState<MailFolder>('inbox');
+  const [approvalFolder, setApprovalFolder] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [threads, setThreads] = useState<{ addressId: string; folder: MailFolder; items: MailPreview[] } | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -192,6 +195,7 @@ export function CompanionMail() {
     setCompose(null);
     setNotice('');
     setThreadError('');
+    setThreadLoading(false);
     if (!item.threadId) return;
     setThreadLoading(true);
     companionMailRequest<{ messages: MailMessage[] }>('/api/mail/threads/' + encodeURIComponent(item.threadId))
@@ -216,10 +220,11 @@ export function CompanionMail() {
     setOpenMessages(null);
     setCompose(null);
     setThreadError('');
+    setThreadLoading(false);
   };
 
   const latestMessage: MailMessage | null = openMessages?.length
-    ? openMessages[openMessages.length - 1]
+    ? openMessages.find(message => message.id === openPreview?.id) || openMessages[openMessages.length - 1]
     : openPreview
       ? { ...openPreview, body: openPreview.body || openPreview.preview || '' }
       : null;
@@ -261,7 +266,7 @@ export function CompanionMail() {
   };
 
   const sendCompose = async () => {
-    if (!compose || !mailbox || compose.sending) return;
+    if (!compose || !mailbox || !sendable || compose.sending) return;
     const to = compose.to.split(',').map(value => value.trim()).filter(Boolean);
     if (!to.length || !compose.subject.trim() || !compose.body.trim()) {
       setCompose({ ...compose, error: 'Add a recipient, subject, and message before sending.' });
@@ -288,15 +293,35 @@ export function CompanionMail() {
     }
   };
 
+  const mailRow = (item: MailPreview, inReader = false) => {
+    const outgoing = item.direction === 'outbound' || folder === 'sent';
+    const party = outgoing ? item.to : item.from;
+    const Direction = outgoing ? ArrowUpRight : ArrowDownLeft;
+    return <li key={item.id}>
+      <button type="button" className="companion-mail-row" data-unread={item.unread ? 'true' : undefined}
+        aria-current={inReader && openPreview?.id === item.id ? 'true' : undefined}
+        disabled={inReader && !!compose} onClick={() => openMessage(item)}>
+        <span className="companion-mail-row-top"><span className="companion-mail-party"><Direction size={14} aria-hidden="true"/>
+          {item.unread && <span className="companion-mail-unread-dot" aria-hidden="true"/>}
+          <span>{party || (outgoing ? '(no recipient)' : '(unknown sender)')}</span>
+          {item.unread && <span className="sr-only"> (unread)</span>}
+        </span><time>{formatMailTime(item)}</time></span>
+        <span className="companion-mail-subject">{item.subject || '(no subject)'}</span>
+        {(item.preview || item.body) && <span className="companion-mail-preview">{item.preview || item.body}</span>}
+        <span className="companion-mail-row-meta">{item.hasAttachments && <small><Paperclip size={12}/> Attachment</small>}{outgoing && item.status && <small data-mail-status={item.status}>{item.status.replaceAll('_', ' ')}</small>}</span>
+      </button>
+    </li>;
+  };
+
   return <section className="companion-log companion-mail" aria-label="Agent mail">
     <div className="companion-panel-heading">
-      <h3>Agent mail</h3>
-      <button type="button" onClick={() => setRevision(value => value + 1)}>Refresh</button>
+      <h3>{approvalFolder ? 'Mail approvals' : folder === 'sent' ? 'Sent' : 'Inbox'}</h3>
+      <div className="companion-mail-tools"><button type="button" aria-label="Refresh mail" title="Refresh mail" onClick={() => setRevision(value => value + 1)}><RefreshCw size={16}/></button><button type="button" aria-label="Agent mail settings" title="Agent mail settings" onClick={() => setSettingsOpen(true)}><Settings size={18}/></button></div>
     </div>
     {error && <p role="alert">{error} <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Retry</button></p>}
     {addresses === null && !error && <p role="status">Loading agent mailboxes…</p>}
-    {addresses?.length === 0 && <p>No agent mailboxes yet. Reserve an address in Agent settings.</p>}
-    {addresses && addresses.length > 0 && <label>Agent mailbox
+    {addresses?.length === 0 && <div className="companion-mail-empty"><Mail size={32}/><strong>No agent email yet</strong><p>Reserve an address in Agent settings.</p><button type="button" onClick={() => setSettingsOpen(true)}>Agent email settings</button></div>}
+    {addresses && addresses.length > 1 && <label>Agent mailbox
       <select value={selected} onChange={event => { setError(''); setSelected(event.target.value); closeMessage(); }}>
         {addresses.map(item => <option key={item.id} value={item.id}>
           {item.address}{item.status === 'active' ? '' : ' (' + item.status + ')'}
@@ -312,50 +337,47 @@ export function CompanionMail() {
       : <p role="status">{mailbox.status === 'pending'
           ? 'Address reserved — routing and sender verification still required before mail can arrive here.'
           : 'Mailbox status: ' + mailbox.status + '. Messages are unavailable until it is active.'}</p>)}
-    {activeAddressId && <>
-      <div className="companion-mail-folders" role="group" aria-label="Mail folder">
+    <div className="companion-mail-folders" role="group" aria-label="Mail folder">
         {([['inbox', 'Inbox', Inbox], ['sent', 'Sent', Send]] as const).map(([name, label, Icon]) =>
-          <button type="button" key={name} aria-pressed={folder === name}
-            onClick={() => setFolder(name)}><Icon size={15} aria-hidden="true" /><span>{label}</span></button>)}
+          <button type="button" key={name} aria-pressed={!approvalFolder && folder === name}
+            onClick={() => { setApprovalFolder(false); setFolder(name); }}><Icon size={15} aria-hidden="true" /><span>{label}</span></button>)}
+        <button type="button" aria-pressed={approvalFolder} onClick={() => setApprovalFolder(true)} title="Account mail approvals"><ShieldCheck size={15}/><span>Approvals</span></button>
       </div>
+    {approvalFolder && <div className="companion-mail-approval-list"><CodeApprovalMenu inline resourceFilter="mail" /></div>}
+    {activeAddressId && !approvalFolder && <>
       {notice && <p role="status">{notice}</p>}
       {!items && !error && <p role="status">Loading {folder === 'inbox' ? 'inbox' : 'sent mail'}…</p>}
       {items?.length === 0 && <p>{folder === 'inbox'
         ? 'No messages in this inbox yet.'
         : 'Nothing sent from this mailbox yet.'}</p>}
       {items && items.length > 0 && <ul className="companion-mail-list">
-        {items.map(item => {
-          const party = folder === 'sent' ? item.to : item.from;
-          return <li key={item.id}>
-            <button type="button" className="companion-mail-row" data-unread={item.unread ? 'true' : undefined}
-              onClick={() => openMessage(item)}>
-              <span className="companion-mail-row-top">
-                <span className="companion-mail-party">
-                  {item.unread && <span className="companion-mail-unread-dot" aria-hidden="true" />}
-                  {party || (folder === 'sent' ? '(no recipient)' : '(unknown sender)')}
-                  {item.unread && <span className="sr-only"> (unread)</span>}
-                </span>
-                <time>{formatMailTime(item)}</time>
-              </span>
-              <span className="companion-mail-subject">{item.subject || '(no subject)'}</span>
-              {(item.preview || item.body) && <span className="companion-mail-preview">{item.preview || item.body}</span>}
-              {folder === 'sent' && item.status && <small>Delivery: {item.status}</small>}
-            </button>
-          </li>;
-        })}
+        {items.map(item => mailRow(item))}
       </ul>}
     </>}
     <div className="companion-panel-links">
       <a href="/mail">Open full mail</a>
-      <a href="/admin/settings/agents">Manage agent email</a>
+      <button type="button" onClick={() => setSettingsOpen(true)}>Manage agent email</button>
     </div>
 
-    <Dialog open={!!openPreview} onOpenChange={open => { if (!open) closeMessage(); }}>
-      {openPreview && <DialogContent className="companion-mail-dialog" aria-describedby={undefined}>
+    <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+      <DialogContent className="companion-mail-settings">
+        <div className="companion-mail-dialog-head"><div><DialogTitle>Agent email settings</DialogTitle><DialogDescription>Manage the selected agent mailbox.</DialogDescription></div><DialogClose asChild><button type="button" className="companion-mail-close" aria-label="Close email settings"><X size={18}/></button></DialogClose></div>
+        {mailbox ? <><div className="companion-settings-item"><Mail size={24}/><div><strong>{mailbox.address}</strong><small>{mailbox.display_name || 'Agent mailbox'}</small></div><span className="companion-settings-status">{mailbox.status}</span></div>
+          <dl className="companion-inspector-fields"><dt>Incoming mail</dt><dd>{truthy(mailbox.can_receive) ? 'Enabled' : 'Not enabled'}</dd><dt>Outgoing mail</dt><dd>{sendable ? 'Enabled' : 'Not verified'}</dd>{mailbox.verification_status && <><dt>Verification</dt><dd>{mailbox.verification_status}</dd></>}</dl>
+        </> : <p>No email address is connected.</p>}
+        <a className="companion-settings-row" href="/admin/settings/agents"><span><strong>{mailbox ? 'Manage email identity' : 'Create agent email'}</strong><small>Address, sender identity and domain setup</small></span><ArrowUpRight size={16}/></a>
+        <button type="button" className="companion-settings-row" onClick={() => setRevision(value => value + 1)}><span>Refresh mailbox information</span><RefreshCw size={16}/></button>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!openPreview} onOpenChange={open => { if (!open && !compose?.sending) closeMessage(); }}>
+      {openPreview && <DialogContent className="companion-mail-dialog companion-mail-reader">
+        <aside className="companion-mail-reader-list"><div className="companion-panel-heading"><div><strong>{folder === 'sent' ? 'Sent' : 'Inbox'}</strong><small>{mailbox?.address}</small></div><button type="button" aria-label="Agent mail settings" disabled={!!compose} onClick={() => { closeMessage(); setSettingsOpen(true); }}><Settings size={17}/></button></div><ul className="companion-mail-list">{items?.map(item => mailRow(item, true))}</ul></aside>
+        <div className="companion-mail-reader-main">
         <div className="companion-mail-dialog-head">
           <DialogTitle>{openPreview.subject || '(no subject)'}</DialogTitle>
           <DialogClose asChild>
-            <button type="button" className="companion-mail-close" aria-label="Close message"><X size={18} /></button>
+            <button type="button" className="companion-mail-close" aria-label="Close message" disabled={!!compose?.sending}><X size={18} /></button>
           </DialogClose>
         </div>
         <DialogDescription>
@@ -372,7 +394,8 @@ export function CompanionMail() {
           {(openMessages?.length ? openMessages : latestMessage ? [latestMessage] : []).map(message =>
             <article key={message.id} className="companion-mail-full">
               <header>
-                <strong>{message.direction === 'outbound' ? 'To ' + (message.to || '') : message.from || '(unknown sender)'}</strong>
+                <strong>{message.from || '(unknown sender)'}</strong>
+                <small>To {message.to || '(no recipient)'}</small>
                 <small>
                   {message.createdAt ? formatMailDateTime(message.createdAt) : ''}
                   {message.status ? ' · ' + message.status : ''}
@@ -387,10 +410,10 @@ export function CompanionMail() {
         </div>
         {!compose && <>
           <div className="companion-mail-actions">
-            <button type="button" disabled={!sendable} onClick={() => startCompose('reply')}>
+            <button type="button" disabled={!sendable || threadLoading || !!threadError} onClick={() => startCompose('reply')}>
               <Reply size={15} aria-hidden="true" /> Reply
             </button>
-            <button type="button" disabled={!sendable} onClick={() => startCompose('forward')}>
+            <button type="button" disabled={!sendable || threadLoading || !!threadError} onClick={() => startCompose('forward')}>
               <Forward size={15} aria-hidden="true" /> Forward
             </button>
           </div>
@@ -420,6 +443,7 @@ export function CompanionMail() {
             <button type="button" disabled={compose.sending} onClick={() => setCompose(null)}>Cancel</button>
           </div>
         </form>}
+        </div>
       </DialogContent>}
     </Dialog>
   </section>;

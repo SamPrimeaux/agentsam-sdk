@@ -107,11 +107,21 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const filtered=filterComposerCatalog([...localActions,...entries],match ? match[1] : query);
   const hasSearch=Boolean((match ? match[1] : query).trim());
   // The results pane is height-limited and scrollable; do not silently hide installed plugins after an arbitrary first page.
-  const shown=hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready));
+  const ordered=hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready));
   const shownGroups=COMPOSER_GROUPS.map(group=>({
     ...group,
-    entries:shown.filter(entry=>entry.kind===group.kind),
+    entries:ordered.filter(entry=>entry.kind===group.kind),
   })).filter(group=>group.entries.length>0);
+  // Keyboard navigation follows the displayed groups, not the unsorted catalog.
+  const shown=shownGroups.flatMap(group=>group.entries);
+  useEffect(() => {
+    if (!open || section !== 'mention') return;
+    root.current?.querySelector<HTMLElement>('.agentsam-plugin-results [data-active="true"]')
+      ?.scrollIntoView({block:'nearest'});
+  }, [open,section,active,query,match?.[1]]);
+  useEffect(() => {
+    if (section==='mention') setActive(index=>Math.max(0,Math.min(shown.length-1,index)));
+  }, [section,shown.length]);
   const commandQuery=(commandMatch?.[1] ?? query).toLowerCase();
   const shownCommands=COMMANDS.filter(command=>command.palette && (command.title+' '+command.group+' '+command.id).toLowerCase().includes(commandQuery)).slice(0,60);
 
@@ -173,7 +183,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       const maxWidth = Math.max(0, viewportWidth - 24);
       // The + and @ menus are extensions of the composer, so their width
       // tracks its measured surface instead of fixed 276/440/520px presets.
-      const width = Math.min(rect.width, maxWidth);
+      const width = Math.min(rect.width, maxWidth, codeMode && section === 'mention' ? 560 : Infinity);
       const desiredLeft = rect.left - hostRect.left;
       const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
       const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
@@ -207,7 +217,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       window.visualViewport?.removeEventListener('resize', updatePlacement);
       window.visualViewport?.removeEventListener('scroll', updatePlacement);
     };
-  }, [open, section]);
+  }, [open, section, codeMode]);
 
   function replaceMention(entry:ComposerCatalogEntry, insert:boolean) {
     if(!match)return;
@@ -406,7 +416,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         <strong>{section==='more'?'More':section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>
         <IconAction type="button" className="as-nav-button" label="Close capabilities" onClick={()=>setOpen(false)}><X size={16}/></IconAction>
       </div>}
-      {section==='mention' && match && !match[1] && <div className="agentsam-plugin-mention-hint">Type to search plugins and tools</div>}
+      {section==='mention' && match && <div className="agentsam-plugin-mention-hint"><Search size={15} aria-hidden="true"/><span>{match[1] ? '@'+match[1] : 'Type to find a capability'}</span><kbd>↑ ↓</kbd><kbd>↵</kbd></div>}
       {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
         {onCamera && <PlusMenuRow icon={<Camera size={17}/>} title="Camera" hint="Capture an image" onClick={()=>{setOpen(false);onCamera();}}/>}
         {onPhotos && <PlusMenuRow icon={<Image size={17}/>} title="Photos" hint="Choose images" onClick={()=>{setOpen(false);onPhotos();}}/>}
@@ -494,7 +504,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
               <div className="agentsam-plugin-group-label">{group.label}</div>
               {group.entries.map(entry=>{
                 const index=shown.indexOf(entry);
-                return <button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onClick={()=>choose(entry)}>
+                return <button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onPointerMove={()=>setActive(index)} onClick={()=>choose(entry)}>
                   {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
                   <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Connect'):entry.status==='unknown'?'Connected · check pending':entry.status==='connected'?'Connected':({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
                 </button>;
