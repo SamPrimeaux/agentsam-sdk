@@ -3,6 +3,8 @@
  * and the existing private ARTIFACTS R2 bucket. D1 owns metadata and project
  * relationships; R2 owns bytes. Browser storage is never authoritative.
  */
+import { parseOriginalByteRange } from "./work-resource-range.js";
+
 const MAX_PROJECT_CONTEXT_FILES = 20;
 const MAX_PROJECT_CONTEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_PROJECT_CONTEXT_TOTAL_BYTES = 40 * 1024 * 1024;
@@ -235,7 +237,8 @@ async function detachProjectContextFile(env, accountId, projectId, attachmentId)
   return json({ ok: true, detached: true });
 }
 
-export async function serveProjectAttachment(env, accountId, attachmentId) {
+export async function serveProjectAttachment(env, accountId, attachmentId, request = null) {
+  if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
   if (!env.ARTIFACTS || typeof env.ARTIFACTS.get !== "function") {
     return json({ ok: false, error: "project_file_storage_unavailable" }, 503);
   }
@@ -243,24 +246,62 @@ export async function serveProjectAttachment(env, accountId, attachmentId) {
     "SELECT file_name, mime_type, file_size_bytes, r2_key, metadata_json FROM agentsam_attachments WHERE id = ? AND account_id = ? AND status = 'ready'",
   ).bind(attachmentId, accountId).first();
   if (!row) return json({ ok: false, error: "attachment_not_found" }, 404);
-  const object = await env.ARTIFACTS.get(row.r2_key);
-  if (!object?.body) return json({ ok: false, error: "attachment_bytes_not_found" }, 404);
-  if (object.size !== Number(row.file_size_bytes)) return json({ ok: false, error: "attachment_size_mismatch" }, 409);
+  const bucket = env.ARTIFACTS;
+  const headOnly = request?.method === "HEAD";
+  const rangeHeader = !headOnly && request?.headers.get("range");
+  const inspectOnly = headOnly || Boolean(rangeHeader);
+  if (inspectOnly && typeof bucket.head !== "function") {
+    return json({ ok: false, error: "attachment_range_unavailable" }, 503);
+  }
+  // Resolve metadata before reading a range; never load a whole object to
+  // discover its length. All storage access follows the account-owned lookup.
+  const object = inspectOnly ? await bucket.head(row.r2_key) : await bucket.get(row.r2_key);
+  if (!object || (!inspectOnly && !object.body)) return json({ ok: false, error: "attachment_bytes_not_found" }, 404);
+  const size = Number(row.file_size_bytes);
+  if (!Number.isSafeInteger(size) || size < 0 || object.size !== size) {
+    await object.body?.cancel().catch(() => {});
+    return json({ ok: false, error: "attachment_size_mismatch" }, 409);
+  }
   let sha256;
   try { sha256 = JSON.parse(row.metadata_json || "{}").asset?.hashes?.sha256; } catch { /* historical record */ }
   const fileName = safeFileName(row.file_name);
   const asciiName = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   const mimeType = safeMimeType(row.mime_type || object.httpMetadata?.contentType);
-  return new Response(object.body, {
-    headers: {
-      "content-type": mimeType,
-      "content-length": String(Number(row.file_size_bytes) || object.size || 0),
-      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-      ...(/^[a-f0-9]{64}$/.test(sha256 || "") ? { "x-agentsam-attachment-sha256": sha256 } : {}),
-    },
+  const headers = new Headers({
+    "content-type": mimeType,
+    "content-length": String(size),
+    "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "accept-ranges": "bytes",
+    ...(/^[a-f0-9]{64}$/.test(sha256 || "") ? { "x-agentsam-attachment-sha256": sha256 } : {}),
+    ...(object.httpEtag ? { etag: object.httpEtag } : {}),
   });
+  if (headOnly) return new Response(null, { headers });
+  if (!rangeHeader) return new Response(object.body, { headers });
+
+  // A resume must not stitch together bytes from different object versions.
+  // Unsupported/date/weak If-Range validators fall back to the complete body.
+  const validator = request.headers.get("if-range");
+  const range = !validator || (object.httpEtag && validator === object.httpEtag)
+    ? parseOriginalByteRange(rangeHeader, size) : null;
+  if (range === false) return json({ ok: false, error: "attachment_range_unsatisfiable" }, 416, {
+    "content-range": `bytes */${size}`, "accept-ranges": "bytes",
+  });
+  if (!object.etag) return json({ ok: false, error: "attachment_version_unavailable" }, 409);
+  const selected = await bucket.get(row.r2_key, {
+    onlyIf: { etagMatches: object.etag },
+    ...(range ? { range } : {}),
+  });
+  if (!selected?.body || selected.etag !== object.etag || selected.size !== size ||
+      (range && (selected.range?.offset !== range.offset || selected.range?.length !== range.length))) {
+    await selected?.body?.cancel().catch(() => {});
+    return json({ ok: false, error: "attachment_version_or_range_changed" }, 409);
+  }
+  if (!range) return new Response(selected.body, { headers });
+  headers.set("content-length", String(range.length));
+  headers.set("content-range", `bytes ${range.offset}-${range.offset + range.length - 1}/${size}`);
+  return new Response(selected.body, { status: 206, headers });
 }
 
 export async function handleProjectContextRequest(request, env, actorId, accountId, url = new URL(request.url)) {
@@ -270,8 +311,11 @@ export async function handleProjectContextRequest(request, env, actorId, account
       : json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
   }
   const attachmentMatch = url.pathname.match(/^\/api\/work\/attachments\/([^/]+)\/file$/);
-  if (attachmentMatch && request.method === "GET") {
-    return serveProjectAttachment(env, accountId, decodeURIComponent(attachmentMatch[1]));
+  if (attachmentMatch) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+    }
+    return serveProjectAttachment(env, accountId, decodeURIComponent(attachmentMatch[1]), request);
   }
 
   const projectMatch = url.pathname.match(/^\/api\/work\/projects\/([^/]+)\/context-files(?:\/([^/]+))?$/);

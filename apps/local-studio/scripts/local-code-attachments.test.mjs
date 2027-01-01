@@ -44,3 +44,32 @@ test('refuses a corrupt transfer receipt before making an attachment path availa
   const deps=fixture({badHash:true});
   await assert.rejects(materializeLocalCodeAttachments([makeRef('a')],'acct_a','test',new AbortController().signal,deps),/integrity verification failed/);
 });
+
+test('negotiated binary transfer stages an original above the legacy transport ceiling without base64',async()=>{
+  const size=35*1024*1024;
+  const blob=new Blob([Buffer.alloc(size,0xa5)]);
+  const digest=createHash('sha256').update(Buffer.alloc(size,0xa5)).digest('hex');
+  const calls=[];
+  const deps={
+    read:async()=>blob,
+    request:async(route,method,body)=>{calls.push({route,method,body});return{};},
+    binaryCreate:async(path,body,sha256)=>{
+      assert.equal(body,blob);
+      assert.equal(sha256,digest);
+      return {path,bytes:size,sha256};
+    },
+  };
+  const result=await materializeLocalCodeAttachments([{...makeRef('large'),size,sha256:digest}],'acct_a','test',new AbortController().signal,deps);
+  assert.equal(result.files.get('large').size,size);
+  assert.ok(!calls.some(call=>call.route==='create'));
+  await result.cleanup();
+  assert.equal(calls.filter(call=>call.route==='remove')[0].body.expected_sha256,digest);
+});
+
+test('binary failure does not fall back and cleans only the exact original candidate',async()=>{
+  const deps=fixture();
+  deps.binaryCreate=async()=>{throw new Error('receipt lost')};
+  await assert.rejects(materializeLocalCodeAttachments([makeRef('a')],'acct_a','test',new AbortController().signal,deps),/receipt lost/);
+  assert.ok(!deps.calls.some(call=>call.route==='create'));
+  assert.equal(deps.calls.find(call=>call.route==='remove').body.expected_sha256,createHash('sha256').update(bytes).digest('hex'));
+});

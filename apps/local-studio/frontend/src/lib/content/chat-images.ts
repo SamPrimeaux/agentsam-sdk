@@ -275,13 +275,14 @@ export async function downloadProjectContextFile(file: WorkProjectContextFile): 
 }
 
 /** Verify the persisted reference before reading; never accept arbitrary model-provided URLs. */
-export async function readChatAttachment(ref: ChatAttachmentReference, accountId: string): Promise<Blob> {
+export async function readChatAttachment(ref: ChatAttachmentReference, accountId: string, signal?: AbortSignal): Promise<Blob> {
   if (ref.source?.type === "remote") {
     if (!accountId || ref.source.accountId !== accountId) throw new Error("Attachment belongs to a different account.");
     const response = await fetch(`/api/work/attachments/${encodeURIComponent(ref.source.attachmentId)}/file`, {
       credentials: "same-origin",
       cache: "no-store",
       headers: projectAccountHeaders(ref.source.accountId),
+      signal,
     });
     if (!response.ok) throw new Error("Could not reopen the original attachment.");
     const blob = await response.blob();
@@ -306,7 +307,7 @@ export async function readChatAttachment(ref: ChatAttachmentReference, accountId
     throw new Error("File bytes are unavailable or changed. Reattach the original file.");
   const url = provider.deliveryUrl(ref.source.blobId);
   if (!url) throw new Error("The original attachment is unavailable on this device.");
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("Could not read the stored attachment.");
   return response.blob();
 }

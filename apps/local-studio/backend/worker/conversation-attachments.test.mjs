@@ -13,9 +13,18 @@ function harness() {
   const objects = new Map();
   const ARTIFACTS = {
     async put(key, bytes, options) { objects.set(key, { bytes: new Uint8Array(bytes), options }); return { etag: 'test' }; },
-    async get(key) {
+    async head(key) {
       const item = objects.get(key);
-      return item ? { body: new Blob([item.bytes]).stream(), size: item.bytes.length, httpMetadata: item.options.httpMetadata } : null;
+      return item ? { size: item.bytes.length, etag: item.etag || 'test', httpEtag: '"' + (item.etag || 'test') + '"', httpMetadata: item.options.httpMetadata } : null;
+    },
+    async get(key, options = {}) {
+      const item = objects.get(key);
+      if (!item) return null;
+      const metadata = await this.head(key);
+      if (options.onlyIf?.etagMatches && options.onlyIf.etagMatches !== metadata.etag) return metadata;
+      const range = options.range;
+      const bytes = range ? item.bytes.subarray(range.offset, range.offset + range.length) : item.bytes;
+      return { ...metadata, ...(range ? { range } : {}), body: new Blob([bytes]).stream() };
     },
     async delete(key) { objects.delete(key); },
   };
@@ -100,5 +109,62 @@ test('materialization requests the exact original via the registered filesystem 
       const unverified = await runChatMachineTool(env, account, input, { ...deps, makeBinding: () => ({ execute: async () => ({ok:true,result:{path:'/tmp/geaux.gif',bytes:original.length,sha256:'bad'}}) }) });
       assert.equal(unverified.error, 'attachment_write_integrity_unverified');
     }
+  } finally { env.DB.close(); }
+});
+
+test('private originals expose metadata and exact resumable ranges without reading whole object', async () => {
+  const { env } = harness();
+  try {
+    const ref = await upload(env);
+    const make = (method = 'GET', headers = {}) => new Request('https://studio.test/api/work/attachments/' + ref.id + '/file', { method, headers });
+    const handle = (req, owner = account) => handleProjectContextRequest(req, env, 'actor', owner);
+    const read = env.ARTIFACTS.get;
+    let fullReads = 0;
+    env.ARTIFACTS.get = async function(key, opts) { if (!opts?.range) fullReads++; return read.call(this, key, opts); };
+    const head = await handle(make('HEAD'));
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
+    assert.equal(head.headers.get('content-length'), String(original.length));
+    assert.equal(head.headers.get('accept-ranges'), 'bytes');
+    assert.equal(head.headers.get('x-agentsam-attachment-sha256'), hash);
+    assert.equal(fullReads, 0);
+    const first = await handle(make('GET', { range: 'bytes=0-3', 'if-range': head.headers.get('etag') }));
+    assert.equal(first.status, 206);
+    assert.equal(first.headers.get('content-range'), 'bytes 0-3/12');
+    assert.equal(first.headers.get('content-length'), '4');
+    const second = await handle(make('GET', { range: 'bytes=4-', 'if-range': head.headers.get('etag') }));
+    assert.equal(second.status, 206);
+    const restored = Buffer.concat([Buffer.from(await first.arrayBuffer()), Buffer.from(await second.arrayBuffer())]);
+    assert.equal(createHash('sha256').update(restored).digest('hex'), hash);
+    assert.equal(fullReads, 0);
+    const suffix = await handle(make('GET', { range: 'bytes=-2' }));
+    assert.deepEqual(new Uint8Array(await suffix.arrayBuffer()), original.slice(-2));
+    for (const invalid of ['bytes=12-', 'bytes=5-3', 'bytes=0-1,4-5', 'bytes=-0', 'bytes=9007199254740992-', 'items=0-1']) {
+      const result = await handle(make('GET', { range: invalid }));
+      assert.equal(result.status, 416, invalid);
+      assert.equal(result.headers.get('content-range'), 'bytes */12');
+    }
+    assert.equal((await handle(make('HEAD'), 'acct_other')).status, 404);
+    assert.equal((await handle(make('GET', { range: 'bytes=0-3' }), 'acct_other')).status, 404);
+    const stale = await handle(make('GET', { range: 'bytes=4-', 'if-range': '"old-version"' }));
+    assert.equal(stale.status, 200);
+    assert.deepEqual(new Uint8Array(await stale.arrayBuffer()), original);
+    assert.equal(fullReads, 1);
+    assert.equal((await handle(make('POST'))).status, 405);
+  } finally { env.DB.close(); }
+});
+
+test('a storage version change between metadata and range retrieval fails closed', async () => {
+  const { env, objects } = harness();
+  try {
+    const ref = await upload(env);
+    const read = env.ARTIFACTS.get;
+    env.ARTIFACTS.get = async function(key, opts) {
+      objects.get(key).etag = 'changed';
+      return read.call(this, key, opts);
+    };
+    const response = await handleProjectContextRequest(new Request('https://studio.test/api/work/attachments/' + ref.id + '/file', { headers: { range: 'bytes=0-3' } }), env, 'actor', account);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'attachment_version_or_range_changed');
   } finally { env.DB.close(); }
 });
