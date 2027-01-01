@@ -44,7 +44,7 @@ test('an installed package never compiles Machine during inspection', (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-machine-installed-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   // The shipped layout: resolver plus crate sources, and no .git beside them.
-  for (const file of ['src/commands/machine-binary.js', 'src/commands/machine-runtime.js', 'src/commands/native-runtime-distribution.js', 'src/cli/desktop-launch.js', 'src/cli/desktop-migration.js', 'native/agentsam-machine/Cargo.toml']) {
+  for (const file of ['src/commands/machine-binary.js', 'src/commands/machine-runtime.js', 'src/commands/native-runtime-distribution.js', 'src/cli/desktop-launch.js', 'src/cli/desktop-migration.js', 'src/cli/desktop-continuity.js', 'native/agentsam-machine/Cargo.toml']) {
     fs.mkdirSync(path.dirname(path.join(temp, file)), { recursive: true });
     fs.copyFileSync(path.join(root, file), path.join(temp, file));
   }
