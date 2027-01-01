@@ -7,6 +7,8 @@ export interface StripeEvent {
   type: string;
   /** Set only for events from a connected account. */
   account?: string;
+  /** Stripe environment; managed billing routes require an exact match. */
+  livemode?: boolean;
   data: { object: Record<string, any> };
 }
 

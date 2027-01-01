@@ -15,6 +15,7 @@ function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`
     CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT);
+    CREATE TABLE agentsam_webhooks (id TEXT PRIMARY KEY, provider TEXT, direction TEXT, metadata_json TEXT);
     INSERT INTO accounts VALUES ('acc_owner','owner@example.com','Sample Owner');
     CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT UNIQUE);
     INSERT INTO agentsam_plugins VALUES ('plg_stripe','stripe');

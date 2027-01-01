@@ -10,6 +10,7 @@
  */
 import { createStripe, stripeFailure } from './stripe-client.js';
 import { createLinkCode } from './stripe-app-link.js';
+import { billingWebhookCandidates, billingWebhookReady, billingStripeAccountMatches } from './stripe-billing-operations.js';
 
 export const CREDIT_UNIT_CENTS = 4;
 export const CREDIT_PACKS = Object.freeze([
@@ -110,7 +111,16 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
 
   if (url.pathname === '/api/webhooks/stripe') {
     if (!env.DB) return json({ error: 'webhook_database_unavailable' }, 503);
-    return payments.handleStripeWebhook(request, { secret: env.STRIPE_WEBHOOK_SECRET, db: env.DB });
+    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    const signature = request.headers.get('stripe-signature') || '';
+    // Avoid opening Vault credentials for unsigned/malformed public requests;
+    // the Stripe SDK still verifies the exact signed body and timestamp.
+    if (signature.length > 8192 || !/(?:^|,)t=\d+(?:,|$)/.test(signature) || !/(?:^|,)v1=[a-f0-9]{64}(?:,|$)/i.test(signature)) return json({ error: 'invalid_signature' }, 400);
+    try {
+      return await payments.handleStripeWebhook(request, { candidates: await billingWebhookCandidates(env), db: env.DB });
+    } catch {
+      return json({ error: 'webhook_processing_unavailable' }, 503);
+    }
   }
   if (!PATHS.has(url.pathname)) return null;
 
@@ -133,7 +143,7 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
       return json({
         balance_cents: cents,
         credits: Math.floor(cents / CREDIT_UNIT_CENTS),
-        checkout_enabled: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
+        checkout_enabled: Boolean(env.STRIPE_SECRET_KEY && await billingWebhookReady(env)),
         app_linking_enabled: Boolean(env.STRIPE_APP_SIGNING_SECRET),
         packs: CREDIT_PACKS.map(pack => ({ id: pack.id, amount_cents: pack.amountCents, credits: pack.amountCents / CREDIT_UNIT_CENTS })),
       });
@@ -154,7 +164,7 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
       const session = await stripe.billingPortal.sessions.create({ customer, return_url: `${url.origin}/admin/settings/billing` });
       return json({ portal_url: session.url });
     }
-    if (!env.STRIPE_WEBHOOK_SECRET) return json({ error: 'credit_checkout_not_configured' }, 503);
+    if (!await billingWebhookReady(env) || !await billingStripeAccountMatches(env, stripe)) return json({ error: 'credit_checkout_not_configured' }, 503);
     const body = await request.json().catch(() => null);
     return await creditCheckout(stripe, env, accountId, url.origin, body?.pack);
   } catch (error) {

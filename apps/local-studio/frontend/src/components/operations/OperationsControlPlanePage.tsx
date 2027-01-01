@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { StripeBillingWebhookCard } from "./StripeBillingWebhookCard";
 import { CloudflareEmailManager, EmailOperationsSurface } from "@inneranimalmedia/agentsam-work/frontend";
 import type {
   WorkCloudflareEmailActivityEvent,
@@ -852,6 +853,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
             <p className="mt-[7px] text-[13px] text-muted-foreground">
               Send AgentSam events or receive authenticated events from external providers.
             </p>
+            <StripeBillingWebhookCard />
 
             {banner && (
               <div role={banner.tone === "error" ? "alert" : "status"} aria-live={banner.tone === "error" ? "assertive" : "polite"} className={"mt-4 flex min-h-[42px] items-center gap-2 rounded-[7px] px-[14px] py-[10px] text-[12px] " + (banner.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground")}>

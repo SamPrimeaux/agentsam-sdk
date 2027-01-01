@@ -120,3 +120,51 @@ State: **Not built.** No Stripe App, no manifest, no listing.
 | Customer sells their products through AgentSam | Connect |
 | Presence inside Stripe Dashboard / Marketplace discovery | Stripe Apps |
 | PayPal/Venmo/Google Pay as sibling options | Payment methods in Checkout first; separate adapters only if a method is not reachable through Stripe |
+
+### Managed platform billing signing-secret rotation
+
+Operations → Webhooks now has a **Platform Stripe billing webhook** card only for
+a platform superadmin with active owner/admin membership in the owning Account.
+Use the platform's own account, not a merchant's account. Generic inbound Stripe
+receivers are deliberately not an authority for credit issuance.
+
+1. Create a restricted Stripe key in the same Stripe account/environment as
+   billing, allowing account read and webhook endpoint read/write. Store it in
+   the platform Account's existing Vault as a Stripe provider API key. Use
+   the existing Vault replacement flow when that management key itself rotates.
+   The separate checkout key must also allow reading its own Stripe account.
+2. In Workbench find the existing platform billing webhook endpoint ID. Select
+   the Vault key and enter that endpoint ID in Operations. The API checks
+   the endpoint URL, current status, event subscriptions, Stripe account and
+   live/test environment before creating a replacement.
+3. Rotate. The server creates a replacement with a durable idempotency key,
+   writes its signing secret directly to the encrypted Vault, and exposes only
+   the provider endpoint ID and status. The existing endpoint stays enabled.
+   Deliver a genuine subscribed Stripe event to the replacement: a verified
+   non-Connect event, including a deduplicated already-processed event,
+   advances the replacement to verified. Don't make a live charge just to
+   test this feature.
+4. Refresh, review the status, check Stripe Workbench for unresolved deliveries on the previous endpoint, and explicitly complete the rotation. The
+   server requires the new signing secret's delivery proof and existing
+   account step-up confirmation, disables (does not delete) the previous
+   endpoint, promotes the Vault reference, and retires the old acceptance
+   path. Existing event/credit ledger idempotency applies during overlap.
+5. After successful promotion, the legacy Worker `STRIPE_WEBHOOK_SECRET`
+   is ignored for this route; remove the unused binding in a separate
+   authorized deployment after verifying real delivery. Do not remove it
+   prematurely, or manually disable the original endpoint before proof.
+
+If the Stripe request or Vault write fails, resume the same rotation; the
+creation idempotency key is stored in the webhook registry. If the recovery
+window expires, inspect Workbench and reconcile manually rather than creating
+a second replacement. If disabling succeeds but promotion fails, the pending
+secret is still accepted; retry completion. The old endpoint is retained
+disabled for recovery, not automatically deleted. This feature does not
+automate Stripe API-key rotation or Connect merchant endpoint provisioning.
+
+No new tables, credentials registry, or Worker bindings are required. The
+reserved platform billing row uses `agentsam_webhooks`, account ownership,
+`connection_ref` for the selected Vault credential, and `secret_ref` for the
+current signing credential. Pending references and state are persisted in
+registry metadata. No plaintext credential is written to the row or returned
+by the Operations API.

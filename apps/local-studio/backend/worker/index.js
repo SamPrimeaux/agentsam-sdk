@@ -128,6 +128,7 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import * as agentsamPayments from "@inneranimalmedia/agentsam-payments";
 import { handlePaymentsRoutes } from "./payments-routes.js";
+import { handleStripeBillingOperations } from "./stripe-billing-operations.js";
 import { handleStripeAppRoutes } from "./stripe-app-routes.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -1984,6 +1985,9 @@ export default {
       const accountId = await sessionAccount();
       const actorId = await sessionUser();
       if (!accountId || !actorId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      if (url.pathname === "/api/operations/webhooks/stripe-billing" || url.pathname.startsWith("/api/operations/webhooks/stripe-billing/")) {
+        return handleStripeBillingOperations(request, env, accountId, actorId, agentsamPayments.STRIPE_WEBHOOK_EVENTS);
+      }
       return handleWebhookOperations(request, env, accountId, actorId, context);
     }
 

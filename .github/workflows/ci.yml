@@ -311,7 +311,7 @@ jobs:
         run: |
           npm install --prefix packages/agentsam-payments --no-workspaces --no-audit --no-fund
           npm --prefix packages/agentsam-payments test
-          node --test apps/local-studio/backend/worker/payments-routes.test.mjs
+          node --test apps/local-studio/backend/worker/payments-routes.test.mjs apps/local-studio/backend/worker/stripe-billing-operations.test.mjs
           npm install --prefix apps/agentsam-payments-console --no-audit --no-fund
           npm --prefix apps/agentsam-payments-console run typecheck
           npm --prefix apps/agentsam-payments-console test
