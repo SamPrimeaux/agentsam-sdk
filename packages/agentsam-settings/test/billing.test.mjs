@@ -39,3 +39,14 @@ test("currency is unknown unless confirmed by the provider", () => {
   assert.equal(model.plan?.currency, null);
   assert.equal(model.invoices[0].currency, null);
 });
+
+test("subscription offers are normalized only from current provider quotes", async () => {
+  const { normalizeSubscriptionCatalog } = await import("../src/contracts/billing.ts");
+  const offer = {id:"basic",name:"Basic",description:"Platform",amount_cents:2900,currency:"usd",interval:"month",trial_days:3,intro:{amount_cents:100,months:3},quote:"fixture_quote"};
+  const catalog = normalizeSubscriptionCatalog({plans:[offer],checkout_enabled:true,manage_existing:false,mode:"test"});
+  assert.equal(catalog.plans[0].amountCents,2900);
+  assert.equal(catalog.plans[0].intro.amountCents,100);
+  assert.equal(catalog.mode,"test");
+  assert.throws(()=>normalizeSubscriptionCatalog({plans:[{...offer,amount_cents:"2900"}],mode:"test"}));
+  assert.throws(()=>normalizeSubscriptionCatalog({plans:[{...offer,quote:null}],mode:"test"}));
+});

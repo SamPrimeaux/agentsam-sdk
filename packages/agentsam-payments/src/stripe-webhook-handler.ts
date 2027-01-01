@@ -13,6 +13,15 @@ export const STRIPE_WEBHOOK_EVENTS = [
   'charge.refunded',
   'charge.dispute.created',
   'charge.dispute.closed',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'customer.subscription.paused',
+  'customer.subscription.resumed',
+  'invoice.paid',
+  'invoice.payment_failed',
+  'invoice.payment_action_required',
+  'radar.early_fraud_warning.created',
 ] as const;
 
 type Outcome = 'processed' | 'ignored';
@@ -56,7 +65,7 @@ async function apply(event: StripeEvent, db: Database): Promise<Outcome> {
   return 'ignored';
 }
 
-export async function handleStripeWebhook(request: Request, env: { secret: string | undefined; db: Database }): Promise<Response> {
+export async function handleStripeWebhook(request: Request, env: { secret: string | undefined; db: Database; reconcileSubscription?: (event: StripeEvent) => Promise<boolean> }): Promise<Response> {
   if (!env.secret) return Response.json({ error: 'webhook_not_configured' }, { status: 503 });
   if (request.method !== 'POST') return Response.json({ error: 'method_not_allowed' }, { status: 405 });
   const raw = await request.text();
@@ -93,7 +102,7 @@ export async function handleStripeWebhook(request: Request, env: { secret: strin
 
   let outcome: Outcome;
   try {
-    outcome = await apply(event, env.db);
+    outcome = !event.account && await env.reconcileSubscription?.(event) ? 'processed' : await apply(event, env.db);
   } catch {
     // Marked failed, not done: the next delivery retries it.
     await mark('failed', 'processing_failed');

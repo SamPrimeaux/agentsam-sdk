@@ -15,8 +15,10 @@ npm install && npm test
 | `handleStripeWebhook(request, { secret, db })` | Verified, idempotent credit events |
 | `createCreditLedger(db)` | Append-only prepaid credits: grant, reverse, spend, settle |
 | `verifyStripeSignature(raw, header, secret)` | Signature check for webhooks and Stripe App requests |
+| `rateTokenUsage`, `aggregateUsageAtoms` | Exact rate calculation and remainder preservation |
+| `normalizeFinalTokenUsage`, `prepareMetronomeBatch` | Provider-final token normalization and dry-run Metronome payload validation |
 
-Money is always an integer in the currency's smallest unit.
+Payment amounts are integer minor units. Usage rating uses finer exact integer atoms and explicit remainders; conversion to minor units only happens at aggregate settlement.
 
 ## Hosted setup (AgentSam Worker)
 
@@ -40,5 +42,7 @@ events in `STRIPE_WEBHOOK_EVENTS`. Prices are found by the lookup keys in
 
 - PayPal or another second provider.
 - File uploads as dispute evidence (text fields only).
-- Subscription checkout and plan entitlements.
+- Production subscription checkout and runtime plan entitlements (sandbox checkout and lifecycle projection are implemented in Local Studio).
+- Durable Metronome dispatch and invoice reconciliation (dry-run adapter only).
+- Fractional prepaid credit settlement (existing ledger is whole cents).
 - Spending credits from AgentSam chat; only the Stripe app debits them today.
