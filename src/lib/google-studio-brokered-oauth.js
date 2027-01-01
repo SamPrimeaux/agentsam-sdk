@@ -39,6 +39,7 @@ export async function runGoogleStudioBrokeredCloudLogin(options = {}) {
     || clean(env.AGENTSAM_STUDIO_ORIGIN)
     || 'https://agentsam.inneranimalmedia.com';
   const state = randomState(options.randomBytesImpl);
+  const credentialKey = options.agent ? 'google-cloud-agent' : 'google-cloud';
 
   const listener = await createLoopbackCallbackListener({
     state,
@@ -53,10 +54,11 @@ export async function runGoogleStudioBrokeredCloudLogin(options = {}) {
     const startUrl = new URL('/api/oauth/google/cli-cloud/start', `${studioOrigin}/`);
     startUrl.searchParams.set('loopback', listener.redirectUri);
     startUrl.searchParams.set('state', state);
+    if (options.agent) startUrl.searchParams.set('client', 'agent');
 
     write('\n  Agent Sam · Google Cloud connection\n');
     write('  ────────────────────────────────────────────────────────\n');
-    write('  Studio Web OAuth broker (GOOGLE_CLIENT_ID + Worker secret).\n');
+    write(`  Studio Web OAuth broker (${options.agent ? 'agent' : 'standard'} client, secret stays on Worker).\n`);
     write('  Desktop PKCE is optional via: agentsam gcloud auth login --desktop\n');
     write(`  Studio     ${studioOrigin}\n`);
     write(`  Loopback   ${listener.redirectUri}\n`);
@@ -103,6 +105,14 @@ export async function runGoogleStudioBrokeredCloudLogin(options = {}) {
       );
     }
 
+    // An older Worker ignores client=agent; never store its token as an agent grant.
+    if (options.agent && pickup.agent_client !== true) {
+      throw Object.assign(
+        new Error('studio_agent_client_unsupported: deploy the updated Studio Worker, then retry.'),
+        { code: 'studio_agent_client_unsupported' },
+      );
+    }
+
     const email = clean(pickup.email) || null;
     const expiresAt = pickup.expires_at
       ? new Date(Number(pickup.expires_at) * 1000).toISOString()
@@ -116,19 +126,19 @@ export async function runGoogleStudioBrokeredCloudLogin(options = {}) {
       scope: pickup.scope || GOOGLE_CLOUD_CONNECTION_SCOPES,
       expires_at: expiresAt,
       email,
-      client_id: clean(env.GOOGLE_CLIENT_ID) || 'studio_web_broker',
+      client_id: clean(options.agent ? env.GOOGLE_AGENT_CLIENT_ID : env.GOOGLE_CLIENT_ID) || 'studio_web_broker',
       exchange_via: 'studio_web_broker',
     });
 
     if (options.storeCredential !== false) {
       write('  Storing credential (keychain / local vault)…\n');
-      setSecureProviderKey('google-cloud', {
+      setSecureProviderKey(credentialKey, {
         value: credentialPayload,
         accountId: email,
       }, { home: options.home, env, disableOsStore: options.disableOsStore });
     }
 
-    if (email && options.writeConnection !== false) {
+    if (email && !options.agent && options.writeConnection !== false) {
       writeGoogleCloudConnection(
         { identity: email },
         { home: options.home, env },
@@ -137,7 +147,7 @@ export async function runGoogleStudioBrokeredCloudLogin(options = {}) {
 
     write('\n  ✓ Google Cloud connection authorized\n');
     if (email) write(`  Identity   ${email}\n`);
-    write('  Stored     OS keychain / local vault (google-cloud)\n');
+    write(`  Stored     OS keychain / local vault (${credentialKey})\n`);
     write('  Via        Local Studio Web OAuth broker\n');
     write('  Next\n');
     write('    agentsam google-cloud connection set --project PROJECT_ID\n');

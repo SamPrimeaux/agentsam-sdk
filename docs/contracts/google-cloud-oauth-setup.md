@@ -46,6 +46,13 @@ agentsam gcloud auth login              # Studio Web broker (default)
 agentsam gcloud auth login --desktop    # native Desktop PKCE
 ```
 
+### Agent logins (`--desktop-agent`, `--web-agent`)
+
+For agentic clients. `--desktop-agent` uses `GOOGLE_AGENT_DESKTOP_CLIENT_ID`;
+`--web-agent` uses the Worker's `GOOGLE_AGENT_CLIENT_ID` and secret. Both store the
+credential as `google-cloud-agent`, separate from `google-cloud`, and currently request
+the same `cloud-platform` scopes. They need the updated Studio Worker deployed.
+
 ### Hosted identity (`agentsam gcloud auth login --web`)
 
 Shows the live start URL and waits for **Enter** to open the system browser:
