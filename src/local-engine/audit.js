@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { executable, runCommand } from './runtime.js';
+import { executable, probeEngineBinary, diskAvailability } from './runtime.js';
 
 export const COMPUTE_AUDIT_SCHEMA = 'agentsam.compute.audit.v1';
 
@@ -63,15 +63,9 @@ export function auditAppleHost(options = {}) {
 }
 
 export function auditTools(options = {}) {
-  const engines = [
-    { id: 'ollama', commands: ['ollama'] },
-    { id: 'llama.cpp', commands: ['llama-server', 'llama-cli'] },
-    { id: 'mlx-lm', commands: ['mlx_lm.server', 'mlx_lm'] },
-  ];
-  return engines.map((engine) => {
-    const hits = engine.commands.map((name) => ({ name, path: executable(name, options.env || process.env) })).filter((row) => row.path);
-    const version = hits[0] ? runCommand(hits[0].name, ['--version'], options).stdout.trim() : null;
-    return { engine_id: engine.id, installed: hits.length > 0, commands: hits, version: version || null };
+  return ['ollama', 'llama.cpp', 'mlx-lm'].map(engine_id => {
+    const binary = probeEngineBinary(engine_id, options);
+    return { engine_id, installed: binary.installed, commands: binary.binary ? [{ name: binary.command, path: binary.binary }] : [], version: binary.ok ? (binary.stdout || binary.stderr).trim() || null : null };
   });
 }
 
@@ -129,5 +123,5 @@ export function auditHost(options = {}) {
 }
 
 export function auditLocalCompute(options = {}) {
-  return { schema_version: COMPUTE_AUDIT_SCHEMA, generated_at: new Date().toISOString(), hardware: auditHost(options), engines: auditTools(options) };
+  return { schema_version: COMPUTE_AUDIT_SCHEMA, generated_at: new Date().toISOString(), hardware: auditHost(options), engines: auditTools(options), storage: diskAvailability(os.homedir()) };
 }

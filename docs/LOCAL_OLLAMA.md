@@ -21,10 +21,12 @@ That writes the three values into the current project's `.env` and, when `.agent
 Explicit opt-ins are available:
 
 ```sh
-agentsam ollama setup --install
-agentsam ollama setup --start
-agentsam ollama setup --pull
-agentsam ollama setup --install --start --pull
+agentsam engine audit
+agentsam engine assets audit
+# Only when explicitly needed:
+agentsam ollama install
+agentsam ollama start
+agentsam ollama pull <model>
 ```
 
 Automatic installation uses Homebrew on macOS/Linux when available, or `winget` on Windows. Hosts without a supported local package manager receive a clear manual-install message instead of running an opaque remote install script.
@@ -34,11 +36,14 @@ Model management:
 ```sh
 agentsam ollama status
 agentsam ollama list
-agentsam ollama pull
 agentsam ollama pull qwen2.5-coder
 ```
 
-`ollama pull` with no model pulls the configured chat and embedding models.
+A pull now requires an explicitly named model; it no longer downloads both defaults. Existing setup flags remain explicit opt-ins, but `setup --pull` requires an explicit `--model` or `--embed-model`. Inventory discovers retained Ollama manifest/blob references even when the engine is stopped or missing; it checks manifest sizes and GGUF headers, not cryptographic integrity or inference compatibility.
+
+For optional disk admission, set `AGENTSAM_LOCAL_MIN_FREE_BYTES` to a nonnegative integer (bytes). Both the internal home filesystem and configured model storage are checked before a pull. A missing configured `OLLAMA_MODELS` root refuses the pull rather than recreating the path. This preflight does not estimate a remote model's download size, reserve disk space, or guarantee available inference RAM. Additional existing model directories may be supplied via `AGENTSAM_MODEL_ROOTS` (platform path separator). The asset audit does not copy or register weights.
+
+MLX discovery prefers the managed interpreter under `AGENTSAM_HOME/runtimes/mlx` (default AgentSam home is `~/.agentsam`); override using `AGENTSAM_MLX_PYTHON`. Set `AGENTSAM_LLAMA_CPP_SERVER` to an explicit llama.cpp binary if needed. Engine defaults are distinct: MLX uses port 8080, llama.cpp uses 8081; configure `AGENTSAM_MLX_ENDPOINT` and `AGENTSAM_LLAMA_CPP_ENDPOINT` independently. A shared legacy `AGENTSAM_LOCAL_ENGINE_ENDPOINT` that resolves both adapters to one service is ambiguous and the registry refuses both. A successful OpenAI-compatible API probe alone is not verified engine identity.
 
 ## Local tunnel boundary
 
