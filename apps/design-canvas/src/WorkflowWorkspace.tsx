@@ -8,6 +8,7 @@ import { WorkflowRunPanel, workflowCommand } from './WorkflowRunPanel';
 import { WorkflowTriggersPanel } from './WorkflowTriggersPanel';
 import { paymentWorkflowTemplates } from './payment-workflows';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
+function Tooltip({label,children}:{label:string;children:ReactNode}){return <span className="pt-wf-tip" data-tip={label}>{children}</span>;}
 
 export const workflowTemplates: { id:string; title:string; description:string; category?:string; triggerEvent?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
   { id:'project-catch-up', title:'Catch me up on this project', category:'Project management',
@@ -212,7 +213,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,p
       </div>
       {canvasTools}
     </header> : <header className="pt-wf-bar">
-      {onClose?<><button className="pt-wf-icon" aria-label="Back to PrimeTech" onClick={onClose}><ArrowLeft size={18}/></button>
+      {onClose?<><Tooltip label="Back to PrimeTech"><button className="pt-wf-icon" aria-label="Back to PrimeTech" onClick={onClose}><ArrowLeft size={18}/></button></Tooltip>
       <strong>PrimeTech <span>/</span> Workflows</strong></>:<strong>Workflows</strong>}
       <button className="pt-wf-primary" disabled={loading||busy||!canEdit} onClick={()=>void create(createGraph())}><Plus size={16}/> New draft</button>
       {!import.meta.env.DEV&&accounts.length>0&&<label>Account <select aria-label="Workflow account" disabled={loading||busy} value={selected} onChange={event=>{

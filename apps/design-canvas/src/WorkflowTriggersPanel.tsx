@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CalendarClock, CheckCircle2, CirclePause, Play, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { WorkflowGraph } from '@inneranimalmedia/agentsam-workbench/workflows';
+function Tooltip({label,children}:{label:string;children:ReactNode}){return <span className="pt-wf-tip" data-tip={label}>{children}</span>;}
 
 type Hook = {
   id:string; name:string; description?:string; enabled:boolean; readOnly:boolean; canToggle:boolean;
@@ -87,7 +89,7 @@ export function WorkflowTriggersPanel({graph,previewMode,onClose,onOpenRuns}:{
       <span className={hook.enabled?'is-enabled':'is-disabled'}>{hook.enabled?<CheckCircle2 size={13}/>:<CirclePause size={13}/>}</span>
       <span>{hook.enabled?'Enabled':'Paused'} · {hook.runCount} {hook.runCount===1?'run':'runs'}</span>
       {hook.canToggle&&access.toggle&&<button type="button" disabled={busy===hook.id} onClick={()=>void mutate(hook.id,`/api/settings/hooks/${encodeURIComponent(hook.id)}/enabled`,'PUT',{enabled:!hook.enabled})}>{hook.enabled?'Pause':'Enable'}</button>}
-      {!hook.readOnly&&access.remove&&<button type="button" className="is-danger" aria-label="Remove trigger" disabled={busy===hook.id} onClick={()=>void mutate(hook.id,`/api/settings/hooks/${encodeURIComponent(hook.id)}`,'DELETE')}><Trash2 size={13}/></button>}
+      {!hook.readOnly&&access.remove&&<Tooltip label="Remove trigger"><button type="button" className="is-danger" aria-label="Remove trigger" disabled={busy===hook.id} onClick={()=>void mutate(hook.id,`/api/settings/hooks/${encodeURIComponent(hook.id)}`,'DELETE')}><Trash2 size={13}/></button></Tooltip>}
     </div>;
   }
 
