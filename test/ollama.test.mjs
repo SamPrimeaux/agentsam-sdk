@@ -10,6 +10,7 @@ import {
   probeOllama,
   probeOllamaModel,
   resolveOllamaConfig,
+  requestedOllamaModels,
   updateProjectOllamaConfig,
   upsertOllamaEnvFile,
 } from '../src/commands/ollama.js';
@@ -134,4 +135,13 @@ test('automatic install plans use local package managers, never a remote shell s
   const win = ollamaInstallPlan('win32', { winget: true });
   assert.equal(win.command, 'winget');
   assert.equal(win.args.includes('Ollama.Ollama'), true);
+});
+
+
+test('pull requires an explicit target and never selects the other configured model', () => {
+  assert.throws(() => requestedOllamaModels(parseOllamaArgs(['pull'])), /Specify a model explicitly/);
+  assert.throws(() => requestedOllamaModels(parseOllamaArgs(['setup','--pull'])), /Specify a model explicitly/);
+  assert.deepEqual(requestedOllamaModels(parseOllamaArgs(['pull','qwen2.5-coder'])), ['qwen2.5-coder']);
+  assert.deepEqual(requestedOllamaModels(parseOllamaArgs(['setup','--pull','--embed-model','mxbai-embed-large'])), ['mxbai-embed-large']);
+  assert.deepEqual(requestedOllamaModels(parseOllamaArgs(['status'])), []);
 });
