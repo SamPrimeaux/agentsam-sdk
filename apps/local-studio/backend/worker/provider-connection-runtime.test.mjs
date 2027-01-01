@@ -7,7 +7,7 @@ function makeEnv({ installation = null } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE user_secrets (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, service_name TEXT NOT NULL,
-      secret_name TEXT, is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, updated_at INTEGER DEFAULT (unixepoch()));
+      secret_name TEXT, kind TEXT DEFAULT 'provider_key', secret_type TEXT DEFAULT 'api_key', metadata_json TEXT DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, updated_at INTEGER DEFAULT (unixepoch()));
     CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL);
     CREATE TABLE agentsam_plugin_installations (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
@@ -79,6 +79,7 @@ test("Resend connection stores inbound and outbound webhook secrets in Vault and
     resend_webhook_secret_refs: { inbound: "old-inbound" },
   } });
   sqlite.prepare("INSERT INTO user_secrets (id,account_id,service_name,is_active) VALUES ('old-inbound','acct-1','resend',1)").run();
+  sqlite.prepare("UPDATE user_secrets SET kind='credential_bundle',secret_type='token',metadata_json=? WHERE id='old-inbound'").run(JSON.stringify({purpose:"webhook_signing_secret"}));
   const stored = [];
   const storeSecret = async (_env, accountId, input) => {
     assert.equal(accountId, "acct-1");
@@ -109,4 +110,16 @@ test("Basin credential cannot become the general Cloudflare connection", async (
   assert.equal(response.statusCode,400);
   assert.equal(response.body.error,"basin_credential_is_purpose_scoped");
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations").get().n,0);
+});
+
+test("a cross-provider stale webhook reference cannot revoke another provider", async () => {
+  const {env,sqlite}=makeEnv({installation:{email_sender:{from_email:"mail@example.test"},resend_webhook_secret_refs:{inbound:"completeful-key"}}});
+  const result=await selectProviderConnection(env,"acct-1","resend",{credential_id:"resend-key",inbound_webhook_secret:"test-signing-credential"},{storeSecret:async()=>({credentialId:"new-webhook"})});
+  assert.equal(result.statusCode,200);
+  assert.equal(sqlite.prepare("SELECT is_active FROM user_secrets WHERE id='completeful-key'").get().is_active,1);
+});
+test("webhook secret cannot be installed as an API key", async () => {
+  const {env,sqlite}=makeEnv();
+  sqlite.prepare("UPDATE user_secrets SET kind='credential_bundle',secret_type='token' WHERE id='resend-key'").run();
+  assert.equal((await selectProviderConnection(env,"acct-1","resend",{credential_id:"resend-key"})).statusCode,404);
 });

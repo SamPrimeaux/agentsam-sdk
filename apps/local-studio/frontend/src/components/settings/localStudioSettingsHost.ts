@@ -964,6 +964,7 @@ export const localStudioSettingsHost: SettingsHost = {
     await changeSecret("/api/vault/secrets","POST",{
       service_name:input.service,secret_name:input.name,value:input.value,
       secret_type:input.type,description:input.description,
+      ...(input.replaceId ? {replace_id:input.replaceId} : {}),
       ...(input.type === "credential" ? {kind:"credential_bundle"} : {}),
     });
   },

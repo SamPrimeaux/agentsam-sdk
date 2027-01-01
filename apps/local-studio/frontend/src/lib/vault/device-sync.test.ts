@@ -23,43 +23,20 @@ test("provider aliases converge on canonical ids", () => {
   assert.equal(canonicalProviderId("openai"), "openai");
 });
 
-test("account vault is authoritative for signed-in device reconciliation", () => {
-  assert.equal(planProviderSync(local(), { id: "usec_1", last4: "1234" }), "pull");
-  assert.equal(
-    planProviderSync(local({ exists: true, last4: "9999" }), { id: "usec_1", last4: "1234" }),
-    "pull",
-  );
-  assert.equal(
-    planProviderSync(
-      local({ exists: true, last4: "1234", synced_secret_id: "usec_old", synced_last4: "1234" }),
-      { id: "usec_new", last4: "1234" },
-    ),
-    "pull",
-  );
+test("unmarked or differently marked credentials are conflicts even with equal suffixes", () => {
+  assert.equal(planProviderSync(local(), {id:"a",last4:"1234"}), "pull");
+  assert.equal(planProviderSync(local({exists:true,last4:"1234"}), {id:"a",last4:"1234"}), "conflict");
+  assert.equal(planProviderSync(local({exists:true,last4:"1234",synced_secret_id:"b",synced_last4:"1234"}), {id:"a",last4:"1234"}), "conflict");
 });
-
-test("an unmarked device key matching the account is not pulled again", () => {
-  assert.equal(planProviderSync(local({ exists: true, last4: "1234" }), { id: "usec_1", last4: "1234" }), "none");
-  assert.equal(planProviderSync(local({ exists: true }), { id: "usec_1", last4: null }), "pull");
+test("missing or ambiguous account rows never delete or overwrite a device credential", () => {
+  assert.equal(planProviderSync(local({exists:true,last4:"1234",synced_secret_id:"a"}), null), "conflict");
+  assert.equal(planProviderSync(local({exists:true,last4:"1234"}), null, {complete:false}), "conflict");
+  assert.equal(planProviderSync(local(), null, {ambiguous:true}), "conflict");
+  assert.equal(planProviderSync(local({exists:true,last4:"1234"}), null), "push");
 });
-
-test("legacy local-only keys migrate upward but deleted synced keys clear locally", () => {
-  assert.equal(planProviderSync(local({ exists: true, last4: "1234" }), null), "push");
-  assert.equal(
-    planProviderSync(
-      local({ exists: true, last4: "1234", synced_secret_id: "usec_1", synced_last4: "1234" }),
-      null,
-    ),
-    "delete_local",
-  );
-});
-
-test("matching account and native marker need no sync", () => {
-  assert.equal(
-    planProviderSync(
-      local({ exists: true, last4: "1234", synced_secret_id: "usec_1", synced_last4: "1234" }),
-      { id: "usec_1", last4: "1234" },
-    ),
-    "none",
-  );
+test("only an unchanged, explicitly linked local key can follow an account rotation", () => {
+  const linked = local({exists:true,last4:"1234",synced_secret_id:"a",synced_last4:"1234"});
+  assert.equal(planProviderSync(linked, {id:"a",last4:"1234"}), "none");
+  assert.equal(planProviderSync(linked, {id:"a",last4:"5678"}), "pull");
+  assert.equal(planProviderSync({...linked,last4:"9999"}, {id:"a",last4:"5678"}), "conflict");
 });

@@ -34,10 +34,10 @@ function makeDb(rows = []) {
               if (sql.includes('SELECT id, service_name, kind FROM user_secrets')) {
                 return rows.find((row) => row.id === args[0] && row.account_id === args[1] && row.is_active === 1) || null;
               }
-              if (sql.includes('SELECT id, kind, metadata_json FROM user_secrets')) {
+              if (sql.includes('SELECT id, kind, secret_type, is_active, scopes_json, metadata_json FROM user_secrets')) {
                 return rows.find((row) => row.account_id === args[0]
                   && String(row.service_name).toLowerCase() === String(args[1]).toLowerCase()
-                  && row.secret_name === args[2] && row.is_active === 1) || null;
+                  && row.secret_name === args[2]) || null;
               }
               if (sql.includes('SELECT id FROM user_secrets')) {
                 return rows.find((row) => row.account_id === args[0]
@@ -52,8 +52,7 @@ function makeDb(rows = []) {
                   description, service_name, scopes_json, created_at, updated_at, metadata_json] = args;
                 const existing = rows.find((row) => row.account_id === account_id
                   && row.secret_name === secret_name && row.service_name === service_name);
-                if (existing) Object.assign(existing, { secret_value_encrypted, secret_type, kind, description,
-                  is_active: 1, scopes_json, updated_at, metadata_json });
+                if (existing) return {meta:{changes:0}};
                 else rows.push({ id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
                   description, service_name, is_active: 1, scopes_json, created_at, updated_at, metadata_json });
               }
@@ -141,7 +140,31 @@ test('storeAccountCredential encrypts generated app secrets and purpose-scopes r
   assert.equal(resolved.purpose, 'webhook_signing');
   const reused = await storeAccountCredential({ env, accountId: 'acct_a', provider: 'completeful',
     secretName: 'webhook:shop_1:order:created', value: 'different-value', kind: 'app_secret',
-    purpose: 'webhook_signing' });
+    purpose: 'webhook_signing', resourceScope: 'shop_1:order:created' });
   assert.equal(reused.reused, true);
   assert.equal(db.rows.length, 1);
+});
+
+test('writes isolate service names, deny inactive reuse, and preserve scope', async () => {
+  const db = makeDb([]);
+  const env = {DB:db,VAULT_MASTER_KEY:mintVaultMasterKeyV1()};
+  const base = {env,accountId:'acct_a',secretName:'default',value:'a-credential-value',kind:'provider_key',secretType:'api_key'};
+  const a = await storeAccountCredential({...base,provider:'google'});
+  const b = await storeAccountCredential({...base,provider:'gemini',value:'b-credential-value'});
+  assert.notEqual(a.credentialId,b.credentialId);
+  const before = db.rows[0].secret_value_encrypted;
+  await assert.rejects(()=>storeAccountCredential({...base,provider:'google',resourceScope:'other'}), /vault_secret_scope_conflict/);
+  assert.equal(db.rows[0].secret_value_encrypted,before);
+  db.rows[0].is_active=0;
+  await assert.rejects(()=>storeAccountCredential({...base,provider:'google'}), /vault_secret_inactive_conflict/);
+  assert.equal(db.rows[1].is_active,1);
+});
+test('concurrent creator cannot overwrite the winning ciphertext', async () => {
+  const db = makeDb([]);
+  const env = {DB:db,VAULT_MASTER_KEY:mintVaultMasterKeyV1()};
+  const base = {env,accountId:'acct_a',provider:'completeful',secretName:'race',kind:'provider_key',secretType:'api_key'};
+  const results = await Promise.all([storeAccountCredential({...base,value:'first-secret'}),storeAccountCredential({...base,value:'second-secret'})]);
+  assert.equal(db.rows.length,1);
+  assert.equal(results[0].credentialId,results[1].credentialId);
+  assert.equal(results.filter(x=>x.reused).length,1);
 });

@@ -125,6 +125,7 @@ export type SettingsSecret = {
 };
 
 export type SettingsSecretInput = {
+  replaceId?: string;
   service: string;
   name: string;
   value: string;

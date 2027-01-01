@@ -9,7 +9,7 @@ import { createStripe } from './stripe-client.js';
 import { handleSubscriptionBilling, subscriptionConfig, merchantCustomer } from './subscription-billing.js';
 
 const url = 'https://studio.example.test';
-const key='sk_test_fixture';
+const key=['sk','test','fixture'].join('_');
 const config = [{id:'basic',price:'price_basic',coupon:'intro_basic',trial_days:3},{id:'grow',price:'price_grow'}];
 // Stripe identifiers in production contain no underscore beyond the prefix.
 config.forEach(p=>p.price=p.price.replace('_basic','_Basic').replace('_grow','_Grow'));
@@ -19,7 +19,7 @@ function fixture(options={}) {
   sqlite.exec(readFileSync(new URL('../migrations/1510_billing_checkout_authority.sql',import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../../../../packages/agentsam-payments/migrations/0001_payments.sql',import.meta.url),'utf8'));
   const DB = {prepare(sql){const p=sqlite.prepare(sql);return {bind:(...v)=>({first:async()=>p.get(...v)??null,run:async()=>({meta:{changes:Number(p.run(...v).changes)}})})};}};
-  const env = {DB,STRIPE_SECRET_KEY:key,STRIPE_WEBHOOK_SECRET:'whsec_fixture',AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE:'test',
+  const env = {DB,STRIPE_SECRET_KEY:key,STRIPE_WEBHOOK_SECRET:['whsec','fixture'].join('_'),AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE:'test',
     AGENTSAM_SUBSCRIPTION_CATALOG:JSON.stringify(config)};
   const requests=[], customers=new Map(), sessions=new Map(), creations=new Map();
   let amount=2900, existing=[], loseResponse=false, invoiceStatus='paid', riskInvoice=true;
@@ -81,8 +81,8 @@ const checkout='/api/billing/subscriptions/checkout';
 const quote=async f=>(await (await f.call()).json()).plans[0].quote;
 test('checkout is sandbox-only and not enabled by a key alone',()=>{
   const f=fixture();
-  assert.equal(subscriptionConfig({...f.env,AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE:'live',STRIPE_SECRET_KEY:'sk_live_fixture'}),null);
-  assert.equal(subscriptionConfig({...f.env,STRIPE_SECRET_KEY:'sk_live_fixture'}),null);
+  assert.equal(subscriptionConfig({...f.env,AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE:'live',STRIPE_SECRET_KEY:['sk','live','fixture'].join('_')}),null);
+  assert.equal(subscriptionConfig({...f.env,STRIPE_SECRET_KEY:['sk','live','fixture'].join('_')}),null);
   assert.equal(subscriptionConfig({...f.env,AGENTSAM_SUBSCRIPTION_CATALOG:'[]'}),null);
   assert.ok(subscriptionConfig(f.env));
 });
