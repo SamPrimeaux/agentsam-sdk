@@ -26,8 +26,10 @@ test('local preview deep link selects the workflow editor without writing to the
 
 test('Stripe triggers come from the server event catalog and payment templates name real events', async () => {
   const templates = await readFile(new URL('../src/payment-workflows.ts', import.meta.url), 'utf8');
-  const { STRIPE_HOOK_EVENTS } = await import('../../local-studio/backend/worker/studio-hook-events.js');
-  const catalog = new Set(STRIPE_HOOK_EVENTS.map(([event]) => 'stripe.' + event));
+  // Read as text: one app must not import another.
+  const server = await readFile(new URL('../../local-studio/backend/worker/studio-hook-events.js', import.meta.url), 'utf8');
+  const list = server.match(/STRIPE_HOOK_EVENTS = Object\.freeze\(\[([\s\S]*?)\]\);/)[1];
+  const catalog = new Set([...list.matchAll(/\['([a-z_.]+)',/g)].map(match => 'stripe.' + match[1]));
   const suggested = [...templates.matchAll(/triggerEvent:'([^']+)'/g)].map(match => match[1]);
   assert.equal(suggested.length, 3);
   for (const event of suggested) assert.ok(catalog.has(event), event);
