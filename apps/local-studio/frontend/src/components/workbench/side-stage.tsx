@@ -467,7 +467,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           <div className="shrink-0 border-t border-border px-4 py-3"><Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /></div>
         </div> : null}
         {tab?.kind === "chat" ? <CoworkerChat tabId={tab.id} /> : null}
-        {tab?.kind === "browser" ? <BrowserStage tab={tab} /> : null}
+        {tab?.kind === "browser" ? <BrowserStage key={tab.id} tab={tab} /> : null}
         {visibleTabs.filter(item => item.kind === "files").map(item => {
           const active = tab?.id === item.id;
           return <div key={item.id} hidden={!active} className="h-full min-h-0 min-w-0">

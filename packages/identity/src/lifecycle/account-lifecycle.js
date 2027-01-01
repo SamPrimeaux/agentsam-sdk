@@ -33,7 +33,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
   }
 
   const user = (userId) => db.prepare(
-    `SELECT id, email, display_name, is_verified, default_account_id FROM auth_users WHERE id = ? AND status = 'active'`,
+    `SELECT id, email, display_name, is_verified, default_account_id, meta_json FROM auth_users WHERE id = ? AND status = 'active'`,
   ).bind(userId).first();
 
   const recent = async (column, value, purpose) => Number((await db.prepare(
@@ -201,19 +201,43 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
       return { ok: true, accountId: meta.account_id };
     },
 
+    /** Explicit, identity-specific consent; never inherit another member's preference. */
+    async setOnboardingReminders(userId, enabled) {
+      if (typeof enabled !== 'boolean') return no('reminders_boolean_required');
+      const result = await db.prepare(
+        `UPDATE auth_users SET meta_json = json_set(
+          CASE WHEN json_valid(meta_json) THEN
+            CASE WHEN json_type(meta_json) = 'object' THEN meta_json ELSE '{}' END
+          ELSE '{}' END, '$.onboarding_reminders', json(?))
+          WHERE id = ? AND status = 'active'`,
+      ).bind(JSON.stringify(enabled), userId).run();
+      if (changes(result) !== 1) return no('user_not_found', 404);
+      await progress(userId);
+      return { ok: true, remindersOptIn: enabled };
+    },
+
     /** Resume point computed from authoritative rows, so setup is never repeated. */
     async onboardingState(userId) {
       const row = await user(userId);
       if (!row) return no('user_not_found', 404);
-      const accountId = row.default_account_id || row.id;
       const membership = await db.prepare(
-        `SELECT 1 AS ok FROM account_memberships WHERE account_id = ? AND user_id = ? AND status = 'active'`,
-      ).bind(accountId, userId).first();
+        `SELECT m.account_id FROM account_memberships m JOIN accounts a ON a.id = m.account_id
+         WHERE m.user_id = ? AND m.status = 'active'
+         ORDER BY CASE WHEN m.account_id = ? THEN 0 ELSE 1 END, m.account_id LIMIT 1`,
+      ).bind(userId, row.default_account_id || '').first();
+      const accountId = membership?.account_id || null;
+      let remindersOptIn = false;
+      try { remindersOptIn = JSON.parse(row.meta_json || '{}')?.onboarding_reminders === true; } catch { /* opt-in absent */ }
       let deviceConnected = false;
       try {
         deviceConnected = Boolean(await db.prepare(
-          `SELECT 1 AS ok FROM agentsam_device_keys WHERE account_id = ? AND status = 'active' LIMIT 1`,
-        ).bind(accountId).first());
+          `SELECT 1 AS ok FROM agentsam_device_keys k
+           JOIN agentsam_plugin_installations i ON i.id = k.installation_id AND i.account_id = k.account_id
+           JOIN terminal_connections c ON c.instance_id = i.terminal_instance_id AND c.account_id = i.account_id
+           WHERE k.account_id = ? AND k.status = 'active' AND i.installation_kind = 'device'
+             AND c.is_active = 1 AND c.health_status = 'healthy' AND c.health_checked_at > ?
+           LIMIT 1`,
+        ).bind(accountId, now() - 300).first());
       } catch { /* installations without device enrollment */ }
       const steps = [
         { id: 'verify_email', required: true, done: row.is_verified === 1 },
@@ -221,7 +245,7 @@ export function createAccountLifecycle({ db, secret, sendEmail, onProgress }) {
         { id: 'connect_device', required: false, done: deviceConnected },
       ];
       const next = steps.find((step) => step.required && !step.done);
-      return { ok: true, accountId, complete: !next, next: next?.id || null, steps };
+      return { ok: true, accountId, complete: !next, next: next?.id || null, steps, remindersOptIn };
     },
   });
 }
