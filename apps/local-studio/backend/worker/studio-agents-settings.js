@@ -1,5 +1,6 @@
 import { assertAccountStepUp } from "./passkeys.js";
 import { accountPolicyFor, routineRead } from "./account-policy.js";
+import { handleStudioAgentResources } from "./studio-agent-resources.js";
 import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
 /**
  * Canonical, account-scoped Settings access to existing
@@ -7,7 +8,7 @@ import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
  * One service, shared by browser and Tauri native-session bridge.
  */
 const response=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
-const fields="id,slug,display_name,description,instructions_markdown,model,allowed_tools_json,config_json,ownership_scope,status,sort_order,revision,updated_at";
+const fields="id,slug,display_name,description,instructions_markdown,model,allowed_tools_json,config_json,ownership_scope,status,sort_order,revision,updated_at,default_vault_id";
 const parseJson=(value,fallback=[])=>{try{const v=JSON.parse(value||"null");return v==null?fallback:v}catch{return fallback}};
 const isoFromUnix=n=>Number(n)>0?new Date(Number(n)*1000).toISOString():null;
 // Runtime knobs live in config_json (one purpose-built column), not in per-knob columns.
@@ -23,6 +24,7 @@ function fromRow(row,template=false) {
    reasoningEffort:cfg.reasoning_effort||"auto",
    maxConcurrentThreads:cfg.max_concurrent_threads??6,maxSpawnDepth:cfg.max_spawn_depth??1,
    toolProfileKey:cfg.tool_profile_key||null,
+   environment:template?null:cfg.environment||null,vaultId:template?null:row.default_vault_id||null,
    updatedAt:isoFromUnix(row.updated_at),version:row.revision||1
  };
 }
@@ -228,6 +230,7 @@ export async function handleStudioAgentSettings(request,env,accountId){
  if(!env.DB)return response({ok:false,error:"database_unavailable"},503);
  const path=new URL(request.url).pathname;
  if(/\/[^/]+\/(identity|appearance|mail)$/.test(path))return handleStudioAgentIdentity(request,env,accountId);
+ if(/\/[^/]+\/(environment|vault)$/.test(path))return handleStudioAgentResources(request,env,accountId);
  if(path==="/api/settings/agents/policy")return policy(request,env,accountId);
  if(path==="/api/settings/agents/policy/trusted-actions")return trustedActions(request,env,accountId);
  return profiles(request,env,accountId);

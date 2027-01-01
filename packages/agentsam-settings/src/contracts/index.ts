@@ -152,6 +152,8 @@ export type SettingsServiceRegistry = {
 };
 
 export type SettingsAgent = {
+  environment?: SettingsAgentEnvironment | null;
+  vaultId?: string | null;
   id: string;
   name: string;
   role: string;
@@ -578,8 +580,17 @@ export type SettingsNotificationProfileUpdate = {
   events: Array<{ id: string; enabled: boolean }>;
 };
 
+/** One agent's own environment. Variables are plain text; secrets live in the agent vault. */
 export type SettingsAgentEnvironment = {
-  id: string; name: string; kind: string; platform?: string; runtime?: string; transport?: string; isDefault?: boolean;
+  id?: string; instanceId: string | null; workdir: string; setupScript: string;
+  network: "none" | "restricted" | "full"; repositories: string[]; allowedHosts: string[];
+  variables: Record<string, string>;
+};
+export type SettingsAgentInstance = { id: string; name: string; provider: string; substrate: string; status: string };
+export type SettingsAgentVaultSecret = { id: string; name: string; service: string };
+export type SettingsAgentVault = {
+  vault: { id: string; name: string } | null;
+  secrets: SettingsAgentVaultSecret[]; available: SettingsAgentVaultSecret[];
 };
 
 /** Safe projection of a recorded agent run. */
@@ -606,7 +617,6 @@ export type SettingsSnapshot = {
   };
   agentTemplates?: SettingsAgent[];
   /** Undefined means the host could not read them; an empty list is a verified none. */
-  agentEnvironments?: SettingsAgentEnvironment[];
   agentPolicy?: SettingsAgentPolicy | null;
   agentError?: string | null;
   models: SettingsModel[];
@@ -766,6 +776,11 @@ export interface SettingsHost {
   /** Host generates a fresh provider session after checking account ownership. */
   openBillingPortal?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;
+  getAgentEnvironment?(agentId: string): Promise<{ environment: SettingsAgentEnvironment | null; instances: SettingsAgentInstance[] }>;
+  saveAgentEnvironment?(agentId: string, environment: SettingsAgentEnvironment): Promise<void>;
+  getAgentVault?(agentId: string): Promise<SettingsAgentVault>;
+  createAgentVault?(agentId: string): Promise<SettingsAgentVault>;
+  setAgentVaultSecret?(agentId: string, secretId: string, attached: boolean): Promise<SettingsAgentVault>;
   listAgentSessions?(): Promise<SettingsAgentSession[]>;
   getAgentSession?(id: string): Promise<SettingsAgentSession>;
   listAgentSessionEvents?(id: string): Promise<SettingsAgentSessionEvent[]>;

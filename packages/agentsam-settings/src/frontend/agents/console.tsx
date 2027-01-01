@@ -3,7 +3,7 @@ import { ChevronRight, Plus } from "lucide-react";
 import type { SettingsHost, SettingsSnapshot } from "../../contracts/index";
 import { AgentScreen, NewAgentScreen } from "./agent-screens";
 import { AgentRegistry } from "./registry";
-import { EnvironmentDetail, EnvironmentList, VaultList } from "./resources";
+import { AgentEnvironmentForm, EnvironmentList, VaultList } from "./resources";
 import { AGENT_TABS, AGENTS_BASE, agentsHref, parseAgentsHref } from "./routes";
 import { SessionDetail, SessionList } from "./sessions";
 import { TemplateCatalog } from "./templates";
@@ -42,8 +42,9 @@ export function AgentsConsole({ snapshot, host, onChanged, location, models, pol
       {agent ? <AgentScreen key={agent.id} {...shared} agent={agent} section={route.section} /> : <Empty>That agent was not found in this account.</Empty>}</>;
   } else if (route.screen === "session") body = <>{crumbs("sessions", route.id)}<SessionDetail key={route.id} host={host} id={route.id} /></>;
   else if (route.screen === "environment") {
-    const environment = snapshot.agentEnvironments?.find(item => item.id === route.id);
-    body = <>{crumbs("environments", environment?.name ?? "Not found")}<EnvironmentDetail environment={environment} host={host} /></>;
+    const agent = snapshot.agents.find(item => item.environment?.id === route.id);
+    body = <>{crumbs("environments", agent ? agent.name : "Not found")}
+      {agent ? <AgentEnvironmentForm key={agent.id} agent={agent} host={host} onChanged={onChanged} /> : <Empty>That environment was not found in this account.</Empty>}</>;
   } else body = <>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-xl font-semibold">Agents</h1>
@@ -60,8 +61,9 @@ export function AgentsConsole({ snapshot, host, onChanged, location, models, pol
     {route.tab === "templates" && <TemplateCatalog saved={snapshot.agentTemplates ?? []} canCreate={canCreate} onUse={key => go(agentsHref.create(key))} />}
     {route.tab === "sessions" && <SessionList host={host} page={route.page} limit={route.limit}
       onOpen={id => go(agentsHref.session(id))} onPage={page => go(agentsHref.tab("sessions", page, route.limit))} />}
-    {route.tab === "environments" && <EnvironmentList snapshot={snapshot} host={host} onOpen={id => go(agentsHref.environment(id))} />}
-    {route.tab === "vault" && <VaultList snapshot={snapshot} host={host} />}
+    {route.tab === "environments" && <EnvironmentList agents={snapshot.agents} onOpen={id => go(agentsHref.environment(id))}
+      onSetUp={agent => go(agentsHref.agent(agent.id, "computer"))} />}
+    {route.tab === "vault" && <VaultList agents={snapshot.agents} host={host} onChanged={onChanged} />}
     {route.tab === "models" && models}
     {route.tab === "policy" && policy}
   </>;

@@ -4,6 +4,7 @@ import type { AgentProfileTab } from "../agent-identity-surface";
 import { AgentBuilder } from "./agent-builder";
 import { AgentProfile } from "./agent-profile";
 import { agentDraft, draftProblem } from "./draft";
+import { AgentEnvironmentForm, AgentVaultPanel } from "./resources";
 import { agentsHref } from "./routes";
 import { draftFromTemplate } from "./templates";
 
@@ -55,7 +56,10 @@ export function AgentScreen({ snapshot, host, onChanged, go, agent, section }: S
     if (!window.confirm(`Archive ${agent.name}? You can enable it again from this page.`)) return;
     if (await form.run(async () => { await host.archiveAgent!(agent.id); await onChanged(); })) go(agentsHref.tab("agents"));
   }
-  return <AgentProfile agent={agent} host={host} draft={form.draft} onChange={form.onChange} models={snapshot.models}
+  return <div className="space-y-5"><AgentProfile agent={agent} host={host} draft={form.draft} onChange={form.onChange} models={snapshot.models}
     tab={tab} onTab={next => go(agentsHref.agent(agent.id, next.toLowerCase()))} saving={form.saving} dirty={form.dirty} error={form.error}
-    onSave={() => void save()} onArchive={() => void archive()} />;
+    onSave={() => void save()} onArchive={() => void archive()} />
+    {tab === "Computer" && !agent.readOnly && <AgentEnvironmentForm agent={agent} host={host} onChanged={onChanged} />}
+    {tab === "Permissions" && !agent.readOnly && <AgentVaultPanel agent={agent} host={host} onChanged={onChanged} />}
+  </div>;
 }

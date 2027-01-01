@@ -10,7 +10,7 @@ import type {
   SettingsCapabilities,
   SettingsCatalogItem,
   SettingsAgent,
-  SettingsAgentDraft,
+  SettingsAgentDraft,SettingsAgentEnvironment,SettingsAgentInstance,SettingsAgentVault,
   SettingsAgentIdentity,
   SettingsAgentPolicy,
   SettingsAgentSession,
@@ -774,12 +774,6 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
   snapshot.pluginsError = pluginResult.ok ? null : "Installed connections could not be verified. Try refreshing; existing authorizations are unchanged.";
   const machines = pluginResult.value?.machines;
   if (machines?.available) {
-    snapshot.agentEnvironments = machines.items.map(machine => ({
-      id: machine.connection_id || machine.id, name: machine.connection_name || machine.name,
-      kind: machine.substrate || machine.provider, platform: [machine.platform, machine.arch].filter(Boolean).join(" ") || undefined,
-      runtime: machine.runtime_adapter || machine.runtime_name || undefined, transport: machine.transport || undefined,
-      isDefault: Boolean(machine.is_default),
-    }));
     const local = machines.items.filter(machine => machine.provider === "local" && machine.connection_id);
     snapshot.network.tunnel = local.length
       ? local.map(machine => `${machine.name} · ${machine.health_status || "unknown"} (last recorded)`).join(", ")
@@ -1028,6 +1022,21 @@ export const localStudioSettingsHost: SettingsHost = {
     const key=id?"/"+encodeURIComponent(id):"";
     await settingsRequest("/api/settings/agents"+key,id?"PUT":"POST",draft);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+  },
+  async getAgentEnvironment(id:string) {
+    return settingsRequest<{ok:boolean;environment:SettingsAgentEnvironment|null;instances:SettingsAgentInstance[]}>("/api/settings/agents/"+encodeURIComponent(id)+"/environment");
+  },
+  async saveAgentEnvironment(id:string,environment:SettingsAgentEnvironment) {
+    await settingsRequest("/api/settings/agents/"+encodeURIComponent(id)+"/environment","PUT",environment);
+  },
+  async getAgentVault(id:string) {
+    return settingsRequest<SettingsAgentVault&{ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/vault");
+  },
+  async createAgentVault(id:string) {
+    return settingsRequest<SettingsAgentVault&{ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/vault","POST",{});
+  },
+  async setAgentVaultSecret(id:string,secretId:string,attached:boolean) {
+    return settingsRequest<SettingsAgentVault&{ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/vault","PUT",{secretId,attached});
   },
   async listAgentSessions() {
     return (await agentRunRead<{ runs?: SettingsAgentSession[] }>("?view=recent&limit=100")).runs || [];

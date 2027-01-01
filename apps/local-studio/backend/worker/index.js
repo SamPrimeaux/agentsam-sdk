@@ -133,6 +133,7 @@ import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioMemory } from "./studio-memory.js";
 import { drainMemoryProjections } from "./studio-memory-retrieval.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
+import { VAULT_RECORD_SQL_FILTER } from "./studio-agent-resources.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
 import { handleStudioStorageSettings } from "./studio-storage-settings.js";
@@ -477,7 +478,7 @@ async function handleList(env, accountId) {
             expires_at, last_used_at, usage_count, created_at, updated_at,
             metadata_json
      FROM user_secrets
-     WHERE account_id = ? AND is_active = 1
+     WHERE account_id = ? AND is_active = 1 AND ${VAULT_RECORD_SQL_FILTER}
      ORDER BY updated_at DESC
      LIMIT 100`,
   )
@@ -3120,7 +3121,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (url.pathname === "/api/vault/diagnostics" && request.method === "GET") {
         const { results } = await env.DB.prepare(
           `SELECT id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active, expires_at
-           FROM user_secrets WHERE account_id = ? ORDER BY service_name, created_at LIMIT 500`,
+           FROM user_secrets WHERE account_id = ? AND ${VAULT_RECORD_SQL_FILTER} ORDER BY service_name, created_at LIMIT 500`,
         ).bind(userId).all();
         const items = [];
         for (const row of results || []) {
