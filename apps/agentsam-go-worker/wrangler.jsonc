@@ -21,6 +21,7 @@
   ],
   "durable_objects": {
     "bindings": [
+      {"name":"BROWSER_RELAY","class_name":"BrowserRelay"},
       {
         "name": "GO_RUNTIME",
         "class_name": "AgentSamGoRuntime"
@@ -33,7 +34,8 @@
       "new_sqlite_classes": [
         "AgentSamGoRuntime"
       ]
-    }
+    },
+    {"tag":"browser-relay-v1","new_sqlite_classes":["BrowserRelay"]}
   ],
   "observability": {
     "enabled": true,
