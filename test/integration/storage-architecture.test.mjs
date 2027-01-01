@@ -99,7 +99,9 @@ test('S6-S7: connected Worker bindings do not move sessions or store credential 
   const { home, projectA } = fixture(t);
   const workerConfig = fs.readFileSync(path.join(repoRoot, 'apps/local-studio/backend/wrangler.jsonc'), 'utf8');
   for (const binding of ['"d1_databases"', '"hyperdrive"', '"r2_buckets"', '"services"']) assert.match(workerConfig, new RegExp(binding));
-  assert.doesNotMatch(workerConfig, /"durable_objects"/);
+  // The only Durable Object binding is the in-memory browser relay owned by the Go worker, so sessions have none to move to.
+  const objects = workerConfig.match(/"durable_objects"\s*:\s*\{[^\n]*\}/g) || [];
+  assert.deepEqual([...objects.join('').matchAll(/"class_name"\s*:\s*"([^"]+)"/g)].map((match) => match[1]), ['BrowserRelay']);
 
   const secret = 'storage_secret_do_not_persist_123';
   const session = createLocalSession({

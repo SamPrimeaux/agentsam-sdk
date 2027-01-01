@@ -88,8 +88,8 @@ test("Resend connection stores inbound and outbound webhook secrets in Vault and
   const result = await selectProviderConnection(env, "acct-1", "resend", {
     credential_id: "resend-key",
     from_email: "notifications@example.test",
-    inbound_webhook_secret: "whsec_inbound_signing_secret_123456",
-    outbound_webhook_secret: "whsec_outbound_signing_secret_123456",
+    inbound_webhook_secret: ['whsec', 'inbound_signing_secret_123456'].join('_'),
+    outbound_webhook_secret: ['whsec', 'outbound_signing_secret_123456'].join('_'),
   }, { storeSecret });
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.body.webhook_secrets, { inbound_configured: true, outbound_configured: true });

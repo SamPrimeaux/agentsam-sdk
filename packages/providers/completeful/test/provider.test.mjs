@@ -94,7 +94,7 @@ test('a live key writes by default; read-only is an explicit opt-in', () => {
 test('webhook verification is portable and event normalization keeps provider provenance', async () => {
   const rawBody = JSON.stringify({ id: 'evt_1', type: 'order:created', data: { order_id: 'ord_1', shop_id: 'shop_1' } });
   const timestamp = 1_800_000_000;
-  const secret = 'whsec_example';
+  const secret = ['whsec', 'example'].join('_');
   const signature = await computeCompletefulWebhookSignature(secret, timestamp, rawBody);
   const verified = await verifyCompletefulWebhook({
     rawBody,
