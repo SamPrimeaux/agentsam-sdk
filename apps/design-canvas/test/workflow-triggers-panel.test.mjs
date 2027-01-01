@@ -23,3 +23,14 @@ test('local preview deep link selects the workflow editor without writing to the
   assert.match(stage, /view = workflowPreviewParam \? "workflows" : params\.get\("view"\)/);
   assert.match(workspace, /if\(localPreview\)[\s\S]*?return saved/);
 });
+
+test('Stripe triggers come from the server event catalog and payment templates name real events', async () => {
+  const templates = await readFile(new URL('../src/payment-workflows.ts', import.meta.url), 'utf8');
+  const { STRIPE_HOOK_EVENTS } = await import('../../local-studio/backend/worker/studio-hook-events.js');
+  const catalog = new Set(STRIPE_HOOK_EVENTS.map(([event]) => 'stripe.' + event));
+  const suggested = [...templates.matchAll(/triggerEvent:'([^']+)'/g)].map(match => match[1]);
+  assert.equal(suggested.length, 3);
+  for (const event of suggested) assert.ok(catalog.has(event), event);
+  assert.match(panel, /startsWith\('stripe\.'\)/);
+  assert.doesNotMatch(panel, /'stripe\.[a-z]/);
+});

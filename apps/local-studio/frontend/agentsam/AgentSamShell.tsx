@@ -491,6 +491,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     destinations: [
       {id:'code',label:'Code',icon:'code'},
       {id:'primetech',label:'PrimeTech',icon:'canvas',href:PRIME_TECH_PATH},
+      {id:'workflows',label:'Workflows',icon:'workflow',href:'/admin/workflows'},
       ...(navigationError ? [{ id:'navigation-retry', label:'Navigation unavailable — retry', icon:'refresh-cw', onSelect:retryNavigation }] : []),
       // Render the platform-owned business destinations first. These are the
       // canonical primary entries from the same host projection as installed apps.
