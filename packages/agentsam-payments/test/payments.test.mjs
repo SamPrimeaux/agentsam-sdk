@@ -30,7 +30,7 @@ const deliver = (db, event) => {
   return handleStripeWebhook(new Request('https://example.com/w', { method: 'POST', body, headers: { 'stripe-signature': sign(body) } }), { secret: SECRET, db });
 };
 const completed = (id, over = {}) => ({ id, type: 'checkout.session.completed', data: { object: {
-  payment_intent: 'pi_1', payment_status: 'paid', metadata: { agentsam_account_id: 'acct_a', agentsam_credit_cents: '2000' }, ...over } } });
+  payment_intent: 'pi_1', payment_status: 'paid', currency: 'usd', amount_subtotal: 2000, metadata: { agentsam_account_id: 'acct_a', agentsam_credit_cents: '2000' }, ...over } } });
 const refunded = (id, amount_refunded) => ({ id, type: 'charge.refunded', data: { object: {
   payment_intent: 'pi_1', amount: 2000, amount_refunded, metadata: { agentsam_account_id: 'acct_a' } } } });
 
@@ -63,6 +63,9 @@ test('unpaid sessions and connected accounts mint nothing', async () => {
   const db = database();
   await deliver(db, completed('evt_1', { payment_status: 'unpaid' }));
   await deliver(db, { ...completed('evt_2'), account: 'acct_connected' });
+  // Metadata claiming more than was paid, or another currency, grants nothing either.
+  await deliver(db, completed('evt_3', { amount_subtotal: 100 }));
+  await deliver(db, completed('evt_4', { currency: 'jpy' }));
   assert.equal(await createCreditLedger(db).balance('acct_a'), 0);
 });
 

@@ -8,7 +8,7 @@
  *
  * `payments` is @inneranimalmedia/agentsam-payments, passed in by the host.
  */
-import { createStripeApi } from './stripe-rest.js';
+import { createStripe, stripeFailure } from './stripe-client.js';
 import { createLinkCode } from './stripe-app-link.js';
 
 export const CREDIT_UNIT_CENTS = 4;
@@ -24,7 +24,7 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{3,128}$/;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'private, no-store' } });
 
 async function findCustomer(stripe, accountId) {
-  const found = await stripe.get('/customers/search', { query: `metadata['agentsam_account_id']:'${accountId}'`, limit: 1 });
+  const found = await stripe.customers.search({ query: `metadata['agentsam_account_id']:'${accountId}'`, limit: 1 });
   return found.data?.[0]?.id || null;
 }
 
@@ -32,7 +32,7 @@ async function ensureCustomer(stripe, env, accountId) {
   const existing = await findCustomer(stripe, accountId);
   if (existing) return existing;
   const account = await env.DB.prepare('SELECT email, display_name FROM accounts WHERE id=? LIMIT 1').bind(accountId).first();
-  const created = await stripe.post('/customers', {
+  const created = await stripe.customers.create({
     email: account?.email || undefined,
     name: account?.display_name || undefined,
     metadata: { agentsam_account_id: accountId },
@@ -47,7 +47,7 @@ const planName = price => price?.nickname
 
 async function subscriptions(stripe, customer) {
   if (!customer) return [];
-  const list = await stripe.get('/subscriptions', { customer, status: 'all', limit: 10 });
+  const list = await stripe.subscriptions.list({ customer, status: 'all', limit: 10 });
   return (list.data || []).filter(row => row.status !== 'incomplete_expired').map(row => {
     const item = row.items?.data?.[0];
     const price = item?.price;
@@ -67,7 +67,7 @@ async function subscriptions(stripe, customer) {
 
 async function invoices(stripe, customer) {
   if (!customer) return [];
-  const list = await stripe.get('/invoices', { customer, limit: 24 });
+  const list = await stripe.invoices.list({ customer, limit: 24 });
   return (list.data || []).filter(row => row.status !== 'draft').map(row => ({
     id: row.id, status: row.status, amount_paid: row.amount_paid, amount_due: row.amount_due, currency: row.currency,
     period_start: row.period_start, period_end: row.period_end,
@@ -78,14 +78,14 @@ async function invoices(stripe, customer) {
 async function creditCheckout(stripe, env, accountId, origin, packId) {
   const pack = CREDIT_PACKS.find(item => item.id === packId);
   if (!pack) return json({ error: 'unknown_credit_pack' }, 400);
-  const found = await stripe.get('/prices', { lookup_keys: [pack.lookupKey], active: true, limit: 1 });
+  const found = await stripe.prices.list({ lookup_keys: [pack.lookupKey], active: true, limit: 1 });
   const price = found.data?.[0];
   // Charge exactly what the page advertised, or nothing.
   if (!price || price.type !== 'one_time' || price.currency !== 'usd' || price.unit_amount !== pack.amountCents) {
     return json({ error: 'credit_price_mismatch' }, 503);
   }
   const customer = await ensureCustomer(stripe, env, accountId);
-  const session = await stripe.post('/checkout/sessions', {
+  const session = await stripe.checkout.sessions.create({
     mode: 'payment',
     customer,
     client_reference_id: accountId,
@@ -141,7 +141,7 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
 
     // Without the webhook secret a paid checkout would never grant credits.
     if (!env.STRIPE_SECRET_KEY) return json({ error: 'billing_not_configured' }, 404);
-    const stripe = createStripeApi(env.STRIPE_SECRET_KEY, fetchImpl);
+    const stripe = createStripe(env.STRIPE_SECRET_KEY, fetchImpl);
 
     if (url.pathname === '/api/billing') {
       return json({ currency: 'usd', subscriptions: await subscriptions(stripe, await findCustomer(stripe, accountId)) });
@@ -151,14 +151,14 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
     }
     if (url.pathname === '/api/billing/portal') {
       const customer = await ensureCustomer(stripe, env, accountId);
-      const session = await stripe.post('/billing_portal/sessions', { customer, return_url: `${url.origin}/admin/settings/billing` });
+      const session = await stripe.billingPortal.sessions.create({ customer, return_url: `${url.origin}/admin/settings/billing` });
       return json({ portal_url: session.url });
     }
     if (!env.STRIPE_WEBHOOK_SECRET) return json({ error: 'credit_checkout_not_configured' }, 503);
     const body = await request.json().catch(() => null);
     return await creditCheckout(stripe, env, accountId, url.origin, body?.pack);
   } catch (error) {
-    console.warn('billing_request_failed', url.pathname, String(error?.code || error?.message || error).slice(0, 120));
+    console.warn('billing_request_failed', url.pathname, stripeFailure(error));
     return json({ error: 'billing_request_failed' }, 502);
   }
 }

@@ -1,13 +1,6 @@
-// Stripe webhook signature check over the exact raw body, using WebCrypto so it
-// runs unchanged in Workers and Node.
-const encoder = new TextEncoder();
-
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
+// Stripe webhook verification through the official SDK, over the exact raw body.
+// The WebCrypto provider keeps it working in Workers as well as Node.
+import Stripe from 'stripe';
 
 export interface StripeEvent {
   id: string;
@@ -17,34 +10,14 @@ export interface StripeEvent {
   data: { object: Record<string, any> };
 }
 
-/** Signature and age check only. Stripe App requests use the same scheme as webhooks. */
-export async function verifyStripeSignature(
-  rawBody: string,
-  signatureHeader: string | null,
-  secret: string,
-  options: { toleranceSeconds?: number; now?: number } = {},
-): Promise<boolean> {
-  if (!secret || !signatureHeader) return false;
-  let timestamp = '';
-  const signatures: string[] = [];
-  for (const part of signatureHeader.split(',')) {
-    const [key, value = ''] = part.trim().split('=');
-    if (key === 't') timestamp = value;
-    if (key === 'v1') signatures.push(value);
-  }
-  const now = options.now ?? Math.floor(Date.now() / 1000);
-  if (!/^\d+$/.test(timestamp) || Math.abs(now - Number(timestamp)) > (options.toleranceSeconds ?? 300)) return false;
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${rawBody}`));
-  const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return signatures.some((s) => safeEqual(s, expected));
-}
+type VerifyOptions = { toleranceSeconds?: number; now?: number };
 
+/** The event, or null when the signature, age or shape is wrong. */
 export async function verifyStripeEvent(
   rawBody: string,
   signatureHeader: string | null,
   secret: string,
-  options: { toleranceSeconds?: number; now?: number } = {},
+  options: VerifyOptions = {},
 ): Promise<StripeEvent | null> {
   if (!(await verifyStripeSignature(rawBody, signatureHeader, secret, options))) return null;
   try {
@@ -52,5 +25,27 @@ export async function verifyStripeEvent(
     return typeof event?.id === 'string' && typeof event.type === 'string' && event.data?.object ? event : null;
   } catch {
     return null;
+  }
+}
+
+/** Signature and age check only. Stripe App requests use the same scheme as webhooks. */
+export async function verifyStripeSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string,
+  options: VerifyOptions = {},
+): Promise<boolean> {
+  if (!secret || !signatureHeader) return false;
+  try {
+    return await Stripe.webhooks.signature!.verifyHeaderAsync(
+      rawBody,
+      signatureHeader,
+      secret,
+      options.toleranceSeconds ?? 300,
+      Stripe.createSubtleCryptoProvider(),
+      options.now === undefined ? undefined : options.now * 1000,
+    );
+  } catch {
+    return false;
   }
 }
