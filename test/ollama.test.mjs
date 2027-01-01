@@ -139,7 +139,7 @@ test('automatic install plans use local package managers, never a remote shell s
 
 
 test('pull requires an explicit target and never selects the other configured model', () => {
-  assert.throws(() => requestedOllamaModels(parseOllamaArgs(['pull'])), /Specify a model explicitly/);
+  assert.throws(() => requestedOllamaModels(parseOllamaArgs(['pull'])), error => error.exitCode === 2 && error.envelope?.reason === 'input_invalid' && error.cliContext?.command === 'agentsam ollama pull');
   assert.throws(() => requestedOllamaModels(parseOllamaArgs(['setup','--pull'])), /Specify a model explicitly/);
   assert.deepEqual(requestedOllamaModels(parseOllamaArgs(['pull','qwen2.5-coder'])), ['qwen2.5-coder']);
   assert.deepEqual(requestedOllamaModels(parseOllamaArgs(['setup','--pull','--embed-model','mxbai-embed-large'])), ['mxbai-embed-large']);

@@ -13,4 +13,4 @@ WORKDIR /proof
 COPY repo/ /proof/
 RUN cd apps/agentsam-go-worker/runtime && go mod download
 RUN cd native/agentsam-machine && cargo fetch --locked
-CMD ["sh","-ec","uname -a; git --version; go version; rustc --version; python3 --version; node --version; unset AGENTSAM_CONFORMANCE_SKIP; node --test test/conformance/git-runtime.test.mjs test/conformance/pty-spine.test.mjs"]
+CMD ["sh","-ec","uname -a; git --version; go version; rustc --version; python3 --version; node --version; unset AGENTSAM_CONFORMANCE_SKIP; cargo test --locked --manifest-path native/agentsam-machine/Cargo.toml -p agentsam-machine-core --lib artifact_writer_tests; node --test test/conformance/git-runtime.test.mjs test/conformance/pty-spine.test.mjs"]
