@@ -1,0 +1,20 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { AGENTSAM_EMAIL_MARK, AGENTSAM_EMAIL_ACCENT, IDENTITY_EMAIL_TEMPLATE_VERSION, listIdentityEmailTemplates, renderIdentityEmailTemplate } from '../src/recovery/identity-email.js';
+
+const out = resolve(process.argv[2] || 'build/identity-email-templates');
+await mkdir(out, { recursive: true });
+const templates = listIdentityEmailTemplates().map(meta => ({ ...meta, ...renderIdentityEmailTemplate(meta.kind) }));
+const bundle = { schema: 'agentsam.identity.email-templates.v1', version: IDENTITY_EMAIL_TEMPLATE_VERSION,
+  brand: { name: 'AgentSam', mark: AGENTSAM_EMAIL_MARK, accent: AGENTSAM_EMAIL_ACCENT },
+  delivery: 'reference-only; compile through the bundled trusted renderer; never send these placeholder documents',
+  templates };
+const serialized = JSON.stringify(bundle, null, 2) + '\n';
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const tabs = templates.map((t,i) => `<button type="button" data-index="${i}" aria-pressed="${i === 0}">${esc(t.heading)}</button>`).join('');
+const panes = templates.map((t,i) => `<section data-pane="${i}" ${i ? 'hidden' : ''}><h2>${esc(t.subject)}</h2><p class="type">${esc(t.kind)} · Template preview</p><iframe title="${esc(t.heading)}" sandbox srcdoc="${esc(t.html)}"></iframe><details><summary>Plain text</summary><pre>${esc(t.text)}</pre></details></section>`).join('');
+const preview = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentSam · Identity email templates</title><style>*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#dfeaf0;background:#0d1b24}header{display:flex;gap:16px;align-items:center;padding:24px 28px;border-bottom:1px solid #2b4655}header img{width:44px}h1{font-size:22px;margin:0;color:#fff}.intro{margin:4px 0 0;color:#99b4c3}.layout{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);min-height:85vh}nav{display:grid;align-content:start;gap:6px;padding:18px;border-right:1px solid #2b4655}button{font:inherit;text-align:left;padding:12px 14px;color:#bcd1df;background:transparent;border:1px solid transparent;border-radius:8px;cursor:pointer}button[aria-pressed=true]{background:#22414f;border-color:#517e91;color:#fff}button:focus-visible{outline:2px solid #82BDCF}main{padding:18px 24px}h2{margin:0;font-size:20px;color:#fff}.type{color:#9fbbc9;margin:4px 0 16px}iframe{width:100%;height:800px;border:1px solid #395666;border-radius:12px;background:#edf2f4}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#eff8fb}details{margin-top:16px;border:1px solid #2b4655;padding:12px;border-radius:8px}@media(max-width:680px){.layout{grid-template-columns:1fr}nav{border-right:0;border-bottom:1px solid #2b4655;grid-template-columns:1fr 1fr;padding:12px}header{padding:16px}main{padding:12px}iframe{height:880px}button{font-size:13px;padding:8px}}</style></head><body><header><img src="${AGENTSAM_EMAIL_MARK}" alt=""><div><h1>AgentSam identity emails</h1><p class="intro">Version ${IDENTITY_EMAIL_TEMPLATE_VERSION} · Generic placeholders; no live verification links or codes.</p></div></header><div class="layout"><nav aria-label="Select email template">${tabs}</nav><main>${panes}</main></div><script>document.querySelectorAll('button[data-index]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('button[data-index]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelectorAll('[data-pane]').forEach(x=>x.hidden=x.dataset.pane!==b.dataset.index)}));</script></body></html>`;
+await writeFile(resolve(out, 'bundle.json'), serialized);
+await writeFile(resolve(out, 'preview.html'), preview);
+for (const [file, body] of [['bundle.json', serialized], ['preview.html', preview]]) console.log(createHash('sha256').update(body).digest('hex'), file);
