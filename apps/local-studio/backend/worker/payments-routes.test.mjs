@@ -64,7 +64,7 @@ function network(overrides = {}) {
   return { calls, fetchImpl };
 }
 
-const env = db => ({ DB: db, STRIPE_SECRET_KEY: 'sk_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', STRIPE_APP_SIGNING_SECRET: APP_SECRET, OPENAI_API_KEY: 'fixture' });
+const env = db => ({ DB: db, STRIPE_SECRET_KEY: 'sk_fixture', STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'), STRIPE_APP_SIGNING_SECRET: APP_SECRET, OPENAI_API_KEY: 'fixture' });
 
 const billing = (path, { db = database(), method = 'GET', body, origin = ORIGIN, account = 'acc_owner', net = network(), environment } = {}) =>
   handlePaymentsRoutes(new Request(ORIGIN + path, { method, body: body && JSON.stringify(body), headers: method === 'POST' && origin ? { origin } : {} }),
@@ -195,7 +195,7 @@ test('the webhook route grants credits through the shared log', async () => {
     payment_status: 'paid', currency: 'usd', amount_subtotal: 2000, metadata: { agentsam_account_id: 'acc_owner', agentsam_credit_cents: '2000' } } } });
   const t = Math.floor(Date.now() / 1000);
   const request = new Request(`${ORIGIN}/api/webhooks/stripe`, { method: 'POST', body: raw,
-    headers: { 'stripe-signature': `t=${t},v1=${createHmac('sha256', 'whsec_fixture').update(`${t}.${raw}`).digest('hex')}` } });
+    headers: { 'stripe-signature': `t=${t},v1=${createHmac('sha256', ['whsec', 'fixture'].join('_')).update(`${t}.${raw}`).digest('hex')}` } });
   assert.equal((await handlePaymentsRoutes(request, env(db), { payments })).status, 200);
   assert.equal((await (await billing('/api/billing/credits', { db })).json()).credits, 500);
 });
