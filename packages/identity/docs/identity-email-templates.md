@@ -1,4 +1,4 @@
-# Identity communications — version 1.0.0
+# Identity communications — version 1.1.0
 
 The shared identity package owns the renderer. The Worker already sends password
 recovery messages directly through its `EMAIL` binding; this renderer replaces
@@ -16,6 +16,7 @@ their presentation without changing their challenge or provider logic.
 | mfa_enabled | Identity committed enrollment of an authenticator |
 | device_connection_requested | A valid enrollment request exists for the correct account and device |
 | device_connected | Device enrollment and authenticated runtime verification have both succeeded |
+| email_verification_reminder, onboarding_reminder | Explicit, revocable per-user consent and an incomplete required setup checkpoint |
 | onboarding_completed | All required account setup checkpoints are satisfied, including any required invitations and devices |
 | password_reset, password_reset_completed | Existing password recovery service |
 | security_alert, welcome | Existing identity security and welcome outcomes; welcome requires verified email |
@@ -23,8 +24,7 @@ their presentation without changing their challenge or provider logic.
 The new kinds are **renderer contracts**, not active authentication endpoints.
 Do not use a Canvas action, an inbound email, a delivered message, a browser flag,
 or a workflow completion as proof of an identity or an authorization grant.
-The current signup route issues a session but is not connected to an email
-challenge sender in `worker-router.js`; adding the templates does not fix that.
+The signup route now issues an email ownership challenge through the existing Identity mailer.
 
 ## Reuse existing infrastructure
 
@@ -66,6 +66,10 @@ challenge sender in `worker-router.js`; adding the templates does not fix that.
 - `GET /api/account/onboarding` computes the resume point from current rows.
 - `OnboardingWorkflow` (`ONBOARDING_WORKFLOW`) sends `onboarding_completed`
   after verified email and active membership. A device is optional.
+- `/auth/onboarding` lets the signed-in user explicitly enable or disable reminders.
+  `POST /api/account/onboarding` persists consent per identity; the workflow checks
+  current consent and required checkpoints before at most two reminder attempts
+  (day 1 and day 7). An unconfirmed send is not retried blindly.
 - `device_connected` is sent once, after a successful execution probe on a key
   activated in the previous 24 hours.
 
