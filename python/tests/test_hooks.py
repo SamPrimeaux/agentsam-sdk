@@ -4,8 +4,10 @@ import json
 import os
 import sys
 import unittest
+from pathlib import Path
 
 from agentsam_sdk.errors import normalize_error_reason
+from agentsam_sdk.hooks.contracts import HOOK_EVENTS
 from agentsam_sdk.hooks import (
     HOOK_PROTOCOL_SCHEMA,
     HookDefinition,
@@ -17,6 +19,12 @@ from agentsam_sdk.hooks import (
 
 
 class HookContractTests(unittest.TestCase):
+    def test_lifecycle_matches_canonical_schema(self):
+        schema = Path(__file__).resolve().parents[2] / "protocol/hooks/agentsam.hook.v1.schema.json"
+        contract = json.loads(schema.read_text())
+        self.assertEqual(list(HOOK_EVENTS), contract["properties"]["hook"]["enum"])
+        self.assertEqual(normalize_event("platform_event"), "platform_event")
+
     def test_protocol_contract_is_canonical(self):
         self.assertEqual(HOOK_PROTOCOL_SCHEMA, "agentsam.hook.v1")
         self.assertEqual(normalize_event("onPreToolUse"), "pre_tool_use")

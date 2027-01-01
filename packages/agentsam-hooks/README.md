@@ -221,7 +221,19 @@ This lets an application use stdio MCP, remote MCP, an embedded language server,
 
 ## Protocol and bindings
 
-JSON Schemas are owned once by the repository authority at `protocol/hooks/` and copied into the package artifact by its `prepack` gate. Bindings are included under `bindings/go` and `bindings/rust`; the Python package exposes `agentsam_sdk.hooks`. These bindings model the same envelope/output rather than introducing language-specific lifecycle semantics.
+JSON Schemas and lifecycle vocabulary are owned by `@inneranimalmedia/agentsam-contracts`. The public mirrors at `protocol/hooks/` are copied into the hooks package artifact by its `prepack` gate. Bindings are included under `bindings/go` and `bindings/rust`; the Python package exposes `agentsam_sdk.hooks`. Repository tests compare the bindings' event vocabulary to the canonical schema, and Node and Rust run the same command-wire fixtures in `bindings/rust/tests/fixtures/command-conformance.json`.
+
+### Distribution boundaries
+
+Hooks are one logical product and protocol, not one binary or a single registry artifact. The npm distribution ships the JavaScript dispatcher, schemas and portable Go/Rust binding source; Cargo publishes the Rust crate independently, the Go module is consumed at its module path, and Python exposes the binding in `agentsam-sdk`. The package version and hook wire schema version serve distinct purposes; a compatible implementation-only change does not require publishing every other artifact. The shared command fixture lives within the Rust crate so standalone Cargo and npm source packages carry the same fixture without a second copy. Compare the canonical event vocabulary in the repository (or npm source package); standalone crates run the command fixtures but do not claim access to the enclosing repository schema.
+
+### Native command execution
+
+The Rust binding is a native execution candidate, not a replacement for the active SDK/hosted hook dispatcher. `CommandOptions::handler()` retains its existing API and applies a ten-second default subprocess timeout. Use `handler_with_timeout(Duration)` to select a deadline, or `CommandOptions::definition(id, timeout)` to keep the runtime definition and subprocess deadline aligned. The combined stdout/stderr ceiling is 1 MiB by default (configurable up to 16 MiB); execution stops as soon as it is exceeded. Zero in the Rust options retains the existing default sentinel.
+
+On Unix the supervisor multiplexes stdin, stdout and stderr without pipe-reader threads, including when a child never reads its envelope or a descendant keeps a pipe open. Timeout/overflow failures terminate and reap the child and signal its process group. Stderr counts toward the ceiling but is not included in command error receipts. This is execution hygiene, not a sandbox: a process can escape its group or perform side effects before termination. Other targets retain bounded concurrent readers and direct-child termination; process-tree cleanup is not asserted on those targets.
+
+The Rust command adapter is tested on macOS; arbitrary in-process Rust callbacks remain cooperative and cannot be safely preempted by this deadline. Do not enable a second hook dispatcher for the same lifecycle event. The session/runtime host remains responsible for event provenance, authorization, cancellation/identity, persistence and cross-surface delivery; native integration and full callback/config/receipt parity must be verified before cutover.
 
 ## Security defaults
 

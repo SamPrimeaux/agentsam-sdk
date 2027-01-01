@@ -2,6 +2,9 @@ package agentsamhooks
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -45,4 +48,18 @@ func TestGeneratedErrorAliasesShareCanonicalPolicy(t *testing.T) {
 	if reason != "hook_http_request_failed" { t.Fatalf("reason = %q", reason) }
 	policy := ErrorReasonPolicies[reason]
 	if policy.Code != "UNAVAILABLE" || policy.Domain != "hook" || !policy.Retryable { t.Fatalf("policy = %#v", policy) }
+}
+
+func TestLifecycleMatchesCanonicalSchema(t *testing.T) {
+ const schema = "agentsam.hook.v1.schema.json"
+ raw, err := os.ReadFile("../../../../protocol/hooks/" + schema)
+ if os.IsNotExist(err) { raw, err = os.ReadFile("../../protocol/" + schema) }
+ if err != nil { t.Fatal(err) }
+ var contract struct {
+  Properties struct { Hook struct { Enum []string } }
+ }
+ if err := json.Unmarshal(raw, &contract); err != nil { t.Fatal(err) }
+ if !reflect.DeepEqual(Events, contract.Properties.Hook.Enum) {
+  t.Fatalf("binding events = %v, canonical events = %v", Events, contract.Properties.Hook.Enum)
+ }
 }
