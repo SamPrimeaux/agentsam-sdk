@@ -153,6 +153,10 @@ async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME || 'local';
   if (command === 'plan') {
     if (git(root, ['status', '--porcelain', '--untracked-files=no']).trim()) throw new Error('ci_checkout_tracked_dirty');
+    // Reject invalid source workflow definitions before the expensive fan-out.
+    // Same projector used by the universal registry, no npm installation.
+    const { projectSourceWorkflows } = await import('../../src/workflows/catalog.js');
+    projectSourceWorkflows(root);
     const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
     const range = resolveRange({ eventName, event, head });
     const changes = readChangeSet(root, range);

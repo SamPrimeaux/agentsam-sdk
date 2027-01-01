@@ -7,6 +7,8 @@ import path from 'node:path';
 import {inspectEvolution,runEvolutionWorkflow,validateEvolutionWorkflow} from '../../src/workflows/evolution.js';
 import {readPackageGraph} from '../../src/repository/impact.js';
 import {runLocalWorkflow} from '../../src/workflows/local.js';
+import {projectSourceWorkflows} from '../../src/workflows/catalog.js';
+import {fileURLToPath} from 'node:url';
 
 const workflow=JSON.parse(readFileSync(new URL('../../.agentsam/workflows/ecosystem-evolution.json',import.meta.url)));
 function fixture(t){
@@ -86,7 +88,7 @@ test('canonical CI plan retains the observation without changing its verdict or 
   const f=fixture(t);
   const out=path.join(f.root,'.git','ecosystem-observation.json');
   const entry=new URL('../../scripts/ci/control-plane.mjs',import.meta.url);
-  const run=(extra={})=>JSON.parse(execFileSync(process.execPath,[entry.pathname,'plan'],{
+  const run=(extra={})=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(entry),'plan'],{
     cwd:f.root,encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME,GITHUB_EVENT_NAME:'local',...extra},
   }));
   const original=run();
@@ -99,4 +101,24 @@ test('canonical CI plan retains the observation without changing its verdict or 
   assert.equal(observation.source.base_sha,null);
   assert.equal(observation.impact.mode,'broad');
   assert.equal(observation.delivery.publication_authority,false);
+});
+
+test('same workflow catalog admits the exact lifecycle graph and rejects injected operations before CI fanout',t=>{
+  const f=fixture(t);
+  const projected=projectSourceWorkflows(f.root);
+  assert.equal(projected.length,1);
+  assert.equal(projected[0].workflow_key,'ecosystem-evolution');
+  assert.equal(projected[0].platform,'portable');
+  assert.equal(projected[0].is_active,false);
+  assert.deepEqual(projected[0].steps,workflow.steps);
+  const bad=structuredClone(workflow);
+  bad.steps[0].operation='evil';
+  f.put('.agentsam/workflows/ecosystem-evolution.json',bad);
+  f.commit();
+  assert.throws(()=>projectSourceWorkflows(f.root),/invalid_ecosystem_evolution_workflow/);
+  const entry=fileURLToPath(new URL('../../scripts/ci/control-plane.mjs',import.meta.url));
+  assert.throws(()=>execFileSync(process.execPath,[entry,'plan'],{
+    cwd:f.root,encoding:'utf8',env:{PATH:process.env.PATH,HOME:process.env.HOME,GITHUB_EVENT_NAME:'local'},
+    stdio:['ignore','pipe','pipe'],
+  }),err=>err.status===1&&/invalid_ecosystem_evolution_workflow/.test(err.stderr));
 });
