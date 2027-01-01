@@ -44,5 +44,6 @@ these are not advertised to models pending registered authorization and live
 acceptance. Screenshots are deliberately unsupported until sensitive capture
 redaction is proven. The session credential is stored only in trusted extension
 session storage (browser restart requires reauthentication). Socket work ends
-when the side panel closes; durable long-task handoff and account conversation
-synchronization are not complete. This is not yet a Web Store submission build.
+when the side panel closes; durable long-task handoff and cross-device continuation are not complete.
+Visible messages are saved using the existing account-owned chat transcript
+endpoint; raw page snapshots are intentionally not archived by this client. This is not yet a Web Store submission build.
