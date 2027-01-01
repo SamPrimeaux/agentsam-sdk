@@ -8,6 +8,10 @@ AgentSam has one account authority and two existing credential registries. The S
 - The authenticated human/agent user is the actor. `minted_by` records who issued a credential; it is not the resource owner.
 - Workspace, repository, hostname, machine label, and provider connection names are not substitutes for `accounts.id`.
 
+- `teams.account_id` owns a team. `team_members` binds an actual `auth_users.id` to the same account and team through composite foreign keys to `account_memberships` and `teams`.
+- Team roles and account roles remain distinct. A request must verify the active account membership, active team membership and active team, then evaluate the resource-specific capability and approval policy. A team row or a cached count alone does not authorize an operation.
+- Removing an account membership deletes its team memberships; changing a membership to inactive must deny execution at the consumer. External provider group IDs and login preferences are never ownership or privilege grants. The retired group-derived privilege hint is not an authorization mechanism.
+
 ### Issuer, consent and deployment boundaries
 
 - Identity signing keys are issuer-owned, not plugin-owned. Use protected, deployment-configured Identity/Vault storage; a plugin must not introduce its own signing authority or product-specific secrets merely for convenience.

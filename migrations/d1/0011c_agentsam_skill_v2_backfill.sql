@@ -1,4 +1,5 @@
 -- Backfill agentsam_skill v2 from agentsam_skill_legacy (run after 0011 DDL + rename).
+-- Only a real user_key and active account membership may match a legacy identity.
 -- Empty slash_trigger → derive from skill id (avoids /unnamed collisions).
 
 INSERT INTO agentsam_skill (
@@ -22,7 +23,7 @@ SELECT
        AND m.role = 'owner'
        AND m.status = 'active'
       WHERE u.status = 'active'
-        AND (u.user_key = l.user_id OR u.superadmin_group_id = l.user_id)
+        AND u.user_key = l.user_id
     ) THEN (
       SELECT COALESCE(u.default_account_id, u.id)
       FROM auth_users u
@@ -32,7 +33,7 @@ SELECT
        AND m.role = 'owner'
        AND m.status = 'active'
       WHERE u.status = 'active'
-        AND (u.user_key = l.user_id OR u.superadmin_group_id = l.user_id)
+        AND u.user_key = l.user_id
       ORDER BY CASE WHEN u.default_account_id IS NOT NULL THEN 0 ELSE 1 END
       LIMIT 1
     )
