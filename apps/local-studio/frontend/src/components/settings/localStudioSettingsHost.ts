@@ -13,6 +13,8 @@ import type {
   SettingsAgentDraft,
   SettingsAgentIdentity,
   SettingsAgentPolicy,
+  SettingsAgentSession,
+  SettingsAgentSessionEvent,
   SettingsGeneralPreferences,
   SettingsCatalogKind,
   SettingsHost,
@@ -297,6 +299,17 @@ async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   const payload=await response.json().catch(()=>({ok:false,error:"settings_invalid_response"} as T));
   if(response.status>=400||payload.ok!==true)throw new Error(payload.error||"settings_request_failed_"+response.status);
   return payload;
+}
+
+/** Agent-control run reads return the resource itself, without the settings `ok` envelope. */
+async function agentRunRead<T>(path: string): Promise<T> {
+  const response = await fetch("/api/agent-control/v1/runs" + path, { credentials: "same-origin", headers: { accept: "application/json" } });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) {
+    const detail = typeof payload?.error === "string" ? payload.error : payload?.error?.code;
+    throw new Error(detail || "Sessions could not be loaded (HTTP " + response.status + ").");
+  }
+  return payload as T;
 }
 
 export const studioHooksApi = {
@@ -761,6 +774,12 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
   snapshot.pluginsError = pluginResult.ok ? null : "Installed connections could not be verified. Try refreshing; existing authorizations are unchanged.";
   const machines = pluginResult.value?.machines;
   if (machines?.available) {
+    snapshot.agentEnvironments = machines.items.map(machine => ({
+      id: machine.connection_id || machine.id, name: machine.connection_name || machine.name,
+      kind: machine.substrate || machine.provider, platform: [machine.platform, machine.arch].filter(Boolean).join(" ") || undefined,
+      runtime: machine.runtime_adapter || machine.runtime_name || undefined, transport: machine.transport || undefined,
+      isDefault: Boolean(machine.is_default),
+    }));
     const local = machines.items.filter(machine => machine.provider === "local" && machine.connection_id);
     snapshot.network.tunnel = local.length
       ? local.map(machine => `${machine.name} · ${machine.health_status || "unknown"} (last recorded)`).join(", ")
@@ -1009,6 +1028,15 @@ export const localStudioSettingsHost: SettingsHost = {
     const key=id?"/"+encodeURIComponent(id):"";
     await settingsRequest("/api/settings/agents"+key,id?"PUT":"POST",draft);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+  },
+  async listAgentSessions() {
+    return (await agentRunRead<{ runs?: SettingsAgentSession[] }>("?view=recent&limit=100")).runs || [];
+  },
+  async getAgentSession(id: string) {
+    return agentRunRead<SettingsAgentSession>("/" + encodeURIComponent(id));
+  },
+  async listAgentSessionEvents(id: string) {
+    return agentRunRead<SettingsAgentSessionEvent[]>("/" + encodeURIComponent(id) + "/events?limit=500");
   },
   async archiveAgent(id:string){
     await settingsRequest("/api/settings/agents/"+encodeURIComponent(id),"DELETE");

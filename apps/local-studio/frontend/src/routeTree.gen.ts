@@ -132,6 +132,7 @@ import { Route as ApiContentLocalBridgeRouteImport } from './routes/api/content.
 import { Route as ApiDatabaseLocalBridgeRouteImport } from './routes/api/database.local.bridge'
 import { Route as appsAdminArtifactsTicketsIndexRouteImport } from './routes/(apps)/admin/artifacts/tickets/index'
 import { Route as appsAdminArtifactsTicketsTicketIdRouteImport } from './routes/(apps)/admin/artifacts/tickets/$ticketId'
+import { Route as appsAdminSettingsAgentsSplatRouteImport } from './routes/(apps)/admin/settings/agents.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -764,6 +765,12 @@ const appsAdminArtifactsTicketsTicketIdRoute =
     path: '/$ticketId',
     getParentRoute: () => appsAdminArtifactsTicketsRoute,
   } as any)
+const appsAdminSettingsAgentsSplatRoute =
+  appsAdminSettingsAgentsSplatRouteImport.update({
+    id: '/agents/$',
+    path: '/agents/$',
+    getParentRoute: () => appsAdminSettingsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -888,6 +895,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings/': typeof appsAdminSettingsIndexRoute
   '/artifacts/tickets/': typeof appsArtifactsTicketsIndexRoute
   '/admin/artifacts/tickets/$ticketId': typeof appsAdminArtifactsTicketsTicketIdRoute
+  '/admin/settings/agents/$': typeof appsAdminSettingsAgentsSplatRoute
   '/admin/artifacts/tickets/': typeof appsAdminArtifactsTicketsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -1003,6 +1011,7 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof appsAdminSettingsIndexRoute
   '/artifacts/tickets': typeof appsArtifactsTicketsIndexRoute
   '/admin/artifacts/tickets/$ticketId': typeof appsAdminArtifactsTicketsTicketIdRoute
+  '/admin/settings/agents/$': typeof appsAdminSettingsAgentsSplatRoute
   '/admin/artifacts/tickets': typeof appsAdminArtifactsTicketsIndexRoute
 }
 export interface FileRoutesById {
@@ -1129,6 +1138,7 @@ export interface FileRoutesById {
   '/(apps)/admin/settings/': typeof appsAdminSettingsIndexRoute
   '/(apps)/artifacts/tickets/': typeof appsArtifactsTicketsIndexRoute
   '/(apps)/admin/artifacts/tickets/$ticketId': typeof appsAdminArtifactsTicketsTicketIdRoute
+  '/(apps)/admin/settings/agents/$': typeof appsAdminSettingsAgentsSplatRoute
   '/(apps)/admin/artifacts/tickets/': typeof appsAdminArtifactsTicketsIndexRoute
 }
 export interface FileRouteTypes {
@@ -1256,6 +1266,7 @@ export interface FileRouteTypes {
     | '/admin/settings/'
     | '/artifacts/tickets/'
     | '/admin/artifacts/tickets/$ticketId'
+    | '/admin/settings/agents/$'
     | '/admin/artifacts/tickets/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1371,6 +1382,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/artifacts/tickets'
     | '/admin/artifacts/tickets/$ticketId'
+    | '/admin/settings/agents/$'
     | '/admin/artifacts/tickets'
   id:
     | '__root__'
@@ -1496,6 +1508,7 @@ export interface FileRouteTypes {
     | '/(apps)/admin/settings/'
     | '/(apps)/artifacts/tickets/'
     | '/(apps)/admin/artifacts/tickets/$ticketId'
+    | '/(apps)/admin/settings/agents/$'
     | '/(apps)/admin/artifacts/tickets/'
   fileRoutesById: FileRoutesById
 }
@@ -2407,6 +2420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof appsAdminArtifactsTicketsTicketIdRouteImport
       parentRoute: typeof appsAdminArtifactsTicketsRoute
     }
+    '/(apps)/admin/settings/agents/$': {
+      id: '/(apps)/admin/settings/agents/$'
+      path: '/agents/$'
+      fullPath: '/admin/settings/agents/$'
+      preLoaderRoute: typeof appsAdminSettingsAgentsSplatRouteImport
+      parentRoute: typeof appsAdminSettingsRoute
+    }
   }
 }
 
@@ -2510,6 +2530,7 @@ interface appsAdminSettingsRouteChildren {
   appsAdminSettingsRuntimeRoute: typeof appsAdminSettingsRuntimeRoute
   appsAdminSettingsThemesRoute: typeof appsAdminSettingsThemesRoute
   appsAdminSettingsIndexRoute: typeof appsAdminSettingsIndexRoute
+  appsAdminSettingsAgentsSplatRoute: typeof appsAdminSettingsAgentsSplatRoute
 }
 
 const appsAdminSettingsRouteChildren: appsAdminSettingsRouteChildren = {
@@ -2519,6 +2540,7 @@ const appsAdminSettingsRouteChildren: appsAdminSettingsRouteChildren = {
   appsAdminSettingsRuntimeRoute: appsAdminSettingsRuntimeRoute,
   appsAdminSettingsThemesRoute: appsAdminSettingsThemesRoute,
   appsAdminSettingsIndexRoute: appsAdminSettingsIndexRoute,
+  appsAdminSettingsAgentsSplatRoute: appsAdminSettingsAgentsSplatRoute,
 }
 
 const appsAdminSettingsRouteWithChildren =

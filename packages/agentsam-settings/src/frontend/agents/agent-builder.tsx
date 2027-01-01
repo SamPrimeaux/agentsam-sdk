@@ -7,8 +7,7 @@ export function AgentBuilder({ draft, onChange, models, onSave, onCancel, saving
   onSave: () => void; onCancel: () => void; saving: boolean; error: string;
 }) {
   return <section className="space-y-5 py-2">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold">New agent</h2>
+    <div className="flex justify-end">
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className="agent-profile-action min-h-11 rounded-full border border-border px-5 text-sm">Cancel</button>
         <button type="button" onClick={onSave} disabled={saving} className="agent-profile-primary min-h-11 rounded-full px-5 text-sm font-semibold disabled:opacity-40">

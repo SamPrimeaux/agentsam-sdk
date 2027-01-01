@@ -1,17 +1,15 @@
-import { ChevronLeft } from "lucide-react";
 import type { SettingsAgent, SettingsHost, SettingsModel } from "../../contracts/index";
 import { AgentIdentitySurface, type AgentProfileTab } from "../agent-identity-surface";
 import { ComputerSection, IdentitySection, InstructionsSection, ModelSection, ToolsSection, type SectionProps } from "./sections";
 
-export function AgentProfile({ agent, host, draft, onChange, models, tab, onTab, onSave, onBack, onArchive, saving, dirty, error }: SectionProps & {
+export function AgentProfile({ agent, host, draft, onChange, models, tab, onTab, onSave, onArchive, saving, dirty, error }: SectionProps & {
   agent: SettingsAgent; host: SettingsHost; models: SettingsModel[];
   tab: AgentProfileTab; onTab: (tab: AgentProfileTab) => void;
-  onSave: () => void; onBack: () => void; onArchive: () => void;
+  onSave: () => void; onArchive: () => void;
   saving: boolean; dirty: boolean; error: string;
 }) {
   const editing = tab === "Permissions" || tab === "Computer" || tab === "Identity";
   return <section className="space-y-5 py-2">
-    <button type="button" onClick={onBack} className="agent-profile-back text-sm"><ChevronLeft size={18} /> All agents</button>
     <AgentIdentitySurface key={agent.id} agent={agent} draft={draft} host={host} tab={tab} onTab={onTab} />
     {tab === "Identity" && <div className="space-y-5">
       <IdentitySection draft={draft} onChange={onChange} lockSlug />

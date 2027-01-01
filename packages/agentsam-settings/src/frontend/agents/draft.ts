@@ -28,26 +28,10 @@ export function uniqueSlug(base: string, agents: SettingsAgent[]) {
   return slug;
 }
 
-/** "geaux-2" still belongs to the geaux character. */
+/** "geaux-2" still uses the geaux character artwork. */
 export function companionFor(slug: string | undefined, companions: SettingsAgentCompanion[]) {
   return companions.find(item => item.id === slug)
     ?? companions.find(item => item.id === slug?.replace(/-\d+$/, ""));
-}
-
-export function draftFromCompanion(
-  companion: SettingsAgentCompanion, agents: SettingsAgent[], templates: SettingsAgent[] = [],
-): SettingsAgentDraft {
-  const template = templates.find(item => item.slug === companion.id);
-  const base = template ? agentDraft(template) : freshAgent();
-  return {
-    ...base,
-    name: companion.name,
-    slug: uniqueSlug(companion.id, agents),
-    description: base.description || companion.description || "",
-    instructions: base.instructions || (companion.description ? `You are ${companion.name}. ${companion.description}` : ""),
-    modelId: "",
-    active: true,
-  };
 }
 
 export function draftProblem(draft: SettingsAgentDraft) {

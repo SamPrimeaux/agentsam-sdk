@@ -1,5 +1,5 @@
 import "./agent-profiles.css";
-import { AgentsWorkspace } from "./agents/agents-workspace";
+import { AgentsConsole, type AgentsLocation } from "./agents/console";
 export { AgentProfileHero } from "./agent-profile-hero";
 export { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
@@ -1112,8 +1112,8 @@ function ThemesView({ themes, host, onChanged }: { themes: SettingsTheme[]; host
   return <SettingsThemeGallery themes={themes} host={host} onChanged={onChanged} />;
 }
 
-function AgentsView({snapshot,view,host,onChanged}:{
-  snapshot:SettingsSnapshot;view:string;host:SettingsHost;onChanged:()=>Promise<void>;
+function AgentsView({snapshot,host,onChanged,location}:{
+  snapshot:SettingsSnapshot;host:SettingsHost;onChanged:()=>Promise<void>;location?:AgentsLocation;
 }){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -1146,31 +1146,10 @@ function AgentsView({snapshot,view,host,onChanged}:{
     catch(e){setError(e instanceof Error?e.message:"Could not update execution policy.");}
     finally{setBusy(false);}
   }
-  if(view==="models"){
-    return <Section title="Verified model inventory" description="Discovered per credential. Missing credentials and unsupported models are never silently substituted.">
+  const models=<Section title="Verified model inventory" description="Discovered per credential. Missing credentials and unsupported models are never silently substituted.">
       <ModelTable models={snapshot.models} host={host} onChanged={onChanged}/>
     </Section>;
-  }
-  if(view==="cloud"){
-    return <Section title="Cloud agent execution" description="Remote runners are separate from saved agent profiles and connected provider accounts.">
-      {snapshot.cloudAgents.length ? <Catalog items={snapshot.cloudAgents} /> : (
-        <div className="rounded-2xl border border-dashed border-border/70 p-6">
-          <p className="text-[14px] font-medium">No remote runner is connected yet.</p>
-          <p className="mt-2.5 max-w-2xl text-[12px] leading-6 text-muted-foreground">
-            Your saved agent profiles and local runtime remain available. Connect a machine or hosted execution lane before expecting work to run remotely.
-          </p>
-          {host.openSettingsUnit ? <div className="mt-5 flex flex-wrap gap-3">
-            <button type="button" onClick={() => host.openSettingsUnit?.("runtime")}
-              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Configure machines &amp; runtimes</button>
-            <button type="button" onClick={() => host.openSettingsUnit?.("customize")}
-              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Manage provider connections</button>
-          </div> : null}
-        </div>
-      )}
-    </Section>;
-  }
-  if(view==="policy"){
-    return <Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">
+  const policyPanel=<Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">
       {snapshot.agentError?<p role="alert" className="text-[12px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
       <fieldset disabled={busy||!snapshot.agentPolicy} className="space-y-4 rounded-2xl border border-border/70 p-5">
         <label className="block space-y-2 text-[12px]">
@@ -1227,8 +1206,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
         </button>
       </fieldset>
     </Section>;
-  }
-  return <div className="agent-profiles"><AgentsWorkspace snapshot={snapshot} host={host} onChanged={onChanged}/></div>;
+  return <div className="agent-profiles"><AgentsConsole snapshot={snapshot} host={host} onChanged={onChanged} location={location} models={models} policy={policyPanel}/></div>;
 }
 
 function CustomizeView({
@@ -1271,7 +1249,7 @@ function CustomizeView({
       error={snapshot.catalogErrors?.hooks} host={host} onChanged={onChanged} />;
   }
   if(view === "subagents") {
-    return <AgentsView snapshot={snapshot} view="subagents" host={host} onChanged={onChanged}/>;
+    return <AgentsView snapshot={snapshot} host={host} onChanged={onChanged}/>;
   }
 
   const registries: Record<CatalogRegistryKind, SettingsCatalogItem[]> = {
@@ -2223,12 +2201,13 @@ function renderUnit(
   hasSecurityView: boolean,
   renderPluginDetail?: ProviderPluginDetailRenderer,
   initialPluginKey?: string,
+  agentsLocation?: AgentsLocation,
 ) {
   switch (unit) {
     case "general":
       return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} hasSecurityView={hasSecurityView} />;
     case "agents":
-      return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
+      return <AgentsView snapshot={snapshot} host={host} onChanged={onChanged} location={agentsLocation} />;
     case "customize":
       return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} renderPluginDetail={renderPluginDetail} initialPluginKey={initialPluginKey} />;
     case "design":
@@ -2265,6 +2244,7 @@ export function SettingsProductPage({
   renderCustomView,
   renderPluginDetail,
   initialPluginKey,
+  agentsLocation,
 }: {
   manifest: SettingsManifest;
   host: SettingsHost;
@@ -2276,6 +2256,8 @@ export function SettingsProductPage({
   /** Render the host's existing provider-specific management surface in its plugin detail. */
   renderPluginDetail?: ProviderPluginDetailRenderer;
   initialPluginKey?: string;
+  /** Lets the host router own Agents URLs so deep links and back/forward work. */
+  agentsLocation?: AgentsLocation;
 }) {
   const unit = manifest.units.find((candidate) => candidate.id === unitId) ?? manifest.units[0];
   const defaultView = unit?.views?.[0]?.id ?? "";
@@ -2341,8 +2323,9 @@ export function SettingsProductPage({
   return (
     <div className="h-full overflow-y-auto">
       <div className={cx("w-full px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-5", ["keys", "operations", "runtime", "storage", "codebase", "customize"].includes(unit.id) ? "max-w-none" : "mx-auto max-w-[1180px]")}>
-        <PageHeader unit={unit} />
-        <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
+        {/* Agents renders its own title, tabs and breadcrumbs from the URL. */}
+        {unit.id === "agents" ? null : <><PageHeader unit={unit} />
+        <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} /></>}
         <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
           {customView && unit.id === "general" ? (
             <button
@@ -2356,7 +2339,7 @@ export function SettingsProductPage({
           ) : null}
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false, renderPluginDetail, initialPluginKey))}
+          }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false, renderPluginDetail, initialPluginKey, agentsLocation))}
         </div>
       </div>
     </div>
@@ -2368,3 +2351,5 @@ export { SettingsAccountPanel } from "./account";
 export { SettingsDesignSpecSheet } from "./design-spec";
 
 export { BrandPluginWorkspace } from "./brand-workspace";
+
+export type { AgentsLocation };

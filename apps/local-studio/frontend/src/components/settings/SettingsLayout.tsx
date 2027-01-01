@@ -18,7 +18,8 @@ export function SettingsLayout() {
       manifest={localStudioSettingsManifest}
       activeUnit={activeUnit}
       onNavigate={(unit: SettingsUnitId) => {
-        if (unit === activeUnit) return;
+        // Clicking the active unit from one of its deeper pages returns to its root.
+        if (unit === activeUnit && segments.length <= 3) return;
         void navigate({
           to: "/admin/settings/$unit",
           params: { unit },

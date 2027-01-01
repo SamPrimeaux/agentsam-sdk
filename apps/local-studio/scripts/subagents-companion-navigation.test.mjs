@@ -16,10 +16,10 @@ test('Agents and Subagents share the inline companion picker and live Side Stage
 
   assert.match(manifest, /\{ id: "subagents", label: "Subagents" \}/);
   assert.doesNotMatch(manifest, /\{ id: "companions", label: "Companions" \}/);
-  const directory = read('packages/agentsam-settings/src/frontend/agents/agent-directory.tsx');
-  assert.match(settings, /<AgentsWorkspace snapshot=\{snapshot\}/);
-  assert.match(directory, /onClick=\{\(\) => onOpen\(agent\)\}/);
-  assert.match(directory, /New agent/);
+  const directory = read('packages/agentsam-settings/src/frontend/agents/registry.tsx');
+  assert.match(settings, /<AgentsConsole snapshot=\{snapshot\}/);
+  assert.match(directory, /onOpen=\{\(\) => onOpen\(agent\)\}/);
+  assert.match(directory, /Create agent/);
   assert.match(manifest, /\{ id: "agents", label: "Agents" \}/);
   assert.match(identity, /agent-companion-picker/);
   assert.match(identity, /changeAppearance\(\{companionId:c.id,avatarDataUrl:null\}\)/);

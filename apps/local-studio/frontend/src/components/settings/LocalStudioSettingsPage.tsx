@@ -2,7 +2,7 @@ import { SecurityIdentitySettings } from "./SecurityIdentitySettings";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import "@inneranimalmedia/agentsam-settings/frontend/styles.css";
 import { useCallback, useEffect } from "react";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import "@inneranimalmedia/agentsam-workbench/widgets/widgets.css";
 import { toast } from "sonner";
 import { SettingsProductPage, type SettingsUnitId } from "@inneranimalmedia/agentsam-settings";
@@ -39,6 +39,8 @@ export function LocalStudioSettingsPage({
 }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const href = useRouterState({ select: (state) => state.location.href });
+  const router = useRouter();
   const requestedView = unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
   const settingsHost = localStudioSettingsHost;
   // Drop a scanned code from the address once it is in use.
@@ -110,6 +112,7 @@ export function LocalStudioSettingsPage({
       unitId={unitId}
       requestedView={requestedView}
       initialPluginKey={initialPluginKey}
+      agentsLocation={embedded ? undefined : { href, navigate: (next) => router.history.push(next) }}
       renderPluginDetail={(plugin, onChanged) => plugin.providerKey === "github"
         ? <GitHubAppSettingsPage embedded connectionId={plugin.connectionRef} onUpdated={onChanged} /> : null}
       onViewChange={(view) => {

@@ -578,6 +578,19 @@ export type SettingsNotificationProfileUpdate = {
   events: Array<{ id: string; enabled: boolean }>;
 };
 
+export type SettingsAgentEnvironment = {
+  id: string; name: string; kind: string; platform?: string; runtime?: string; transport?: string; isDefault?: boolean;
+};
+
+/** Safe projection of a recorded agent run. */
+export type SettingsAgentSession = {
+  id: string; status: string; modelKey?: string; surface?: string; sourceClient?: string;
+  createdAt?: number; startedAt?: number; completedAt?: number; errorMessage?: string;
+  modelCallCount?: number; toolCallCount?: number; inputTokens?: number; outputTokens?: number; costUsd?: number;
+};
+
+export type SettingsAgentSessionEvent = { id: string; eventType: string; label?: string; detail?: string | null; createdAt?: number };
+
 export type SettingsSnapshot = {
   /** Test-only fixture discriminator. Live Local Studio snapshots omit it. */
   fixtureName?: string;
@@ -592,6 +605,8 @@ export type SettingsSnapshot = {
     repositories: {id:string;provider:string;owner:string|null;name:string;fullName:string|null;defaultBranch:string|null}[];
   };
   agentTemplates?: SettingsAgent[];
+  /** Undefined means the host could not read them; an empty list is a verified none. */
+  agentEnvironments?: SettingsAgentEnvironment[];
   agentPolicy?: SettingsAgentPolicy | null;
   agentError?: string | null;
   models: SettingsModel[];
@@ -751,6 +766,9 @@ export interface SettingsHost {
   /** Host generates a fresh provider session after checking account ownership. */
   openBillingPortal?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;
+  listAgentSessions?(): Promise<SettingsAgentSession[]>;
+  getAgentSession?(id: string): Promise<SettingsAgentSession>;
+  listAgentSessionEvents?(id: string): Promise<SettingsAgentSessionEvent[]>;
   listAgentCompanions?(): SettingsAgentCompanion[];
   /** Opens the existing companion library in the context of this agent profile. */
   loadAgentIdentity?(agentId:string): Promise<SettingsAgentIdentity>;
