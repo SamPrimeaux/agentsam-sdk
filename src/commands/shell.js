@@ -1657,12 +1657,28 @@ export async function runShell(argv = [], options = {}) {
     // grants apply only to non-hosted runs; owner identity never implies consent.
     // Hosted ACP side effects require separate, run-bound authorization.
     if (json) state.write = () => {};
-    const result = await runInteractiveModelTurn(prompt, state);
+    state.standaloneExec = !requestedSessionId && !state.acpRunId;
+    let result;
+    let spendRoot;
+    try {
+      result = await runInteractiveModelTurn(prompt, state);
+    } catch (error) {
+      try {
+        await state.finishStandaloneSpendRoot?.('failed', error?.code || 'exec_failed');
+      } catch (completionError) {
+        throw new AggregateError([error, completionError],
+          `exec_failed_and_spend_root_completion_unverified:${state.hostedSpendRunId || 'unknown'}`, { cause: error });
+      }
+      throw error;
+    }
+    spendRoot = await state.finishStandaloneSpendRoot?.(result?.ok === false || result?.status === 'failed' ? 'failed' : 'completed',
+      result?.ok === false || result?.status === 'failed' ? 'exec_failed' : undefined);
     if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw processError('acp_agent_result_missing', { command: 'agentsam shell' });
     const payload = {
       schema: 'agentsam.exec.v1',
       ...(state.session ? { session_id: state.session.id } : {}),
       ...(state.acpRunId ? { run_id: state.acpRunId, account_id: expectedAccount } : {}),
+      ...(spendRoot ? { spend_root_id: spendRoot.id, spend_root_status: spendRoot.status } : {}),
       ok: result?.ok !== false && result?.status !== 'failed',
       status: result?.status || 'turn_completed',
       cwd: state.cwd,

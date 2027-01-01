@@ -226,6 +226,17 @@ test('a client-driven session root is running, never queued, spawns children, an
   const done = await client.complete(session.run_id, { status: 'completed' });
   assert.equal(done.status, 'completed');
   assert.equal((await client.complete(session.run_id, {})).status, 'completed', 'completion is idempotent');
+  assert.equal((await client.complete(session.run_id, {status:'failed'})).status,'completed');
+  const terminalEvents=(await client.events(session.run_id)).filter(e=>['run.completed','run.failed'].includes(e.eventType ?? e.event_type));
+  assert.equal(terminalEvents.length,1);
+  const retry = await client.start({ client_driven:true, objective:'Atomic completion failure' });
+  db.exec("CREATE TRIGGER fail_client_completion BEFORE UPDATE OF status ON agentsam_agent_run WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT,'injected completion failure'); END;");
+  await assert.rejects(client.complete(retry.run_id,{status:'completed'}));
+  assert.equal((await client.getRun(retry.run_id)).status,'running');
+  assert.equal((await client.events(retry.run_id)).filter(e=>(e.eventType ?? e.event_type)==='run.completed').length,0);
+  db.exec('DROP TRIGGER fail_client_completion');
+  assert.equal((await client.complete(retry.run_id,{status:'completed'})).status,'completed');
+
 
   const queuedRoot = await client.start({ objective: 'A normal queued run' });
   await assert.rejects(client.complete(queuedRoot.run_id, {}), (error) => error.code === 'run_not_client_driven');

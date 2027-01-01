@@ -21,6 +21,27 @@ export async function createCliSpendController(state, { authorityLoader = resolv
     return result?.ok === true ? result.model || null : null;
   };
   const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
+  // Only a newly-started standalone exec owns its root's completion. Interactive
+  // and explicitly resumed sessions keep their existing spend root; hosted ACP
+  // execution is finalized by its queue owner, never by the CLI.
+  if (state.standaloneExec && !state.acpRunId) {
+    state.finishStandaloneSpendRoot = async (status, errorCode) => {
+      const id = state.hostedSpendRunId;
+      if (!id) return null;
+      const run = await client.getRun(id);
+      if (!run || run.id !== id || (accountId && run.accountId !== accountId)) {
+        throw new Error('spend_root_completion_unverified:' + id);
+      }
+      if (TERMINAL.has(run.status) || run.status === 'awaiting_approval' || run.status === 'waiting_child') return run;
+      if (run.status !== 'running') throw new Error('spend_root_completion_unverified:' + id);
+      const done = await client.complete(id, { status, ...(errorCode ? { error_code: errorCode } : {}) });
+      if (!done || done.id !== id || !TERMINAL.has(done.status) || (accountId && done.accountId !== accountId)) {
+        throw new Error('spend_root_completion_unverified:' + id);
+      }
+      return done;
+    };
+  }
+
   // One hosted client-driven run is this interactive session's spend root, so a
   // cap means the same thing on any machine, and any ACP child agents spawned
   // under it share the same ledger. A caller already running under an ACP run
@@ -38,7 +59,7 @@ export async function createCliSpendController(state, { authorityLoader = resolv
     }
     let started;
     try {
-      started = await client.start({ client_driven: true, source_client: 'agentsam-cli', surface: 'cli', mode: 'agent', objective: 'Interactive AgentSam CLI session' });
+      started = await client.start({ client_driven: true, source_client: 'agentsam-cli', surface: 'cli', mode: 'agent', objective: state.standaloneExec ? 'Standalone AgentSam CLI execution' : 'Interactive AgentSam CLI session' });
     } catch (error) {
       throw new Error(`spend_hosted_session_unavailable:${error?.code || error?.message || 'unknown'}`);
     }

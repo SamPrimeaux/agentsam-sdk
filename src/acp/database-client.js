@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { appendAgentRunEvent, recordAgentRunTimeout, spawnChildRun, requestAgentApproval, getAgentApproval, listAgentApprovals, decideAgentApproval } from './dependencies.js';
 import { createRootRun } from './runs.js';
 
@@ -185,16 +186,28 @@ export class DatabaseAgentControlClient {
     }
     const status = clean(input.status) === 'failed' ? 'failed' : 'completed';
     const errorCode = status === 'failed' ? (clean(input.error_code ?? input.errorCode) || 'session_failed') : null;
-    await this.database.prepare('UPDATE agentsam_agent_run SET status=?, error_code=?, completed_at_unix=unixepoch(), updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND status=?')
-      .bind(status, errorCode, id, row.account_id, 'running').run();
-    await appendAgentRunEvent(this.database, {
-      runId: id,
-      eventType: status === 'failed' ? 'run.failed' : 'run.completed',
-      phase: 'finalize',
-      label: status === 'failed' ? 'Client-driven session failed' : 'Client-driven session completed',
-      evidence: { client_driven: true, ...(errorCode ? { error_code: errorCode } : {}) },
-      dedupeKey: `root:${id}:${status}`,
-    });
+    const eventId = `evt_${randomUUID()}`;
+    // The cron sweeper and caller may race. The transaction's status predicate
+    // decides the winner; the loser must not append a contradictory receipt.
+    await this.database.batch([
+      this.database.prepare(`
+        INSERT INTO agentsam_agent_run_event
+          (event_id,run_id,parent_run_id,seq,event_type,phase,label,source_kind,source_name,evidence_json,dedupe_key,created_at_unix)
+        SELECT ?,r.id,r.parent_run_id,
+          MAX(r.event_seq,COALESCE((SELECT MAX(e.seq) FROM agentsam_agent_run_event e WHERE e.run_id=r.id),-1))+1,
+          ?,'finalize',?,'sam','agent-control-plane',?,?,unixepoch()
+        FROM agentsam_agent_run r WHERE r.id=? AND r.account_id=? AND r.status='running'
+      `).bind(eventId, status === 'failed' ? 'run.failed' : 'run.completed',
+        status === 'failed' ? 'Client-driven session failed' : 'Client-driven session completed',
+        JSON.stringify({ client_driven: true, ...(errorCode ? { error_code: errorCode } : {}) }),
+        `root:${id}:${status}`, id, row.account_id),
+      this.database.prepare(`
+        UPDATE agentsam_agent_run SET status=?,error_code=?,completed_at_unix=unixepoch(),updated_at_unix=unixepoch(),
+          event_seq=(SELECT seq FROM agentsam_agent_run_event WHERE event_id=?)
+        WHERE id=? AND account_id=? AND status='running'
+          AND EXISTS (SELECT 1 FROM agentsam_agent_run_event WHERE event_id=? AND run_id=?)
+      `).bind(status,errorCode,eventId,id,row.account_id,eventId,id),
+    ]);
     return mapRun(await readRunRow(this.database, this.accountId, id));
   }
 

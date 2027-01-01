@@ -100,3 +100,45 @@ test('observed provider usage is recorded against its reservation on the hosted 
   assert.equal(failure.recorded, false, 'a recording failure is reported, never thrown into the model call');
   assert.match(failure.reason, /boom/);
 });
+
+test('a standalone exec completes only its own hosted root and reports verified status', async () => {
+  const client = fakeClient({ runs: {
+    arun_session_1: { id: 'arun_session_1', accountId: 'acct_1', status: 'running' },
+  } });
+  client.complete = async (id, input) => {
+    client.calls.push(['complete', id, input]);
+    return { id, accountId: 'acct_1', status: input.status };
+  };
+  const shellState = state({ standaloneExec: true });
+  await admit(await createCliSpendController(shellState, deps(client)));
+  const root = await shellState.finishStandaloneSpendRoot('completed');
+  assert.equal(root.status, 'completed');
+  assert.deepEqual(client.calls.at(-1), ['complete', 'arun_session_1', {status:'completed'}]);
+});
+
+test('standalone failure closes execution without releasing spend; pending or foreign roots cannot be completed', async () => {
+  const runs = { arun_session_1: { id:'arun_session_1', accountId:'acct_1', status:'running' } };
+  const client = fakeClient({runs});
+  client.complete = async (id,input) => {
+    client.calls.push(['complete',id,input]);
+    return {id,accountId:'acct_1',status:input.status};
+  };
+  const owner = state({standaloneExec:true});
+  await admit(await createCliSpendController(owner,deps(client)));
+  await owner.finishStandaloneSpendRoot('failed','provider_failure');
+  assert.deepEqual(client.calls.at(-1), ['complete','arun_session_1',{status:'failed',error_code:'provider_failure'}]);
+  const pending = state({standaloneExec:true});
+  await admit(await createCliSpendController(pending,deps(client)));
+  runs.arun_session_1.status='waiting_child';
+  assert.equal((await pending.finishStandaloneSpendRoot('completed')).status,'waiting_child');
+  const completes=client.calls.filter(c=>c[0]==='complete').length;
+  runs.arun_session_1.accountId='acct_other';
+  await assert.rejects(pending.finishStandaloneSpendRoot('completed'), /spend_root_completion_unverified/);
+  assert.equal(client.calls.filter(c=>c[0]==='complete').length,completes);
+  const hosted = state({standaloneExec:true, acpRunId:'arun_parent'});
+  await createCliSpendController(hosted,deps(client));
+  assert.equal(hosted.finishStandaloneSpendRoot,undefined);
+  const interactive = state();
+  await createCliSpendController(interactive,deps(client));
+  assert.equal(interactive.finishStandaloneSpendRoot,undefined);
+});
