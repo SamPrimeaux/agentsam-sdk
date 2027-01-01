@@ -1,7 +1,9 @@
 import { Banner, Box, FullPageView } from '@stripe/ui-extension-sdk/ui';
 import { Tab, Tabs } from '@stripe/ui-extension-sdk/ui/next';
 import { useNavigation } from '@stripe/ui-extension-sdk/navigation';
+import type { AgentClient } from '../data/agent';
 import type { Source } from '../data/source';
+import { AgentSamPanel } from './AgentSamPanel';
 import { CustomersList, DisputesList, PaymentsList, PayoutsList } from './Lists';
 import { Overview } from './Overview';
 
@@ -13,9 +15,9 @@ const TABS = [
   ['payouts', 'Payouts', PayoutsList],
 ] as const;
 
-export function Home({ source, tabId }: { source: Source; tabId?: string }) {
+export function Home({ source, agent, tabId }: { source: Source; agent: AgentClient | null; tabId?: string }) {
   const { navigateToAppRoute } = useNavigation();
-  const current = TABS.some(([id]) => id === tabId) ? tabId! : 'overview';
+  const current = tabId === 'agentsam' || TABS.some(([id]) => id === tabId) ? tabId! : 'overview';
   return (
     <FullPageView>
       <Box css={{ stack: 'y', gap: 'medium' }}>
@@ -26,6 +28,9 @@ export function Home({ source, tabId }: { source: Source; tabId?: string }) {
               <Content source={source} />
             </Tab>
           ))}
+          <Tab key="agentsam" id="agentsam" label="AgentSam">
+            <AgentSamPanel source={source} agent={agent} />
+          </Tab>
         </Tabs>
       </Box>
     </FullPageView>

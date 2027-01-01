@@ -41,6 +41,12 @@ function verifiedCurrency(value: unknown): string | null {
   const text = stringOrNull(value)?.toUpperCase();
   return text && /^[A-Z]{3}$/.test(text) ? text : null;
 }
+export type SettingsCredits = {
+  balanceCents: number;
+  credits: number;
+  checkoutEnabled: boolean;
+  appLinkingEnabled: boolean;
+};
 /** Provider invoice URLs are hyperlinks, never iframe or script sources. */
 export function safeBillingUrl(value: string | null | undefined): string | null {
   if (!value) return null;

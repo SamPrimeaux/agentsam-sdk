@@ -2034,7 +2034,7 @@ function StorageView({ snapshot, host, onChanged }: {
 function UsageView({ snapshot, host }: { snapshot: SettingsSnapshot; host: SettingsHost }) {
   return (
     <>
-      <SettingsPlansPanel />
+      <SettingsPlansPanel host={host} />
       <SettingsBillingPanel host={host} />
       <SettingsUsageAnalytics usage={snapshot.usage} />
       <Section title="Measured platform usage" description="Usage estimates are separate from invoiced charges.">

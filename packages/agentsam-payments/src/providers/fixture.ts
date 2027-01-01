@@ -2,6 +2,8 @@ import {
   PaymentError,
   type Customer,
   type Dispute,
+  type DisputeDetail,
+  type DisputeEvidence,
   type ListQuery,
   type Page,
   type Payment,
@@ -10,6 +12,7 @@ import {
   type Payout,
   type Refund,
 } from '../types.js';
+import { canRespond, checkEvidence } from './evidence-checks.js';
 import { checkRefund } from './refund-checks.js';
 
 // Invented sample data (example.com only) so the UI works without any keys.
@@ -82,6 +85,13 @@ export function createFixtureProvider(now: number = Math.floor(Date.now() / 1000
     return row;
   };
 
+  const evidenceById = new Map<string, { evidence: DisputeEvidence; submissionCount: number }>();
+  const disputeDetail = (id: string): DisputeDetail => {
+    const row = find(disputes, id);
+    const saved = evidenceById.get(id) ?? { evidence: {}, submissionCount: 0 };
+    return { ...row, evidence: { ...saved.evidence }, submissionCount: saved.submissionCount, canRespond: canRespond(row.status, row.evidenceDueBy, now) };
+  };
+
   return {
     id: 'sample',
     async listPayments(query) {
@@ -104,6 +114,14 @@ export function createFixtureProvider(now: number = Math.floor(Date.now() / 1000
     listCustomers: async (query) => paginate(customers, query),
     getCustomer: async (id) => find(customers, id),
     listDisputes: async (query) => paginate(disputes, query),
+    getDispute: async (id) => disputeDetail(id),
+    async saveDisputeEvidence(id, evidence, { submit }) {
+      const current = disputeDetail(id);
+      const clean = checkEvidence(current, evidence, submit);
+      evidenceById.set(id, { evidence: { ...current.evidence, ...clean }, submissionCount: current.submissionCount + (submit ? 1 : 0) });
+      if (submit) find(disputes, id).status = 'under_review';
+      return disputeDetail(id);
+    },
     listPayouts: async (query) => paginate(payouts, query),
     getBalance: async () => ({ available: [{ amount: 184_220, currency: 'usd' }], pending: [{ amount: 36_400, currency: 'usd' }] }),
   };

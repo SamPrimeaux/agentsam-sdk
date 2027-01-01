@@ -10,7 +10,7 @@ export default function Settings(context: ExtensionContextValue) {
       <Box css={{ stack: 'y', gap: 'medium' }}>
         <Field label="Data" value={source.isSample ? 'Sample data' : 'Your account'} />
         <Box css={{ color: 'secondary' }}>
-          AgentSam Payments reads payments, customers, disputes, payouts and your balance. It changes something only when you confirm a refund.
+          AgentSam Payments reads payments, customers, disputes, payouts and your balance. It changes something only when you confirm a refund or save dispute evidence. Questions to AgentSam share totals and statuses, never customer details.
         </Box>
       </Box>
     </SettingsView>

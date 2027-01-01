@@ -2,6 +2,9 @@ import {
   PaymentError,
   type Customer,
   type Dispute,
+  type DisputeDetail,
+  type DisputeEvidence,
+  EVIDENCE_FIELDS,
   type ListQuery,
   type Page,
   type Payment,
@@ -9,6 +12,7 @@ import {
   type PaymentStatus,
   type Payout,
 } from '../types.js';
+import { canRespond, checkEvidence } from './evidence-checks.js';
 import { checkRefund } from './refund-checks.js';
 
 // The slice of the official `stripe` client this adapter uses. Pass a real
@@ -19,7 +23,7 @@ type List = PromiseLike<{ data: any[]; has_more: boolean }>;
 export interface StripeClient {
   charges: { list(params: any): List; retrieve(id: string): PromiseLike<any> };
   customers: { list(params: any): List; retrieve(id: string): PromiseLike<any> };
-  disputes: { list(params: any): List };
+  disputes: { list(params: any): List; retrieve(id: string): PromiseLike<any>; update(id: string, params: any): PromiseLike<any> };
   payouts: { list(params: any): List };
   balance: { retrieve(): PromiseLike<{ available: any[]; pending: any[] }> };
   refunds: { create(params: any, options: any): PromiseLike<any> };
@@ -83,6 +87,18 @@ const dispute = (d: any): Dispute => ({
   evidenceDueBy: d.evidence_details?.due_by ?? null,
 });
 
+const disputeDetail = (d: any): DisputeDetail => {
+  const evidence: DisputeEvidence = {};
+  for (const field of EVIDENCE_FIELDS) if (typeof d.evidence?.[field] === 'string') evidence[field] = d.evidence[field];
+  const base = dispute(d);
+  return {
+    ...base,
+    evidence,
+    submissionCount: d.evidence_details?.submission_count ?? 0,
+    canRespond: canRespond(base.status, base.evidenceDueBy),
+  };
+};
+
 const payout = (p: any): Payout => ({ id: p.id, amount: p.amount, currency: p.currency, status: p.status, arrivalDate: p.arrival_date });
 
 export function createStripeProvider(client: StripeClient): PaymentProvider {
@@ -109,6 +125,13 @@ export function createStripeProvider(client: StripeClient): PaymentProvider {
       return customer(found);
     },
     listDisputes: (query) => page(client.disputes.list(params({ ...query, customerId: undefined })), dispute),
+    getDispute: async (id) => disputeDetail(await client.disputes.retrieve(id)),
+    async saveDisputeEvidence(id, evidence, { submit }) {
+      // Read first: a dispute that was answered elsewhere must not be answered twice.
+      const current = disputeDetail(await client.disputes.retrieve(id));
+      const clean = checkEvidence(current, evidence, submit);
+      return disputeDetail(await client.disputes.update(id, { evidence: clean, submit }));
+    },
     listPayouts: (query) => page(client.payouts.list(params({ ...query, customerId: undefined })), payout),
     async getBalance() {
       const balance = await client.balance.retrieve();

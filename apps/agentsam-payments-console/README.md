@@ -1,7 +1,7 @@
 # AgentSam Payments (Stripe Dashboard app)
 
 Full-page Stripe app: overview, payments, payment detail with refunds, customers,
-disputes, payouts. Data access comes from `packages/agentsam-payments`.
+disputes with evidence submission, payouts, and an AgentSam tab. Data access comes from `packages/agentsam-payments`.
 
 ## Run it
 
@@ -26,5 +26,13 @@ when releasing to real users.
 - Preview every screen in the Dashboard. Tests render components but do not show layout.
 - Replace the placeholder icon if wanted.
 - Add the support, privacy and listing details Stripe's review asks for.
-- Dispute evidence submission and payment search are not built.
+- Payment search and file uploads as dispute evidence are not built.
 - Payments filter applies to the rows already loaded.
+
+## AgentSam tab
+
+`constants.AGENTSAM_API` and the matching `connect-src` entry name the backend;
+change both to use your own. The app's signing secret exists after the first
+`stripe apps upload` and must be set on the backend as
+`STRIPE_APP_SIGNING_SECRET`. A user connects by creating a code in AgentSam
+(Settings, Usage) and pasting it into the tab.

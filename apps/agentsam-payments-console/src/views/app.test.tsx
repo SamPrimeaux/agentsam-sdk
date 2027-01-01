@@ -1,7 +1,10 @@
 import { getMockContextProps, render } from '@stripe/ui-extension-sdk/testing';
-import { DataTable, DetailPage, FocusView, OverviewPage, TextField } from '@stripe/ui-extension-sdk/ui';
+import { DataTable, DetailPage, FocusView, OverviewPage, TextArea, TextField } from '@stripe/ui-extension-sdk/ui';
 import { createFixtureProvider } from '@inneranimalmedia/agentsam-payments';
 import type { Source } from '../data/source';
+import type { AgentClient } from '../data/agent';
+import { AgentSamPanel, buildSummary } from '../pages/AgentSamPanel';
+import { DisputeDetail } from '../pages/DisputeDetail';
 import { getSource } from '../data/source';
 import { PaymentDetail } from '../pages/Details';
 import { PaymentsList } from '../pages/Lists';
@@ -88,4 +91,50 @@ it('does not refund twice when the reply to the first attempt is lost', async ()
   await press(); // confirm: applied, reply lost
   await press(); // retry the same review
   expect((await provider.getPayment(target.id)).amountRefunded).toBe(100);
+});
+
+function within(node: any, type: string): any[] {
+  if (!node || typeof node !== 'object') return [];
+  return [...(node.type === type ? [node] : []), ...(node.children ?? []).flatMap((child: unknown) => within(child, type))];
+}
+
+it('asks before submitting dispute evidence, and drafts do not submit', async () => {
+  const provider = createFixtureProvider();
+  const calls: boolean[] = [];
+  const spied: Source = {
+    ...source,
+    provider: { ...provider, saveDisputeEvidence: (id, evidence, options) => { calls.push(options.submit); return provider.saveDisputeEvidence(id, evidence, options); } },
+  };
+  const [open] = (await provider.listDisputes()).items;
+  const { wrapper, update } = await mount(<DisputeDetail source={spied} id={open!.id} />);
+  // Column contents are remote fragments, not part of the searchable tree.
+  const column = () => wrapper.find(DetailPage)!.props as any;
+  (within(column().primaryColumn, 'TextArea')[0] as any).props.onChange({ target: { value: 'Delivered.' } });
+  await update();
+  await (within(column().primaryColumn, 'Button')[0] as any).props.onPress();
+  await settle();
+  await update();
+  expect(calls).toEqual([false]);
+  expect(wrapper.find(FocusView)!.props.shown).toBe(false);
+  (wrapper.find(DetailPage)!.props as any).actions[0].onPress();
+  await update();
+  expect(wrapper.find(FocusView)!.props.shown).toBe(true);
+  await (wrapper.find(FocusView)!.props as any).primaryAction.children[0].props.onPress();
+  await settle();
+  await update();
+  expect(calls).toEqual([false, true]);
+  expect(wrapper.find(DetailPage)!.props.actions).toHaveLength(0);
+});
+
+it('sends AgentSam no customer details', async () => {
+  const summary = JSON.stringify(await buildSummary(source));
+  expect(summary).not.toMatch(/example\.com|Avery|4242|cus_|ch_|dp_/);
+  expect(summary.length).toBeLessThan(6000);
+});
+
+it('asks for a link code until the account is connected', async () => {
+  const agent: AgentClient = { status: async () => ({ linked: false }), link: jest.fn(), unlink: jest.fn(), ask: jest.fn() };
+  const { wrapper } = await mount(<AgentSamPanel source={source} agent={agent} />);
+  expect(wrapper.find(TextField)!.props.label).toBe('Link code');
+  expect(wrapper.find(TextArea)).toBeNull();
 });

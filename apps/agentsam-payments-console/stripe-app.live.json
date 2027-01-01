@@ -1,4 +1,7 @@
 {
   "extends": "stripe-app.json",
-  "constants": { "DATA_SOURCE": "live" }
+  "constants": {
+    "DATA_SOURCE": "live",
+    "AGENTSAM_API": "https://agentsam.inneranimalmedia.com/api/stripe-app"
+  }
 }

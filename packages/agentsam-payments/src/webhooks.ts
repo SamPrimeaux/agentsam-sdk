@@ -17,13 +17,14 @@ export interface StripeEvent {
   data: { object: Record<string, any> };
 }
 
-export async function verifyStripeEvent(
+/** Signature and age check only. Stripe App requests use the same scheme as webhooks. */
+export async function verifyStripeSignature(
   rawBody: string,
   signatureHeader: string | null,
   secret: string,
   options: { toleranceSeconds?: number; now?: number } = {},
-): Promise<StripeEvent | null> {
-  if (!secret || !signatureHeader) return null;
+): Promise<boolean> {
+  if (!secret || !signatureHeader) return false;
   let timestamp = '';
   const signatures: string[] = [];
   for (const part of signatureHeader.split(',')) {
@@ -32,11 +33,20 @@ export async function verifyStripeEvent(
     if (key === 'v1') signatures.push(value);
   }
   const now = options.now ?? Math.floor(Date.now() / 1000);
-  if (!/^\d+$/.test(timestamp) || Math.abs(now - Number(timestamp)) > (options.toleranceSeconds ?? 300)) return null;
+  if (!/^\d+$/.test(timestamp) || Math.abs(now - Number(timestamp)) > (options.toleranceSeconds ?? 300)) return false;
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${rawBody}`));
   const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  if (!signatures.some((s) => safeEqual(s, expected))) return null;
+  return signatures.some((s) => safeEqual(s, expected));
+}
+
+export async function verifyStripeEvent(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string,
+  options: { toleranceSeconds?: number; now?: number } = {},
+): Promise<StripeEvent | null> {
+  if (!(await verifyStripeSignature(rawBody, signatureHeader, secret, options))) return null;
   try {
     const event = JSON.parse(rawBody) as StripeEvent;
     return typeof event?.id === 'string' && typeof event.type === 'string' && event.data?.object ? event : null;

@@ -89,10 +89,7 @@ export function DisputesList({ source }: { source: Source }) {
           status: sentence(d.status),
           due: d.evidenceDueBy ? formatDate(d.evidenceDueBy) : '—',
         }))}
-        onRowClick={(item) => {
-          const dispute = disputes.find((d) => d.id === item.id);
-          if (dispute?.paymentId) navigateToAppRoute({ key: 'payment', params: { id: dispute.paymentId } });
-        }}
+        onRowClick={(item) => navigateToAppRoute({ key: 'dispute', params: { id: item.id } })}
         emptyMessage="No disputes."
       />
       <More pages={pages} />

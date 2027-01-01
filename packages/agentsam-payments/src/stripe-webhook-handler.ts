@@ -6,20 +6,31 @@ import { verifyStripeEvent, type StripeEvent } from './webhooks.js';
  *   metadata.agentsam_account_id, metadata.agentsam_credit_cents
  *   payment_intent_data.metadata.agentsam_account_id
  */
-async function apply(event: StripeEvent, db: Database): Promise<void> {
+/** Events this handler acts on; subscribe the Stripe webhook endpoint to exactly these. */
+export const STRIPE_WEBHOOK_EVENTS = [
+  'checkout.session.completed',
+  'checkout.session.async_payment_succeeded',
+  'charge.refunded',
+  'charge.dispute.created',
+  'charge.dispute.closed',
+] as const;
+
+type Outcome = 'processed' | 'ignored';
+
+async function apply(event: StripeEvent, db: Database): Promise<Outcome> {
   // Connected accounts control their own metadata; it can never mint credits.
-  if (event.account) return;
+  if (event.account) return 'ignored';
   const ledger = createCreditLedger(db);
   const object = event.data.object;
   const paymentId = typeof object.payment_intent === 'string' ? object.payment_intent : null;
-  if (!paymentId) return;
+  if (!paymentId) return 'ignored';
 
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const account = object.metadata?.agentsam_account_id;
     const cents = Number(object.metadata?.agentsam_credit_cents);
-    if (object.payment_status !== 'paid' || !account || !Number.isSafeInteger(cents) || cents <= 0) return;
+    if (object.payment_status !== 'paid' || !account || !Number.isSafeInteger(cents) || cents <= 0) return 'ignored';
     await ledger.grantPurchase(account, paymentId, cents);
-    return;
+    return 'processed';
   }
 
   if (event.type === 'charge.refunded') {
@@ -28,39 +39,64 @@ async function apply(event: StripeEvent, db: Database): Promise<void> {
       throw new Error('refund_before_purchase');
     }
     if (object.amount_refunded > 0) await ledger.reverseRefund(paymentId, object.amount_refunded, object.amount);
-    return;
+    return 'processed';
   }
 
   if (event.type === 'charge.dispute.created') {
-    await ledger.reverseRefund(paymentId, 1, 1);
+    await ledger.reverseDispute(paymentId, object.id);
+    return 'processed';
   }
+
+  if (event.type === 'charge.dispute.closed' && object.status === 'won') {
+    await ledger.restoreDispute(object.id);
+    return 'processed';
+  }
+  return 'ignored';
 }
 
 export async function handleStripeWebhook(request: Request, env: { secret: string | undefined; db: Database }): Promise<Response> {
   if (!env.secret) return Response.json({ error: 'webhook_not_configured' }, { status: 503 });
+  if (request.method !== 'POST') return Response.json({ error: 'method_not_allowed' }, { status: 405 });
   const raw = await request.text();
   const event = await verifyStripeEvent(raw, request.headers.get('stripe-signature'), env.secret);
   if (!event) return Response.json({ error: 'invalid_signature' }, { status: 400 });
 
+  // Identifiers only: the payload carries customer details that have no reason to be kept.
+  const object = event.data.object;
+  const account = !event.account && typeof object.metadata?.agentsam_account_id === 'string' ? object.metadata.agentsam_account_id : null;
   await env.db
-    .prepare("INSERT OR IGNORE INTO agentsam_payment_events (provider, event_id, event_type) VALUES ('stripe', ?, ?)")
-    .bind(event.id, event.type)
+    .prepare(
+      `INSERT OR IGNORE INTO agentsam_webhook_events
+         (account_id, provider, event_type, provider_event_id, provider_object_id, dedupe_key, signature_valid)
+       VALUES (?, 'stripe', ?, ?, ?, ?, 1)`,
+    )
+    .bind(account, event.type, event.id, typeof object.id === 'string' ? object.id : null, event.id)
     .run();
   const seen = await env.db
-    .prepare("SELECT processed_at FROM agentsam_payment_events WHERE provider = 'stripe' AND event_id = ?")
+    .prepare("SELECT status FROM agentsam_webhook_events WHERE provider = 'stripe' AND dedupe_key = ?")
     .bind(event.id)
-    .first<{ processed_at: number | null }>();
-  if (seen?.processed_at) return Response.json({ received: true, duplicate: true });
+    .first<{ status: string }>();
+  if (seen?.status === 'processed' || seen?.status === 'ignored') return Response.json({ received: true, duplicate: true });
 
+  const mark = (status: string, error: string | null) =>
+    env.db
+      .prepare(
+        `UPDATE agentsam_webhook_events
+            SET status = ?, error_code = ?, processed_at_unix = unixepoch(),
+                attempt_count = attempt_count + (CASE WHEN status = 'failed' THEN 1 ELSE 0 END)
+          WHERE provider = 'stripe' AND dedupe_key = ?`,
+      )
+      .bind(status, error, event.id)
+      .run();
+
+  let outcome: Outcome;
   try {
-    await apply(event, env.db);
+    outcome = await apply(event, env.db);
   } catch {
-    // Left unprocessed on purpose: the next delivery retries it.
+    // Marked failed, not done: the next delivery retries it.
+    await mark('failed', 'processing_failed');
     return Response.json({ error: 'processing_failed' }, { status: 500 });
   }
-  await env.db
-    .prepare("UPDATE agentsam_payment_events SET processed_at = unixepoch() WHERE provider = 'stripe' AND event_id = ?")
-    .bind(event.id)
-    .run();
+  await mark(outcome, null);
   return Response.json({ received: true });
 }

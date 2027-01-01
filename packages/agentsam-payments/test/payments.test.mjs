@@ -74,7 +74,7 @@ test('refunds reverse proportionally and converge when out of order', async () =
   await deliver(db, refunded('evt_r0', 500));
   assert.equal(await createCreditLedger(db).balance('acct_a'), 1000);
   await deliver(db, refunded('evt_r3', 2000));
-  await deliver(db, { id: 'evt_d', type: 'charge.dispute.created', data: { object: { payment_intent: 'pi_1' } } });
+  await deliver(db, { id: 'evt_d', type: 'charge.dispute.created', data: { object: { id: 'dp_1', payment_intent: 'pi_1' } } });
   assert.equal(await createCreditLedger(db).balance('acct_a'), 0);
 });
 
@@ -133,4 +133,64 @@ test('stripe adapter sends the idempotency key and refuses over-refunds before c
 test('health never claims connected without required scopes', () => {
   assert.equal(connectionHealth({ grant: { scopes: [] }, probe: { ok: true, checkedAt: 'now' } }).status, 'unknown');
   assert.equal(connectionHealth({ grant: { scopes: ['a'] }, requiredScopes: ['a'], probe: { ok: true, checkedAt: 'now' } }).status, 'connected');
+});
+
+test('a dispute holds the unrefunded credits and a win gives back exactly that', async () => {
+  const db = database();
+  const ledger = createCreditLedger(db);
+  const disputed = (id, type, status) => ({ id, type, data: { object: { id: 'dp_1', payment_intent: 'pi_1', status } } });
+  await deliver(db, completed('evt_1'));
+  await deliver(db, refunded('evt_r', 500));
+  await deliver(db, disputed('evt_d1', 'charge.dispute.created', 'needs_response'));
+  assert.equal(await ledger.balance('acct_a'), 0);
+  await deliver(db, disputed('evt_d2', 'charge.dispute.closed', 'won'));
+  await deliver(db, disputed('evt_d3', 'charge.dispute.closed', 'won'));
+  assert.equal(await ledger.balance('acct_a'), 1500);
+});
+
+test('the delivery log keeps identifiers only and retries failures', async () => {
+  const db = database();
+  await deliver(db, refunded('evt_early', 500));
+  const log = () => db.prepare('SELECT * FROM agentsam_webhook_events WHERE dedupe_key = ?').bind('evt_early').first();
+  assert.equal((await log()).status, 'failed');
+  await deliver(db, completed('evt_1'));
+  assert.equal((await deliver(db, refunded('evt_early', 500))).status, 200);
+  assert.equal((await log()).status, 'processed');
+  assert.equal((await log()).attempt_count, 2);
+  assert.ok(!JSON.stringify(await log()).includes('metadata'));
+});
+
+test('a reservation settles once and never gives back more than it took', async () => {
+  const ledger = createCreditLedger(database());
+  await ledger.grantPurchase('a', 'pi_1', 100);
+  await ledger.spend('a', 'ask_1', 10);
+  assert.equal(await ledger.settle('ask_1', 50), false);
+  assert.equal(await ledger.settle('ask_1', 3), true);
+  assert.equal(await ledger.settle('ask_1', 0), false);
+  assert.equal(await ledger.balance('a'), 97);
+});
+
+test('evidence saves as a draft, submits once and then locks', async () => {
+  const provider = createFixtureProvider();
+  const [open] = (await provider.listDisputes()).items;
+  await assert.rejects(provider.saveDisputeEvidence(open.id, {}, { submit: true }), /Add evidence/);
+  const draft = await provider.saveDisputeEvidence(open.id, { uncategorized_text: '  Delivered.  ' }, { submit: false });
+  assert.equal(draft.evidence.uncategorized_text, 'Delivered.');
+  assert.equal(draft.canRespond, true);
+  const sent = await provider.saveDisputeEvidence(open.id, { product_description: 'Hoodie' }, { submit: true });
+  assert.equal(sent.submissionCount, 1);
+  assert.equal(sent.canRespond, false);
+  await assert.rejects(provider.saveDisputeEvidence(open.id, { uncategorized_text: 'again' }, { submit: true }), /no longer accepts/);
+});
+
+test('stripe adapter never submits evidence for a closed dispute', async () => {
+  const updates = [];
+  let status = 'under_review';
+  const raw = () => ({ id: 'dp_1', charge: 'ch_1', amount: 100, currency: 'usd', reason: 'fraudulent', status, created: 1, evidence_details: {} });
+  const provider = createStripeProvider({ disputes: { retrieve: async () => raw(), update: async (...a) => { updates.push(a); return raw(); } } });
+  await assert.rejects(provider.saveDisputeEvidence('dp_1', { uncategorized_text: 'x' }, { submit: true }));
+  assert.equal(updates.length, 0);
+  status = 'needs_response';
+  await provider.saveDisputeEvidence('dp_1', { uncategorized_text: 'x', access_activity_log: undefined, unknown: 'y' }, { submit: false });
+  assert.deepEqual(updates[0], ['dp_1', { evidence: { uncategorized_text: 'x' }, submit: false }]);
 });

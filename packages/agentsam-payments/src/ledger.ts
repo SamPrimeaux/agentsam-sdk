@@ -33,6 +33,52 @@ export function createCreditLedger(db: Database) {
     balance,
     purchased,
 
+    /** A dispute holds whatever of the purchase has not already been refunded. */
+    async reverseDispute(paymentId: string, disputeId: string): Promise<boolean> {
+      const result = await db
+        .prepare(
+          `INSERT OR IGNORE INTO agentsam_credit_ledger (account_id, kind, ref, payment_id, amount_cents)
+           SELECT account_id, 'reversal', 'dispute:' || ?2, ?1, -left_over FROM (
+             SELECT p.account_id,
+                    p.amount_cents + COALESCE((SELECT SUM(amount_cents) FROM agentsam_credit_ledger WHERE kind = 'reversal' AND payment_id = ?1), 0) AS left_over
+             FROM agentsam_credit_ledger p WHERE p.kind = 'purchase' AND p.ref = ?1
+           ) WHERE left_over > 0`,
+        )
+        .bind(paymentId, disputeId)
+        .run();
+      return result.meta.changes === 1;
+    },
+
+    /** A dispute decided for the seller gives back exactly what it held. */
+    async restoreDispute(disputeId: string): Promise<boolean> {
+      const result = await db
+        .prepare(
+          `INSERT OR IGNORE INTO agentsam_credit_ledger (account_id, kind, ref, payment_id, amount_cents)
+           SELECT account_id, 'reversal', 'dispute_won:' || ?1, payment_id, -amount_cents
+           FROM agentsam_credit_ledger WHERE kind = 'reversal' AND ref = 'dispute:' || ?1`,
+        )
+        .bind(disputeId)
+        .run();
+      return result.meta.changes === 1;
+    },
+
+    /**
+     * Give back the unused part of a reservation made with `spend`. Bounded by
+     * what that reservation actually took, and applied at most once.
+     */
+    async settle(ref: string, usedCents: number): Promise<boolean> {
+      if (!Number.isSafeInteger(usedCents) || usedCents < 0) throw new PaymentError('invalid_request', 'Used credits are whole cents.');
+      const result = await db
+        .prepare(
+          `INSERT OR IGNORE INTO agentsam_credit_ledger (account_id, kind, ref, amount_cents)
+           SELECT account_id, 'usage', ref || ':settle', -amount_cents - CAST(?2 AS INTEGER)
+           FROM agentsam_credit_ledger WHERE kind = 'usage' AND ref = ?1 AND -amount_cents > CAST(?2 AS INTEGER)`,
+        )
+        .bind(ref, usedCents)
+        .run();
+      return result.meta.changes === 1;
+    },
+
     /** One grant per payment, however many events or retries announce it. */
     async grantPurchase(accountId: string, paymentId: string, cents: number): Promise<boolean> {
       positiveInteger(cents);

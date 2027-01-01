@@ -41,6 +41,29 @@ export interface Dispute {
   evidenceDueBy: number | null;
 }
 
+/** Text evidence only. File uploads stay in the provider's own dashboard. */
+export const EVIDENCE_FIELDS = [
+  'product_description',
+  'shipping_carrier',
+  'shipping_tracking_number',
+  'shipping_date',
+  'service_date',
+  'access_activity_log',
+  'refund_policy_disclosure',
+  'refund_refusal_explanation',
+  'duplicate_charge_explanation',
+  'uncategorized_text',
+] as const;
+export type EvidenceField = (typeof EVIDENCE_FIELDS)[number];
+export type DisputeEvidence = Partial<Record<EvidenceField, string>>;
+
+export interface DisputeDetail extends Dispute {
+  evidence: DisputeEvidence;
+  submissionCount: number;
+  /** True only while the provider still accepts a response. */
+  canRespond: boolean;
+}
+
 export interface Payout {
   id: string;
   amount: number;
@@ -91,6 +114,9 @@ export interface PaymentProvider {
   listCustomers(query?: ListQuery): Promise<Page<Customer>>;
   getCustomer(id: string): Promise<Customer>;
   listDisputes(query?: ListQuery): Promise<Page<Dispute>>;
+  getDispute(id: string): Promise<DisputeDetail>;
+  /** `submit: false` saves a draft. `submit: true` sends it to the bank and cannot be undone. */
+  saveDisputeEvidence(id: string, evidence: DisputeEvidence, options: { submit: boolean }): Promise<DisputeDetail>;
   listPayouts(query?: ListQuery): Promise<Page<Payout>>;
   getBalance(): Promise<Balance>;
 }

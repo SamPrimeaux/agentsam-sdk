@@ -6,18 +6,55 @@
   "sandbox_install_compatible": true,
   "distribution_type": "public",
   "permissions": [
-    { "permission": "charge_read", "purpose": "Show your payments and refunds." },
-    { "permission": "charge_write", "purpose": "Refund a payment when you confirm it." },
-    { "permission": "customer_read", "purpose": "Show customers and their payments." },
-    { "permission": "dispute_read", "purpose": "Show disputes and response deadlines." },
-    { "permission": "payout_read", "purpose": "Show payouts to your bank." },
-    { "permission": "balance_read", "purpose": "Show your available and pending balance." }
+    {
+      "permission": "charge_read",
+      "purpose": "Show your payments and refunds."
+    },
+    {
+      "permission": "charge_write",
+      "purpose": "Refund a payment when you confirm it."
+    },
+    {
+      "permission": "customer_read",
+      "purpose": "Show customers and their payments."
+    },
+    {
+      "permission": "dispute_read",
+      "purpose": "Show disputes and response deadlines."
+    },
+    {
+      "permission": "dispute_write",
+      "purpose": "Save and submit dispute evidence when you confirm it."
+    },
+    {
+      "permission": "payout_read",
+      "purpose": "Show payouts to your bank."
+    },
+    {
+      "permission": "balance_read",
+      "purpose": "Show your available and pending balance."
+    }
   ],
   "ui_extension": {
     "views": [
-      { "viewport": "stripe.dashboard.fullpage", "component": "FullPage" },
-      { "viewport": "settings", "component": "Settings" }
-    ]
+      {
+        "viewport": "stripe.dashboard.fullpage",
+        "component": "FullPage"
+      },
+      {
+        "viewport": "settings",
+        "component": "Settings"
+      }
+    ],
+    "content_security_policy": {
+      "connect-src": [
+        "https://agentsam.inneranimalmedia.com/api/stripe-app/"
+      ],
+      "purpose": "Ask AgentSam about your payment totals when you choose to."
+    }
   },
-  "constants": { "DATA_SOURCE": "sample" }
+  "constants": {
+    "DATA_SOURCE": "sample",
+    "AGENTSAM_API": "https://agentsam.inneranimalmedia.com/api/stripe-app"
+  }
 }
