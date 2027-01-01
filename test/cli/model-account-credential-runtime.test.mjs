@@ -118,3 +118,31 @@ test('explicit local credential choice is honored, and hosted ACP rejects it', a
   assert.equal(result.model.credential_plane, 'machine');
   await assert.rejects(resolveModelForTurn(cwd, { ...options, acpRunId: 'arun_test' }), /Hosted ACP cannot use machine-local provider credentials/);
 });
+
+test('explicit account-vault model resolves the pinned inventory key, not newest provider row', async (t) => {
+  const cwd=fixtureProject(t);
+  const model={model_key:'openai:gpt-6-luna',provider:'openai',provider_model_id:'gpt-6-luna',availability:'available',availability_source:'provider_api',credential_id:'usec_selected'};
+  const options={
+    execModelKey:model.model_key, execCredentialSource:'account_vault', env:{},
+    modelInventory:{accountInventory:{ok:true,availableModels:[model]}},
+    resolveAccountProviderCredential:async (provider,{credentialId})=>{
+      assert.equal(provider,'openai'); assert.equal(credentialId,'usec_selected');
+      return {ok:true,credential:{provider,credential_id:credentialId,configured:true,source:'account_vault',value:'test-key'}};
+    },
+    providerFetchImpl:async()=>new Response(JSON.stringify({data:[{id:'gpt-6-luna'}]}),{status:200,headers:{'content-type':'application/json'}}),
+  };
+  const result=await resolveModelForTurn(cwd,options);
+  assert.equal(result.model.credential_id,'usec_selected');
+  await assert.rejects(resolveModelForTurn(cwd,{...options,resolveAccountProviderCredential:async()=>({
+    ok:true,credential:{credential_id:'different_key',configured:true,value:'test-key'}
+  })}),/model_credential_binding_mismatch/);
+});
+test('account-vault routing fails closed on ambiguous model credential bindings', async (t) => {
+  const cwd=fixtureProject(t);
+  const model={model_key:'openai:gpt-6-luna',provider:'openai',provider_model_id:'gpt-6-luna',availability:'available',credential_id:'first'};
+  await assert.rejects(resolveModelForTurn(cwd,{
+    execModelKey:model.model_key,execCredentialSource:'account_vault',env:{},
+    modelInventory:{accountInventory:{ok:true,availableModels:[model,{...model,credential_id:'second'}]}},
+    resolveAccountProviderCredential:async()=>{throw new Error('must_not_resolve')},
+  }),/provider_connection_required:openai/);
+});

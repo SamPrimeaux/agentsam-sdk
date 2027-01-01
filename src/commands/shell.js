@@ -39,7 +39,7 @@ import { primetech, EMPTY_PROCEDURE_CATALOG } from '../plugins/primetech-optiona
 import { createShellSamAdapter, resolveShellSamIdentity } from '../sam/shell-host.js';
 import { preparedTurnOne, saveTurnOneLocally } from '../registry/turn-one.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
-import { getAccountProviderCredential } from './account-model-inventory.js';
+import { getAccountModelInventory, getAccountProviderCredential } from './account-model-inventory.js';
 import { createLocalSession, loadScopedLocalSession, resolveSessionStorageRoot, saveLocalSession, localSessionElapsedMs, loadSessionContinuation, flushLocalSessionOutbox, recordLocalSessionTerminal } from '../lib/local-sessions.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { executionApprovalRoute, grantExecutionApproval } from '../lib/execution-approvals.js';
@@ -429,6 +429,22 @@ export async function resolveModelForTurn(cwd, state) {
   const requestedPlane = state.execCredentialSource || model.credential_plane;
   if (state.acpRunId && state.execCredentialSource === 'machine') throw usageError('Hosted ACP cannot use machine-local provider credentials.', { command: 'agentsam exec' });
   const plane = state.acpRunId ? 'account_vault' : requestedPlane;
+  // Explicit model references can originate from the SDK's static catalog,
+  // which contains no account credential identity. Bind vault execution to
+  // the same verified inventory selection the account's model picker uses.
+  // A saved account-vault binding is never silently replaced.
+  if (plane === 'account_vault' && (!model.credential_id || model.credential_plane === 'machine')) {
+    const inventory = state.modelInventory?.accountInventory || await (state.getAccountModelInventory || getAccountModelInventory)({
+      home: state.home, env: state.env || process.env,
+      fetchImpl: state.accountFetchImpl || fetch,
+    }).then(result => result.ok ? { ok: true, ...result.inventory } : result);
+    if (!inventory?.ok) throw new Error('account_model_inventory_unavailable:' + (inventory?.error || 'unknown'));
+    const candidates = (inventory.availableModels || []).filter(row =>
+      row.model_key === model.model_key && row.provider === model.provider && row.availability === 'available' && row.credential_id);
+    const bindings = new Set(candidates.map(row => row.credential_id));
+    if (bindings.size !== 1) throw new Error((bindings.size ? 'provider_connection_required:' : 'account_model_credential_unavailable:') + model.provider);
+    model = mergeModelReference({ ...model, ...candidates[0], credential_plane: 'account_vault' });
+  }
   const accountCredential = plane === 'machine' ? null : await accountCredentialResolver(model.provider, {
     home: state.home,
     env: state.env || process.env,
@@ -443,6 +459,9 @@ export async function resolveModelForTurn(cwd, state) {
     throw new Error(accountCredential.error + ':' + model.provider);
   }
   if (plane === 'account_vault' && (!accountCredential?.ok || !accountCredential.credential?.value)) throw new Error('account_provider_credential_unavailable:' + model.provider + ':' + (accountCredential?.error || 'not_configured'));
+  if (plane === 'account_vault' && model.credential_id && accountCredential.credential.credential_id !== model.credential_id) {
+    throw new Error('model_credential_binding_mismatch:' + model.provider);
+  }
   const machineCredential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
   const credential = accountCredential?.ok && accountCredential.credential?.value
     ? accountCredential.credential
