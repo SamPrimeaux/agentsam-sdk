@@ -991,7 +991,7 @@ export const localStudioSettingsHost: SettingsHost = {
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
   listAgentCompanions() {
-    return INNERANIMAL_COMPANIONS.filter(c=>c.selectable&&c.artworkStatus==="runtime-ready"&&c.portraitUrl).map(c=>({id:c.id,name:c.name,portraitUrl:c.portraitUrl!}));
+    return INNERANIMAL_COMPANIONS.filter(c=>c.selectable&&c.artworkStatus==="runtime-ready"&&c.portraitUrl).map(c=>({id:c.id,name:c.name,portraitUrl:c.portraitUrl!,description:c.description,capabilities:c.capabilities}));
   },
   async loadAgentIdentity(id:string) {
     return settingsRequest<SettingsAgentIdentity & {ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/identity");

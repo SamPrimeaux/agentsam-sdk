@@ -173,7 +173,7 @@ export type SettingsAgent = {
   maxConcurrentThreads?: number;
   updatedAt?: string;
 };
-export type SettingsAgentCompanion = { id:string; name:string; portraitUrl:string };
+export type SettingsAgentCompanion = { id:string; name:string; portraitUrl:string; description?:string; capabilities?:string[] };
 export type SettingsAgentIdentity = {
   appearance:{companionId:string|null;avatarDataUrl:string|null};
   mail:{id:string;address:string;senderName:string;status:string;domainId:string}|null;

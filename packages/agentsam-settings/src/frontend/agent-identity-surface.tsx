@@ -3,6 +3,7 @@ import { Bot, List, ShieldCheck, Monitor, Fingerprint, Mail, Pencil, ImagePlus, 
 import type { SettingsAgent, SettingsAgentDraft, SettingsAgentIdentity, SettingsHost } from "../contracts/index";
 
 import { AgentProfileHero } from "./agent-profile-hero";
+import { companionFor } from "./agents/draft";
 
 export type AgentProfileTab="Activity"|"Permissions"|"Computer"|"Identity"|"Mail";
 const tabs=[["Activity",List],["Permissions",ShieldCheck],["Computer",Monitor],["Identity",Fingerprint],["Mail",Mail]] as const;
@@ -40,7 +41,7 @@ export function AgentIdentitySurface({agent,draft,host,tab,onTab}:{agent:Setting
   const upload=useRef<HTMLInputElement>(null);
   const companions=host.listAgentCompanions?.()||[];
   const appearance=data?.appearance||emptyAppearance;
-  const companion=companions.find(c=>c.id===appearance.companionId)||companions.find(c=>c.id===draft.slug)||companions.find(c=>c.id==="geaux")||companions[0];
+  const companion=companions.find(c=>c.id===appearance.companionId)||companionFor(draft.slug,companions)||companions.find(c=>c.id==="geaux")||companions[0];
   const src=appearance.avatarDataUrl||companion?.portraitUrl;
   const editable=Boolean(agent&&!agent.readOnly&&host.loadAgentIdentity);
   useEffect(()=>{setImageFailed(false);},[src]);

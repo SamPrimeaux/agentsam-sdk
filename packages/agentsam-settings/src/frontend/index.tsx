@@ -1,16 +1,15 @@
 import "./agent-profiles.css";
+import { AgentsWorkspace } from "./agents/agents-workspace";
 export { AgentProfileHero } from "./agent-profile-hero";
 export { AgentInstructionsEditor } from "./agent-instructions-editor";
-import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
-import { PluginCustomizeView, PluginDetailPage, type ProviderPluginDetailRenderer } from "./plugins/plugin-customize-view";
+import { PluginCustomizeView, type ProviderPluginDetailRenderer } from "./plugins/plugin-customize-view";
 import { cx, PreferenceRow, Toggle, Tooltip } from "./settings-view-primitives";
 import { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
 import { SettingsUsageAnalytics } from "./usage-analytics";
 import { AccountAvatar, SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
-import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
 import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
 export { SettingsBillingPanel, SettingsPlansPanel } from "./billing";
@@ -50,10 +49,8 @@ import {
   Image as ImageIcon,
   KeyRound,
   Menu,
-  ExternalLink,
   Paintbrush,
   Palette,
-  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -83,8 +80,6 @@ import type {
   SettingsBreadcrumb,
   SettingsCredential,
   SettingsHost,
-  SettingsAgent,
-  SettingsAgentDraft,
   SettingsAgentPolicy,
   SettingsGeneralPreferences,
   SettingsManifest,
@@ -1117,31 +1112,9 @@ function ThemesView({ themes, host, onChanged }: { themes: SettingsTheme[]; host
   return <SettingsThemeGallery themes={themes} host={host} onChanged={onChanged} />;
 }
 
-const freshAgent=():SettingsAgentDraft=>({
-  name:"",slug:"",description:"",instructions:"",modelId:"",
-  allowedTools:[],runInBackground:false,sandboxMode:"workspace-write",
-  reasoningEffort:"auto",maxConcurrentThreads:3,active:true,
-});
-function agentDraft(row:SettingsAgent):SettingsAgentDraft{
- return {
-  name:row.name,slug:row.slug||row.role||"",
-  description:row.description||"",instructions:row.instructions||"",
-  modelId:row.modelId||"",allowedTools:row.allowedTools||[],
-  runInBackground:row.runInBackground===true,
-  sandboxMode:row.sandboxMode==="read-only"?"read-only":"workspace-write",
-  reasoningEffort:row.reasoningEffort||"auto",
-  maxConcurrentThreads:row.maxConcurrentThreads||3,active:row.active!==false,
- };
-}
 function AgentsView({snapshot,view,host,onChanged}:{
   snapshot:SettingsSnapshot;view:string;host:SettingsHost;onChanged:()=>Promise<void>;
 }){
-  const [selected,setSelected]=useState<SettingsAgent|null>(null);
-  const [profileTab,setProfileTab]=useState<AgentProfileTab>("Identity");
-  const [draft,setDraft]=useState<SettingsAgentDraft>(freshAgent);
-  const initialEditorDraft=useRef<SettingsAgentDraft>(freshAgent());
-  const [editing,setEditing]=useState(false);
-  const [instructionsEditorOpen,setInstructionsEditorOpen]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   // Keep only user-edited fields. Refreshes may change the account snapshot but
@@ -1160,73 +1133,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
       return {...edits,...Object.fromEntries(Object.entries(after).filter(([key,value])=>before[key as keyof SettingsAgentPolicy]!==value))};
     });
   };
-  const availableModels=[...new Map(snapshot.models.filter(model=>model.enabled&&model.visible!==false).map(model=>[model.id,model] as const)).values()];
-  const selectedModel=availableModels.some(model=>model.id===draft.modelId);
-  const verifiedModel=availableModels.find(model=>model.id===draft.modelId);
-  const effortOptions=["auto",...(verifiedModel?.reasoningEfforts||[])];
   const formClass="agent-profile-field w-full min-h-10 rounded-lg border border-foreground/50 bg-background px-3 py-2 text-[12px] text-foreground outline-none transition-colors focus:border-foreground/70 focus-visible:ring-2 focus-visible:ring-foreground/25";
-  const field=(label:string,value:string,onChange:(next:string)=>void,placeholder="")=>(
-    <label className="block space-y-1.5">
-      <span className="text-[11px] font-medium">{label}</span>
-      <input className={formClass} value={value} placeholder={placeholder} onChange={event=>onChange(event.target.value)}/>
-    </label>
-  );
-  function startNew(template?:SettingsAgent){
-    const next=template?{...agentDraft(template),modelId:"",active:true}:freshAgent();
-    initialEditorDraft.current=next;
-    setSelected(null);setProfileTab("Identity");
-    setDraft(next);
-    setError("");setInstructionsEditorOpen(false);setEditing(true);
-  }
-  function startEdit(agent:SettingsAgent){
-    initialEditorDraft.current=agentDraft(agent);
-    setSelected(agent);setProfileTab("Identity");setDraft(agentDraft(agent));setError("");setInstructionsEditorOpen(false);setEditing(true);
-  }
-  if(view==="subagents"&&!editing){
-    const companions=host.listAgentCompanions?.()||[];
-    return <Section title="Subagents" description="Each profile owns its instructions, model, permissions, appearance and optional email identity. Open a profile to configure it." action={<button type="button" onClick={()=>startNew()} disabled={!host.saveAgent} className="min-h-10 rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-primary-foreground disabled:opacity-40">+ Create subagent</button>}>
-      <div className="space-y-4">
-        {snapshot.agents.length ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {snapshot.agents.map(agent=>{
-              const companion=companions.find(item=>item.id===agent.slug)||companions.find(item=>item.id==="geaux");
-              return <button key={agent.id} type="button" onClick={()=>startEdit(agent)} aria-label={"Open profile for "+agent.name} className="agent-profile-card flex min-h-28 items-center gap-4 rounded-2xl border border-border/70 p-4 text-left transition-colors hover:border-[var(--profile-accent)] hover:bg-muted/30">
-                <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border/70 bg-muted text-lg font-semibold">
-                  {companion?.portraitUrl?<img src={companion.portraitUrl} alt={companion.name} className="h-full w-full object-cover"/>:agent.name.slice(0,1).toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-semibold">{agent.name}</span>
-                  <span className="mt-1 block truncate text-[11px] text-muted-foreground">{agent.slug} · {agent.active?"Enabled":"Archived"}</span>
-                  <span className="mt-1 block truncate text-[11px] text-muted-foreground">{agent.modelId||"No model"}{companion?" · "+companion.name:""}</span>
-                </span>
-                <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Edit →</span>
-              </button>;
-            })}
-          </div>
-        ):<div className="rounded-2xl border border-dashed border-border/70 p-6"><p className="text-[13px] font-medium">No subagents yet.</p><p className="mt-1 text-[12px] text-muted-foreground">Create a profile to give an agent its own instructions, tools, appearance and email identity.</p></div>}
-        {snapshot.agentError?<p role="alert" className="text-[11px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
-      </div>
-    </Section>;
-  }
-  async function saveAgent(){
-    if(!host.saveAgent)return;
-    if(!draft.name.trim()||!draft.slug.trim()||draft.instructions.trim().length<8){
-      setError("Name, unique slug and instructions (8+ characters) are required.");return;
-    }
-    setBusy(true);setError("");
-    try{
-      await host.saveAgent(draft,selected?.id);
-      await onChanged();setEditing(false);
-    }catch(e){setError(e instanceof Error?e.message:"Could not save this agent.");}
-    finally{setBusy(false);}
-  }
-  async function archive(agent:SettingsAgent){
-    if(!host.archiveAgent||!window.confirm("Archive "+agent.name+"? It can be restored by editing the saved profile."))return;
-    setBusy(true);setError("");
-    try{await host.archiveAgent(agent.id);await onChanged();}
-    catch(e){setError(e instanceof Error?e.message:"Unable to archive agent.");}
-    finally{setBusy(false);}
-  }
   async function savePolicy(){
     if(!host.updateAgentPolicy||!snapshot.agentPolicy||!Object.keys(policyEdits).length)return;
     setBusy(true);setError("");setPolicySaved(false);
@@ -1239,110 +1146,6 @@ function AgentsView({snapshot,view,host,onChanged}:{
     catch(e){setError(e instanceof Error?e.message:"Could not update execution policy.");}
     finally{setBusy(false);}
   }
-  const hasUnsavedChanges = JSON.stringify(draft) !== JSON.stringify(initialEditorDraft.current);
-  function exitEditor() {
-    if (hasUnsavedChanges && !window.confirm("Discard unsaved agent changes?")) return;
-    setEditing(false);
-    setError("");
-  }
-  if (editing) return (
-      <PluginDetailPage agentProfile open={editing} title={selected?selected.name:"New agent"} description="Configure identity, tools, model, and execution rules for this account-owned agent."
-        onBack={exitEditor}>
-        <AgentIdentitySurface key={selected?.id||"new"} agent={selected} draft={draft} host={host} tab={profileTab} onTab={setProfileTab}/>
-        <div className="space-y-5">
-          <div hidden={profileTab!=="Identity"} className="space-y-5">
-          <div className="border-b border-border/70 pb-3"><h3 className="text-[13px] font-semibold">Identity</h3><p className="mt-1 text-[11px] text-muted-foreground">Choose the name and short identifier used throughout your workspace.</p></div>
-          <div className="grid gap-4 sm:grid-cols-2">
-          {field("Agent name",draft.name,value=>setDraft(current=>({...current,name:value})),"Brand researcher")}
-          {field("Slug",draft.slug,value=>setDraft(current=>({...current,slug:value.toLowerCase()})),"brand-researcher")}
-          </div>
-          <label className="block space-y-1.5"><span className="text-[11px] font-medium">Description</span><textarea rows={3} className={cx(formClass,"agent-profile-description resize-y leading-relaxed")} value={draft.description} placeholder="What this agent does" onChange={event=>setDraft(current=>({...current,description:event.target.value}))}/></label>
-          <div className="border-b border-border/70 pb-3 pt-2"><h3 className="text-[13px] font-semibold">Instructions & execution</h3><p className="mt-1 text-[11px] text-muted-foreground">All permissions remain subject to your connected accounts and runtime approvals.</p></div>
-          <label className="block space-y-2">
-            <span className="text-[11px] font-medium">Execution model (verified inventory)</span>
-            <select className={formClass} value={draft.modelId} onChange={event=>setDraft(current=>({...current,modelId:event.target.value,reasoningEffort:"auto"}))}>
-              <option value="">No model selected</option>
-              {draft.modelId&&!selectedModel?<option value={draft.modelId}>{draft.modelId} (saved; not verified)</option>:null}
-              {availableModels.map(model=><option key={model.id} value={model.id}>{model.provider}: {model.name}</option>)}
-            </select>
-            {!availableModels.length?<p className="text-[10px] text-[var(--settings-warning-ink)]">No verified models discovered. You can save the agent, but cannot claim it is runnable yet.</p>:null}
-          </label>
-          <label className="block space-y-2">
-            <span className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
-              <span>Agent instructions</span>
-              <button type="button" disabled={selected?.readOnly} onClick={()=>setInstructionsEditorOpen(true)}
-                className="agent-profile-action inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] disabled:opacity-40">
-                <ExternalLink size={13}/> Open document editor
-              </button>
-            </span>
-            <textarea rows={11} value={draft.instructions}
-              onChange={event=>setDraft(current=>({...current,instructions:event.target.value}))}
-              className={cx(formClass,"min-h-[230px] resize-y leading-relaxed")} placeholder="Describe the role, task procedure and safeguards."/>
-            <span className="block text-[10px] text-muted-foreground">Edit the instructions here or open the fullscreen document canvas. Save the agent profile to persist changes.</span>
-          </label>
-          </div>
-          <div hidden={profileTab!=="Permissions"} className="space-y-5">
-          <h3 className="font-semibold">Permissions</h3>
-          <p className="text-sm text-muted-foreground">Agent tool access is limited by the account's connected resources and approval policy.</p>
-          <label className="block space-y-2">
-            <span className="text-[11px] font-medium">Allowed tool patterns (one per line)</span>
-            <textarea rows={3} value={draft.allowedTools.join("\n")}
-              onChange={event=>setDraft(current=>({...current,allowedTools:event.target.value.split(/[,\n]/).map(t=>t.trim()).filter(Boolean)}))}
-              className={cx(formClass,"resize-y leading-relaxed")}/>
-          </label>
-          </div>
-          <div hidden={profileTab!=="Computer"} className="space-y-5">
-          <h3 className="font-semibold">Computer & execution</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-2 text-[11px] font-medium">Reasoning effort
-              <select className={formClass} value={draft.reasoningEffort} onChange={event=>setDraft(current=>({...current,reasoningEffort:event.target.value as SettingsAgentDraft["reasoningEffort"]}))}>
-                {draft.reasoningEffort&&!effortOptions.includes(draft.reasoningEffort)
-                  ?<option value={draft.reasoningEffort}>{draft.reasoningEffort} (saved; not verified)</option>:null}
-                {effortOptions.map(value=><option key={value} value={value}>{value==="auto"?"Model default":value}</option>)}
-              </select>
-            </label>
-            <label className="space-y-2 text-[11px] font-medium">Sandbox permissions
-              <select className={formClass} value={draft.sandboxMode} onChange={event=>setDraft(current=>({...current,sandboxMode:event.target.value as SettingsAgentDraft["sandboxMode"]}))}>
-                <option value="read-only">Read-only</option>
-                <option value="workspace-write">Workspace write (approval rules apply)</option>
-              </select>
-            </label>
-          </div>
-          <label className="flex items-center gap-2 text-[11px]">
-            <input type="checkbox" checked={draft.runInBackground} onChange={event=>setDraft(current=>({...current,runInBackground:event.target.checked}))}/>
-            Allow background execution where supported
-          </label>
-          <label className="flex items-center justify-between gap-3 text-[11px]">
-            <span>Maximum concurrent threads</span>
-            <select value={draft.maxConcurrentThreads} className="min-h-11 rounded-lg border border-foreground/60 bg-muted/20 px-2 py-1 focus-visible:outline-2 focus-visible:outline-violet-400" onChange={event=>setDraft(current=>({...current,maxConcurrentThreads:Number(event.target.value)}))}>
-              {[1,2,3,4,5,6,8,10,12].map(n=><option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-[11px]">
-            <input type="checkbox" checked={draft.active} onChange={event=>setDraft(current=>({...current,active:event.target.checked}))}/>
-            Enabled
-          </label>
-          </div>
-          {error?<p role="alert" className="rounded-lg border border-red-500/30 p-3 text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
-          <div hidden={profileTab==="Mail"||profileTab==="Activity"} className="agent-profile-save-row justify-end gap-2 border-t border-border/70 pt-4 max-sm:flex-col-reverse">
-            <button type="button" className="agent-profile-action rounded-lg border border-border px-4 py-2 text-[14px]" onClick={exitEditor}>Back to agents</button>
-            <button type="button" disabled={busy||selected?.readOnly||!host.saveAgent} onClick={()=>void saveAgent()}
-              className="agent-profile-primary agent-profile-confirm px-5 py-2 text-[14px] font-semibold disabled:opacity-40">Save agent</button>
-          </div>
-        </div>
-        <AgentInstructionsEditor
-          open={instructionsEditorOpen}
-          title="SOUL.md"
-          value={draft.instructions}
-          onChange={(instructions)=>setDraft(current=>({...current,instructions}))}
-          onClose={()=>setInstructionsEditorOpen(false)}
-          onSave={()=>void saveAgent()}
-          saving={busy}
-          saveDisabled={Boolean(selected?.readOnly)||!host.saveAgent}
-          error={error}
-        />
-      </PluginDetailPage>
-  );
   if(view==="models"){
     return <Section title="Verified model inventory" description="Discovered per credential. Missing credentials and unsupported models are never silently substituted.">
       <ModelTable models={snapshot.models} host={host} onChanged={onChanged}/>
@@ -1425,59 +1228,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
       </fieldset>
     </Section>;
   }
-  return (
-    <div className="agent-profiles space-y-5">
-      <Section title="My agents"
-        action={<button type="button" onClick={()=>startNew()} disabled={!host.saveAgent}
-          className="agent-profile-primary inline-flex items-center gap-2 px-5 py-2 text-[14px] font-semibold disabled:opacity-50">
-          <Plus className="size-3.5"/> New agent
-        </button>}>
-        {snapshot.agentError?<p role="alert" className="rounded-xl border border-amber-500/30 p-4 text-[12px] text-[var(--settings-warning-ink)]">
-          Failed to load account agent records: {snapshot.agentError}
-        </p>:snapshot.agents.length?(
-          <div className="agent-profile-grid">
-            {snapshot.agents.map(agent=>(
-              <article key={agent.id} className="agent-profile-card p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Bot className="size-5 shrink-0 text-muted-foreground"/>
-                    <div className="min-w-0"><p className="truncate text-[14px] font-semibold">{agent.name}</p>
-                    <p className="text-[11px] text-muted-foreground">/{agent.slug}</p></div>
-                  </div>
-                  <span className={cx("rounded-full px-2.5 py-1 text-[11px] font-medium",agent.active?"agent-profile-enabled":"bg-muted text-muted-foreground")}>
-                    {agent.active?"Enabled":"Archived"}
-                  </span>
-                </div>
-                <p className="mt-3 line-clamp-2 text-[12px] leading-5 text-muted-foreground">{agent.description||"No description"}</p>
-                <p className="mt-2.5 truncate text-[11px] text-muted-foreground">Model: {agent.modelId||"Unassigned"}</p>
-                <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
-                  <button type="button" className="agent-profile-action rounded-lg border border-border px-4 py-2 text-[13px] font-medium hover:bg-muted" onClick={()=>startEdit(agent)}>
-                    {agent.readOnly?"View":"Edit"} profile
-                  </button>
-                  {!agent.readOnly&&agent.active&&host.archiveAgent?
-                    <button type="button" disabled={busy} className="agent-profile-action rounded-lg px-4 py-2 text-[13px] font-medium text-muted-foreground hover:text-[var(--settings-danger-ink)]" onClick={()=>void archive(agent)}>Archive</button>:null}
-                </div>
-              </article>
-            ))}
-          </div>
-        ):<p className="rounded-xl border border-dashed border-border/70 p-6 text-[12px] text-muted-foreground">
-          No personal agent profiles are enabled in this account. Create one or start from a registered platform template.
-        </p>}
-      </Section>
-      <Section title="Available templates" description="Existing platform agent profiles. Copy a template into your account before making changes.">
-        <div className="agent-profile-grid">
-          {(snapshot.agentTemplates||[]).map(agent=>(
-            <button type="button" key={agent.id} onClick={()=>startNew(agent)} className="agent-profile-card p-5 text-left hover:border-[var(--profile-accent)]">
-              <p className="text-[13px] font-semibold">{agent.name}</p>
-              <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{agent.description||"Reusable agent template"}</p>
-              <p className="mt-2.5 text-[13px] font-medium text-[var(--profile-accent-ink)]">Create from template →</p>
-            </button>
-          ))}
-        </div>
-      </Section>
-
-    </div>
-  );
+  return <div className="agent-profiles"><AgentsWorkspace snapshot={snapshot} host={host} onChanged={onChanged}/></div>;
 }
 
 function CustomizeView({
