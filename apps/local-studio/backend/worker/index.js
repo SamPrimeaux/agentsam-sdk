@@ -93,6 +93,8 @@ import { drainWebhookDeliveries, handleWebhookOperations, handleInboundWebhook }
 import { consumeCloudflareEmailEvents } from "./email-lifecycle.js";
 import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
+export { OnboardingWorkflow } from "./onboarding-workflow-entrypoint.js";
+import { signalOnboarding } from "./onboarding-workflow.js";
 export { IamLocalTerminal } from "./iam-local-terminal.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { createCloudflareEmailAdapter } from "@inneranimalmedia/agentsam-communications";
@@ -236,6 +238,8 @@ function isIdentityPath(pathname) {
   return (
     IDENTITY_EXACT_PATHS.has(pathname) ||
     pathname.startsWith("/api/auth/") ||
+    pathname === "/auth/verify-email" ||
+    pathname === "/auth/invite" ||
     pathname.startsWith("/api/oauth/") ||
     pathname === "/api/account" ||
     pathname.startsWith("/api/account/")
@@ -1845,6 +1849,7 @@ export default {
         // Local Studio's DB is the account-owned auth_users/accounts schema, so the
         // deployment selects the compatibility adapter explicitly (no SDK default).
         identityProfile: "iam-compat",
+        onLifecycleProgress: (userId) => signalOnboarding(env, userId),
         resolveCredential: createIdentityCredentialResolver(env),
         sso: createSsoProviders(env, decryptSecret, {
           origin: url.origin,

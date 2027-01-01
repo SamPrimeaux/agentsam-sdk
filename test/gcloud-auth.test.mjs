@@ -149,3 +149,16 @@ test('resolveGoogleDesktopClientIdAsync uses public-config when env unset', asyn
   });
   assert.equal(id, 'from-public-config.apps.googleusercontent.com');
 });
+
+test('agent login flags pick the matching agent flow', async () => {
+  const calls = [];
+  const options = {
+    write: () => {}, env: TEST_ENV,
+    runGoogleDesktopCloudLoginImpl: async (o) => { calls.push(['desktop', o.agent]); },
+    runGoogleStudioBrokeredCloudLoginImpl: async (o) => { calls.push(['web', o.agent]); },
+  };
+  assert.equal(await runGcloudAuth(['login', '--desktop-agent'], options), 0);
+  assert.equal(await runGcloudAuth(['login', '--webagent'], options), 0);
+  assert.equal(await runGcloudAuth(['login', '--web-agent', '--desktop'], options), 1);
+  assert.deepEqual(calls, [['desktop', true], ['web', true]]);
+});

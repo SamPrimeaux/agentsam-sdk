@@ -88,9 +88,12 @@ function printAuthHelp(write) {
     'Default: native Desktop PKCE using GOOGLE_DESKTOP_CLIENT_ID for Google Cloud scopes.',
     'Use --broker for the Local Studio web-client exchange (Worker holds GOOGLE_CLIENT_SECRET).',
     'Use --web for hosted identity-only login, --sdk for native gcloud ADC.',
+    'Use --desktop-agent or --web-agent for agentic access (stored separately).',
   ]);
   writeLine(write, '  agentsam gcloud auth login');
   writeLine(write, '  agentsam gcloud auth login --desktop');
+  writeLine(write, '  agentsam gcloud auth login --desktop-agent');
+  writeLine(write, '  agentsam gcloud auth login --web-agent');
   writeLine(write, '  agentsam gcloud auth login --broker');
   writeLine(write, '  agentsam gcloud auth login --web');
   writeLine(write, '  agentsam gcloud auth login --sdk');
@@ -330,7 +333,14 @@ export async function runGcloudAuth(argv = [], options = {}) {
     const useWeb = pass.includes('--web') || pass.includes('--hosted');
     const useDesktopFlag = pass.includes('--desktop') || pass.includes('--pkce');
     const useBroker = pass.includes('--broker') || pass.includes('--studio-broker');
+    const useDesktopAgent = pass.includes('--desktop-agent') || pass.includes('--desktopagent');
+    const useWebAgent = pass.includes('--web-agent') || pass.includes('--webagent');
     const noLaunch = pass.includes('--no-launch-browser');
+    const agent = useDesktopAgent || useWebAgent;
+    if (agent && (useSdk || useWeb || useBroker || useDesktopFlag || (useDesktopAgent && useWebAgent))) {
+      writeLine(write, '  ✕ Choose one Google auth mode.');
+      return 1;
+    }
     const selectedModes = [useSdk, useWeb, useBroker].filter(Boolean).length;
     if (selectedModes > 1 || (useDesktopFlag && (useWeb || useBroker || useSdk))) {
       writeLine(write, '  ✕ Choose one Google auth mode: Desktop Cloud, --broker, --web, or --sdk.');
@@ -346,6 +356,7 @@ export async function runGcloudAuth(argv = [], options = {}) {
         && a !== '--pkce'
         && a !== '--broker'
         && a !== '--studio-broker'
+        && !['--desktop-agent', '--desktopagent', '--web-agent', '--webagent'].includes(a)
         && a !== '--no-launch-browser'
         && a !== '--permissions'
         && a !== '--scopes',
@@ -372,12 +383,13 @@ export async function runGcloudAuth(argv = [], options = {}) {
     }
 
     try {
-      if (!useBroker) {
+      if (!useBroker && !useWebAgent) {
         const runDesktopLogin = options.runGoogleDesktopCloudLoginImpl || runGoogleDesktopCloudLogin;
         await runDesktopLogin({
           write,
           env,
           json,
+          agent,
           noLaunchBrowser: noLaunch,
           home: options.home,
           promptToOpenUrlImpl: options.promptToOpenUrlImpl,
@@ -396,6 +408,7 @@ export async function runGcloudAuth(argv = [], options = {}) {
           write,
           env,
           json,
+          agent,
           noLaunchBrowser: noLaunch,
           home: options.home,
           promptToOpenUrlImpl: options.promptToOpenUrlImpl,

@@ -27,6 +27,12 @@ function clean(value) {
   return value == null ? '' : String(value).trim();
 }
 
+function webClient(env, agent) {
+  return agent
+    ? { id: clean(env.GOOGLE_AGENT_CLIENT_ID), secret: clean(env.GOOGLE_AGENT_CLIENT_SECRET) }
+    : { id: clean(env.GOOGLE_CLIENT_ID), secret: clean(env.GOOGLE_CLIENT_SECRET) };
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -93,14 +99,16 @@ export async function handleGoogleCliCloudStart(request, env) {
   const url = new URL(request.url);
   const loopback = clean(url.searchParams.get('loopback'));
   const cliState = clean(url.searchParams.get('state'));
-  const clientId = clean(env.GOOGLE_CLIENT_ID);
-  const clientSecret = clean(env.GOOGLE_CLIENT_SECRET);
+  const agent = url.searchParams.get('client') === 'agent';
+  const { id: clientId, secret: clientSecret } = webClient(env, agent);
 
   if (!clientId || !clientSecret) {
     return json({
       ok: false,
-      error: 'google_web_client_not_configured',
-      detail: 'Worker needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET for CLI cloud login broker.',
+      error: agent ? 'google_agent_client_not_configured' : 'google_web_client_not_configured',
+      detail: agent
+        ? 'Worker needs GOOGLE_AGENT_CLIENT_ID + GOOGLE_AGENT_CLIENT_SECRET.'
+        : 'Worker needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET for CLI cloud login broker.',
     }, 503);
   }
   if (!cliState || !isLoopbackUri(loopback)) {
@@ -116,7 +124,7 @@ export async function handleGoogleCliCloudStart(request, env) {
   await env.DB.prepare(
     `INSERT OR REPLACE INTO agentsam_cli_oauth_pending (state, code_verifier, loopback_uri, created_at)
      VALUES (?, ?, ?, ?)`,
-  ).bind(oauthState, verifier, JSON.stringify({ loopback, cliState }), now).run();
+  ).bind(oauthState, verifier, JSON.stringify({ loopback, cliState, agent }), now).run();
 
   // Drop stale pending (>15m)
   await env.DB.prepare(`DELETE FROM agentsam_cli_oauth_pending WHERE created_at < ?`)
@@ -170,6 +178,8 @@ export async function handleGoogleCliCloudCallback(request, env) {
   try { meta = JSON.parse(pending.loopback_uri); } catch { meta = {}; }
   const loopback = clean(meta.loopback);
   const cliState = clean(meta.cliState);
+  const agent = meta.agent === true;
+  const client = webClient(env, agent);
   if (!isLoopbackUri(loopback) || !cliState) {
     return htmlPage('Agent Sam', 'Invalid CLI loopback metadata. Return to the terminal and retry.');
   }
@@ -180,8 +190,8 @@ export async function handleGoogleCliCloudCallback(request, env) {
     grant_type: 'authorization_code',
     code,
     code_verifier: pending.code_verifier,
-    client_id: clean(env.GOOGLE_CLIENT_ID),
-    client_secret: clean(env.GOOGLE_CLIENT_SECRET),
+    client_id: client.id,
+    client_secret: client.secret,
     redirect_uri: redirectUri,
   });
   const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
@@ -206,7 +216,7 @@ export async function handleGoogleCliCloudCallback(request, env) {
     }
   } catch { /* ignore */ }
 
-  const pickupId = `pk_${b64url(randomBytes(24))}`;
+  const pickupId = `${agent ? 'pka_' : 'pk_'}${b64url(randomBytes(24))}`;
   const expiresAt = token.expires_in
     ? now + Number(token.expires_in)
     : null;
@@ -273,6 +283,7 @@ export async function handleGoogleCliCloudPickup(request, env) {
     expires_at: row.expires_at || null,
     email: row.email || null,
     exchange_via: 'studio_web_broker',
+    agent_client: pickupId.startsWith('pka_'),
   });
 }
 

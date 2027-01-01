@@ -1,3 +1,4 @@
+import { notifyDeviceConnected } from './device-notifications.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
 import { discoverAgentsamdOperations, readLiveDaemonReport } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
@@ -1007,6 +1008,7 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
       throw classifiedProbeError(
         classifyRuntimeProbeFailure(fail('runtime_connection_not_found')), verifiedConnectionId);
     }
+    await notifyDeviceConnected(env, owner, verifiedConnectionId);
   }
   if (operation.startsWith('container.') && verifiedConnectionId) {
     await reconcileContainerInstances(env, {

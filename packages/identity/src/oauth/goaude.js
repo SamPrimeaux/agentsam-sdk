@@ -127,10 +127,12 @@ export async function handleGoogleDesktopExchangeRequest(request, env, opts = {}
     return json({ ok: false, error: 'redirect_uri_must_be_loopback' }, 400);
   }
 
-  // This broker is exclusively for the CLI/Desktop Google Cloud client.
+  // This broker is exclusively for the CLI/Desktop Google Cloud clients (standard and agent).
   // Web provider connections and AgentSam account sign-in have separate routes.
   const resolved = resolveGoogleExchangeSecret(env, clientId);
-  if (resolved.mode !== 'desktop_public_pkce') {
+  // The agent client is accepted only when the caller asks for the agent Cloud flow.
+  const expectedMode = payload.purpose === 'agent_cloud' ? 'agent_desktop_public_pkce' : 'desktop_public_pkce';
+  if (resolved.mode !== expectedMode) {
     return json({ ok: false, error: 'google_desktop_client_id_required' }, 403);
   }
 

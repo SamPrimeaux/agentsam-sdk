@@ -238,3 +238,17 @@ test('AgentSam Desktop identity rejects a Google token minted for another client
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, 'google_id_token_audience_mismatch');
 });
+
+test('desktop exchange accepts the agent client only with purpose agent_cloud', async () => {
+  const env = { GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID, GOOGLE_DESKTOP_CLIENT_ID: CLI_DESKTOP_ID };
+  const call = (clientId) => handleGoogleDesktopExchangeRequest(
+    new Request('https://agentsam.test/api/oauth/google/desktop-exchange', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'code', code_verifier: 'v'.repeat(64), redirect_uri: 'http://127.0.0.1:43123/callback', client_id: clientId, purpose: 'agent_cloud' }),
+    }),
+    env,
+    { fetchImpl: async () => new Response(JSON.stringify({ access_token: 'token' })) },
+  );
+  assert.equal((await call(AGENT_DESKTOP_ID)).status, 200);
+  assert.equal((await call(CLI_DESKTOP_ID)).status, 403);
+});

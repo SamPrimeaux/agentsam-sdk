@@ -38,6 +38,8 @@ function printHelp(write) {
   writeLine(write, '');
   writeLine(write, '  agentsam gcloud auth login');
   writeLine(write, '  agentsam gcloud auth login --sdk');
+  writeLine(write, '  agentsam gcloud auth login --desktop-agent');
+  writeLine(write, '  agentsam gcloud auth login --web-agent');
   writeLine(write, '  agentsam gcloud auth list');
   writeLine(write, '  agentsam google-cloud connection show');
   writeLine(write, '  agentsam google-cloud connection set --identity <email> --project <id> [--org <domain>]');

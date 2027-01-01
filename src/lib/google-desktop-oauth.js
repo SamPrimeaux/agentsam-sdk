@@ -58,7 +58,9 @@ export function resolveGoogleDesktopClientId(env = process.env) {
  * @param {{ fetchImpl?: typeof fetch, publicConfigUrl?: string }} [opts]
  */
 export async function resolveGoogleDesktopClientIdAsync(env = process.env, opts = {}) {
-  const fromEnv = clean(env.GOOGLE_DESKTOP_CLIENT_ID);
+  const envName = opts.agent ? 'GOOGLE_AGENT_DESKTOP_CLIENT_ID' : 'GOOGLE_DESKTOP_CLIENT_ID';
+  const configKey = opts.agent ? 'google_agent_desktop_client_id' : 'google_desktop_client_id';
+  const fromEnv = clean(env[envName]);
   if (fromEnv) return fromEnv;
 
   const fetchImpl = opts.fetchImpl || fetch;
@@ -75,13 +77,18 @@ export async function resolveGoogleDesktopClientIdAsync(env = process.env, opts 
       });
       if (!res.ok) continue;
       const body = await res.json().catch(() => null);
-      const id = clean(body?.google_desktop_client_id);
+      const id = clean(body?.[configKey]);
       if (id) return id;
     } catch {
       /* try next */
     }
   }
 
+  if (opts.agent) {
+    const err = new Error(`${envName} is not configured here or on the Studio /api/public-config.`);
+    err.code = 'google_agent_desktop_client_not_configured';
+    throw err;
+  }
   return resolveGoogleDesktopClientId(env);
 }
 
@@ -116,6 +123,7 @@ export async function exchangeGoogleDesktopCode({
   timeoutMs = 20_000,
   studioOrigin = '',
   allowStudioBroker = true,
+  purpose = '',
 } = {}) {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -156,6 +164,7 @@ export async function exchangeGoogleDesktopCode({
           code_verifier: codeVerifier,
           redirect_uri: redirectUri,
           client_id: clientId,
+          ...(purpose ? { purpose } : {}),
         }),
         signal,
       });
@@ -220,7 +229,9 @@ export async function runGoogleDesktopCloudLogin(options = {}) {
   const clientId = await resolveGoogleDesktopClientIdAsync(env, {
     fetchImpl: options.fetchImpl,
     publicConfigUrl: options.publicConfigUrl,
+    agent: options.agent,
   });
+  const credentialKey = options.agent ? 'google-cloud-agent' : 'google-cloud';
   const scope = clean(options.scope) || GOOGLE_CLOUD_CONNECTION_SCOPES;
   const state = randomState(options.randomBytesImpl);
   const pkce = createPkcePair({ randomBytesImpl: options.randomBytesImpl });
@@ -290,8 +301,11 @@ export async function runGoogleDesktopCloudLogin(options = {}) {
       codeVerifier: pkce.verifier,
       clientId,
       redirectUri: listener.redirectUri,
-      clientSecret: env.GOOGLE_DESKTOP_CLIENT_SECRET,
-      allowStudioBroker: false,
+      clientSecret: options.agent ? env.GOOGLE_AGENT_DESKTOP_CLIENT_SECRET : env.GOOGLE_DESKTOP_CLIENT_SECRET,
+      // Agent installs have no local secret; the Studio Worker holds it.
+      allowStudioBroker: Boolean(options.agent),
+      studioOrigin: env.AGENTSAM_STUDIO_ORIGIN,
+      purpose: options.agent ? 'agent_cloud' : '',
       fetchImpl: options.fetchImpl,
     });
 
@@ -315,13 +329,13 @@ export async function runGoogleDesktopCloudLogin(options = {}) {
 
     if (options.storeCredential !== false) {
       write('  Storing credential (keychain / local vault)…\n');
-      setSecureProviderKey('google-cloud', {
+      setSecureProviderKey(credentialKey, {
         value: credentialPayload,
         accountId: email,
       }, { home: options.home, env, disableOsStore: options.disableOsStore });
     }
 
-    if (email && options.writeConnection !== false) {
+    if (email && !options.agent && options.writeConnection !== false) {
       writeGoogleCloudConnection(
         { identity: email },
         { home: options.home, env },
@@ -330,7 +344,7 @@ export async function runGoogleDesktopCloudLogin(options = {}) {
 
     write('\n  ✓ Google Cloud connection authorized\n');
     if (email) write(`  Identity   ${email}\n`);
-    write('  Stored     OS keychain / local vault (google-cloud)\n');
+    write(`  Stored     OS keychain / local vault (${credentialKey})\n`);
     write('  Next\n');
     write('    agentsam google-cloud connection set --project PROJECT_ID\n');
     write('    agentsam google-cloud doctor\n');

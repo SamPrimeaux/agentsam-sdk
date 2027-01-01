@@ -8,6 +8,7 @@ const unprobed = {
   EMAIL:'requires_intentional_email_delivery',
   AGENTSAM_ACTIVITY:'requires_verified_pipeline_event',
   CANVAS_WORKFLOW:'requires_owned_workflow_run',
+  ONBOARDING_WORKFLOW:'requires_owned_workflow_run',
   EXECOS:'requires_authenticated_terminal_runtime_probe',
   PLUGIN_CATALOG:'requires_verified_catalog_consumer',
   PTY_SERVICE:'requires_verified_vpc_runtime_consumer',
@@ -16,7 +17,7 @@ const unprobed = {
 };
 export const STUDIO_RESOURCE_BINDINGS=Object.freeze([
   'DB','HYPERDRIVE','WEBSITE_ASSETS','CMS_CONTENT','CAD_PROJECT_ASSETS','ARTIFACTS','COMMUNICATIONS',
-  'EMAIL','AGENTSAM_ACTIVITY','CANVAS_WORKFLOW','AGENTSAM_WAI','AGENTSAM_MEMORY_VECTORIZE',
+  'EMAIL','AGENTSAM_ACTIVITY','CANVAS_WORKFLOW','ONBOARDING_WORKFLOW','AGENTSAM_WAI','AGENTSAM_MEMORY_VECTORIZE',
   'EXECOS','PLUGIN_CATALOG','ASRUST','PTY_SERVICE','LOADER','ASSETS','CF_VERSION_METADATA',
 ]);
 const r2=new Set(['WEBSITE_ASSETS','CMS_CONTENT','CAD_PROJECT_ASSETS','ARTIFACTS','COMMUNICATIONS']);

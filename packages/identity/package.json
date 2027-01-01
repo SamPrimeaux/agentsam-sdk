@@ -41,6 +41,8 @@
     "./contracts/identity-store": "./src/contracts/identity-store.js",
     "./oauth/callback": "./src/oauth/callback.js",
     "./frontend/auth-portal/*": "./src/frontend/auth-portal/*",
+    "./lifecycle": "./src/lifecycle/account-lifecycle.js",
+    "./identity-email": "./src/recovery/identity-email.js",
     "./merchant-onboarding": "./src/server/merchant-onboarding.js",
     "./frontend/merchant-onboarding/*": "./src/frontend/merchant-onboarding/*",
     "./providers/cloudflare": "./src/providers/cloudflare/index.js",
