@@ -99,6 +99,14 @@ describe('canonical studio credentials (mint/validate/rotate round-trip)', () =>
     assert.equal(await lookupAccountApiKey(db, 'aak_bogus'), null);
   });
 
+  it('never converts an invalid expiry into permanent authority', async () => {
+    const { sqlite, db } = createDb();
+    for (const value of ['invalid', ' ', -1, false, NaN, Infinity, 1, 123.45]) {
+      await assert.rejects(() => mintStudioCredential({ DB: db }, { accountId: 'acct_test', expiresAtUnix: value }), /credential_expiry_invalid/);
+    }
+    assert.equal(sqlite.prepare('SELECT count(*) AS count FROM agentsam_api_credentials').get().count, 0);
+  });
+
   it('keeps multiple independent account keys active with optional expiry', async () => {
     const { sqlite, db } = createDb();
     const expiresAtUnix = Math.floor(Date.now() / 1000) + 3600;

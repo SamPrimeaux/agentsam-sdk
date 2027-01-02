@@ -27,3 +27,7 @@ export * from './scene-format';
 export * from './resource-ref';
 export * from './scene-document';
 export * from './bim-model';
+
+export * from './runtime-vocabulary';
+export * from './agent-environments';
+export * from './managed-agents';

@@ -43,6 +43,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
   const [detailId, setDetailId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [kind, setKind] = useState("all");
   const [newestFirst, setNewestFirst] = useState(true);
   const detail = rows.find(row => row.id === detailId);
   const confirming = rows.find(row => row.id === confirmId);
@@ -50,6 +51,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
   const statuses = [...new Set(rows.map(row => row.status))].sort();
   const visible = rows.filter(row =>
     (status === "all" || row.status === status) &&
+    (kind === "all" || row.kind === kind) &&
     (!search || [row.name, row.id, row.kind, row.env, row.prefix].some(value => String(value ?? "").toLowerCase().includes(search)))
   ).sort((a,b) => newestFirst ? b.created_at_unix - a.created_at_unix : a.created_at_unix - b.created_at_unix);
 
@@ -124,6 +126,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
             <option value="all">All statuses</option>
             {statuses.map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
           </select>
+          <select aria-label="Filter keys by type" value={kind} onChange={event => setKind(event.target.value)} className="h-9 rounded-md border border-border bg-background px-3 text-sm"><option value="all">All key types</option><option value="account">Account API</option><option value="service">Service API</option></select>
           <span className="text-xs tabular-nums text-muted-foreground" role="status">{loading ? "Refreshing…" : `${visible.length} of ${rows.length} credentials`}</span>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -142,8 +145,8 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
             <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-5 py-6 text-center">
               <KeyRound className="size-5 text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">{error ? "Credential inventory unavailable" : rows.length ? "No matching credentials" : "No credentials yet"}</p>
-              {!error && rows.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</Button>}
-              {!error && rows.length === 0 && <p className="text-sm text-muted-foreground">Create an account API key or service bridge key to get started.</p>}
+              {!error && rows.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => { setQuery(""); setStatus("all"); setKind("all"); }}>Clear filters</Button>}
+              {!error && rows.length === 0 && <p className="text-sm text-muted-foreground">Create an account API key or service API key to get started.</p>}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -152,7 +155,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
                   <th scope="col" className={heading}>Name</th>
                   <th scope="col" className={heading}>Status</th>
                   <th scope="col" className={heading}>Type</th>
-                  <th scope="col" className={heading}>Environment</th>
+                  <th scope="col" className={heading}>Variable</th>
                   <th scope="col" className={heading}>Secret preview {info("About secret previews", "Only the masked preview is available after creation.")}</th>
                   <th scope="col" className={heading} aria-sort={newestFirst ? "descending" : "ascending"}><button type="button" className="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:outline focus-visible:outline-ring" onClick={() => setNewestFirst(value => !value)}>Created {newestFirst ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}</button></th>
                   <th scope="col" className={heading}>Expires</th>
@@ -166,7 +169,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
                         <button type="button" className="max-w-64 truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-ring" onClick={() => setDetailId(row.id)} title={row.name}>{row.name}</button>
                       </td>
                       <td className={cell}><span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium capitalize ${row.status === "active" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{row.status}</span></td>
-                      <td className={cell}>{row.kind === "service" ? "Bridge" : "Account"}</td>
+                      <td className={cell}>{row.kind === "service" ? "Service API" : "Account API"}</td>
                       <td className={cell}>{row.env}</td>
                       <td className={cell}><code className="text-xs">{row.secret_preview || row.prefix}</code></td>
                       <td className={cell}>{formatUnixDate(row.created_at_unix)}</td>
@@ -189,7 +192,7 @@ export function CredentialsTable({ refreshToken = 0 }: { refreshToken?: number }
           <div><DialogTitle>{detail.name}</DialogTitle><DialogDescription>Credential details</DialogDescription></div>
           <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
             {[
-              ["Tracking ID", detail.id], ["Status", detail.status], ["Type", detail.kind], ["Environment", detail.env],
+              ["Tracking ID", detail.id], ["Status", detail.status], ["Type", detail.kind], ["Variable", detail.env],
               ["Secret preview", detail.secret_preview || detail.prefix], ["Created", formatUnixDate(detail.created_at_unix)],
               ["Expires", detail.expires_at_unix ? formatUnixDate(detail.expires_at_unix) : "Never"],
               ["Last used", detail.last_used_at_unix ? formatUnixDate(detail.last_used_at_unix) : "Never"],

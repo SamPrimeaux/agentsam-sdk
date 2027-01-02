@@ -464,3 +464,15 @@ test('nested Media routes mount exactly one library through the router Outlet', 
     assert.match(source, /component: MediaLibraryPage/);
   }
 });
+
+test('AgentSam platform overview is composed in General settings, not the commerce home', () => {
+  const settings = readFileSync(new URL('../frontend/src/components/settings/LocalStudioSettingsPage.tsx', import.meta.url), 'utf8');
+  const general = readFileSync(new URL('../frontend/src/components/settings/localStudioSettingsManifest.ts', import.meta.url), 'utf8');
+  const home = readFileSync(new URL('../frontend/src/components/home/AgentSamPlatformHome.tsx', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /renderViewIntro=\{\(unit, view\) => unit === "general" && view === "overview" && !embedded \? <AgentSamPlatformHome/);
+  assert.match(general, /id: "general",[\s\S]{0,350}id: "overview"/);
+  assert.match(settings, /unit === "general" && view === "security"/);
+  assert.match(home, /to="\/admin\/home"/);
+  assert.doesNotMatch(shell, /AgentSamPlatformHome/);
+});
