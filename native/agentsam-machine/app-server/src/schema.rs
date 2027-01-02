@@ -15,6 +15,8 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("thread/list", "ThreadListParams", "ThreadListResult"),
     ("thread/name/set", "ThreadNameParams", "NoParams"),
     ("thread/archive", "ThreadParams", "NoParams"),
+    ("tool/discover", "ToolDiscoverParams", "ToolResult"),
+    ("tool/call", "ToolCallParams", "ToolResult"),
 ];
 
 /// (notification or server request, params type)
@@ -39,6 +41,9 @@ fn thread_definitions() -> Value {
         json!({"type":"object","required":required,"properties":properties})
     };
     json!({
+        "ToolDiscoverParams": object(&[], json!({"query":s,"pluginKey":s})),
+        "ToolCallParams": object(&["toolKey"], json!({"toolKey":s,"arguments":any,"approvalId":s,"threadId":s})),
+        "ToolResult": any,
         "ThreadStartParams": object(&[], json!({"name":s,"model":s})),
         "ThreadParams": object(&["threadId"], json!({"threadId":s})),
         "ThreadResult": object(&["thread"], json!({"thread":any})),

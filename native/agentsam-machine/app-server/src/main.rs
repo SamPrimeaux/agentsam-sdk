@@ -7,6 +7,7 @@ use agentsam_rmcp_client::{
 mod cli;
 mod schema;
 mod threads;
+mod tools;
 
 use serde_json::{json, Value};
 use std::{
@@ -157,11 +158,20 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
     }
     // Notifications do not produce replies or initiate network activity.
     input.get("id")?;
-    if let Some(method) = input["method"].as_str().filter(|method| threads::handles(method)) {
+    if let Some(method) = input["method"]
+        .as_str()
+        .filter(|method| threads::handles(method) || tools::handles(method))
+    {
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .unwrap_or_default();
-        return Some(match threads::call(method, &input["params"], Path::new(&home)).await {
+        let home = Path::new(&home);
+        let outcome = if tools::handles(method) {
+            tools::call(method, &input["params"], home).await
+        } else {
+            threads::call(method, &input["params"], home).await
+        };
+        return Some(match outcome {
             Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
             Err((code, message)) => error(id, code, &message),
         });

@@ -14,23 +14,23 @@ pub fn handles(method: &str) -> bool {
     )
 }
 
-struct Account {
-    origin: Url,
-    bearer: String,
-    id: String,
-    http: reqwest::Client,
+pub(crate) struct Account {
+    pub(crate) origin: Url,
+    pub(crate) bearer: String,
+    pub(crate) id: String,
+    pub(crate) http: reqwest::Client,
 }
 
-fn failed(message: impl Into<String>) -> Failure {
+pub(crate) fn failed(message: impl Into<String>) -> Failure {
     (-32000, message.into())
 }
-fn signed_out() -> Failure {
+pub(crate) fn signed_out() -> Failure {
     (-32001, "not signed in to AgentSam; run `agentsam login`".into())
 }
 
 impl Account {
     /// The login written by `agentsam login`, refused if others can read it.
-    fn load(home: &Path) -> Result<Self, Failure> {
+    pub(crate) fn load(home: &Path) -> Result<Self, Failure> {
         let file = home.join(".agentsam/auth/session.json");
         #[cfg(unix)]
         {
@@ -137,7 +137,7 @@ fn view(row: &Value) -> Value {
     })
 }
 
-fn required<'a>(params: &'a Value, name: &str) -> Result<&'a str, Failure> {
+pub(crate) fn required<'a>(params: &'a Value, name: &str) -> Result<&'a str, Failure> {
     params[name]
         .as_str()
         .filter(|value| !value.trim().is_empty() && value.len() <= 256)
