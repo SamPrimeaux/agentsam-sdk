@@ -3,6 +3,7 @@
 use agentsam_rmcp_client::{
     call_bound_tool, call_public_tool, discover_bound_tools, discover_public_tools, ProbeError,
 };
+#[cfg(unix)]
 mod cli;
 mod schema;
 mod threads;
@@ -157,7 +158,9 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
     // Notifications do not produce replies or initiate network activity.
     input.get("id")?;
     if let Some(method) = input["method"].as_str().filter(|method| threads::handles(method)) {
-        let home = std::env::var_os("HOME").unwrap_or_default();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .unwrap_or_default();
         return Some(match threads::call(method, &input["params"], Path::new(&home)).await {
             Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
             Err((code, message)) => error(id, code, &message),
@@ -319,8 +322,24 @@ fn serve(
     Ok(())
 }
 
+/// Sockets and the daemon are Unix-only; elsewhere the server speaks stdio.
+#[cfg(not(unix))]
+fn run_stdio() -> io::Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    let directory = match (args.next(), args.next()) {
+        (Some(flag), Some(directory)) if flag == "--mcp-dir" => std::path::PathBuf::from(directory),
+        _ => return Err(io::Error::other("usage: agentsam-app-server --mcp-dir <directory>")),
+    };
+    let runtime = tokio::runtime::Runtime::new()?;
+    serve(io::stdin().lock(), io::stdout(), &directory, runtime.handle(), false)
+}
+
 fn main() {
-    if let Err(failure) = cli::run() {
+    #[cfg(unix)]
+    let outcome = cli::run();
+    #[cfg(not(unix))]
+    let outcome = run_stdio();
+    if let Err(failure) = outcome {
         eprintln!("agentsam app-server: {failure}");
         std::process::exit(1);
     }
