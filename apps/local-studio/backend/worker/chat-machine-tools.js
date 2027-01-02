@@ -1,7 +1,10 @@
 // Hosted chat's machine tools. Every operation goes through the same registered
 // tool binding Remote Control uses, so account policy, the terminal kill switch,
 // ownership checks and the execution ledger apply unchanged.
+import { serveProjectAttachment } from './work-project-context.js';
+const MATERIALIZE_TOOL = 'machine_attachment_materialize';
 const FILE_TOOLS = Object.freeze({
+  [MATERIALIZE_TOOL]: { key: 'agentsam.rc.fs.write', mcp: 'rc.fs.write', operation: 'filesystem.write', args: ['path'] },
   machine_list_dir: { key: 'agentsam.rc.fs.list', mcp: 'rc.fs.list', operation: 'filesystem.list', args: ['path', 'depth'] },
   machine_read: { key: 'agentsam.rc.fs.read', mcp: 'rc.fs.read', operation: 'filesystem.read', args: ['path'] },
   machine_search: { key: 'agentsam.rc.fs.search', mcp: 'rc.fs.search', operation: 'filesystem.search', args: ['path', 'q', 'mode'] },
@@ -99,6 +102,9 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
     }
     const file = FILE_TOOLS[tool];
     const requested = clean(args.connection_id) || null;
+    if (tool === MATERIALIZE_TOOL && (!requested || !clean(args.path) || !clean(args.attachment_id))) {
+      return { ok: false, error: 'attachment_connection_path_required' };
+    }
     // select() is scoped to the account: another account's machine is never found.
     const target = await runtime.select({
       accountId,
@@ -110,11 +116,43 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
     let toolKey;
     let mcpName;
     let toolArgs;
+    let originalReceipt;
+    let originalSource;
     if (file) {
       toolKey = file.key;
       mcpName = file.mcp;
       toolArgs = { connection_id: connectionId };
       for (const name of file.args) if (args[name] !== undefined && args[name] !== '') toolArgs[name] = args[name];
+      if (tool === MATERIALIZE_TOOL) {
+        // The caller supplies only a registry ID and destination; never a URL
+        // or an inline binary payload. Account lookup and binding enforce ownership.
+        const attachmentId = clean(args.attachment_id);
+        const head = await serveProjectAttachment(env, accountId, attachmentId, { method: 'HEAD' });
+        if (!head.ok) return { ok: false, error: 'attachment_unavailable' };
+        const size = Number(head.headers.get('content-length'));
+        const sha256 = head.headers.get('x-agentsam-attachment-sha256');
+        const etag = head.headers.get('etag');
+        if (!Number.isSafeInteger(size) || size <= 0 || !/^[a-f0-9]{64}$/.test(sha256 || '') || !etag) {
+          return { ok: false, error: 'attachment_version_unavailable' };
+        }
+        // The approval binds the immutable descriptor, never embedded bytes.
+        const descriptor = JSON.stringify({ attachment_id: attachmentId, bytes: size, sha256, etag });
+        originalSource = {
+          accountId, descriptor, bytes: size, sha256,
+          async open() {
+            // Reauthorize the account-owned original on every transport retry.
+            const source = await serveProjectAttachment(env, accountId, attachmentId);
+            if (!source.ok || !source.body || Number(source.headers.get('content-length')) !== size ||
+                source.headers.get('x-agentsam-attachment-sha256') !== sha256 || source.headers.get('etag') !== etag) {
+              await source.body?.cancel().catch(() => {});
+              throw Object.assign(new Error('attachment_version_changed'), { code: 'attachment_version_changed' });
+            }
+            return source.body;
+          },
+        };
+        toolArgs = { connection_id: connectionId, path: clean(args.path), content: descriptor, overwrite: false, mode: 0o600 };
+        originalReceipt = { sha256, bytes: size };
+      }
       if (tool === 'machine_edit') toolArgs.new_text = String(args.new_text ?? '');
       if (tool === 'machine_write') toolArgs.content = String(args.content ?? '');
       if (!toolArgs.path) toolArgs.path = '~';
@@ -139,6 +177,7 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
       toolKey,
       mcpName,
       args: toolArgs,
+      ...(originalSource ? { originalSource } : {}),
     });
     if (!receipt.ok) {
       return {
@@ -146,6 +185,13 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
         error: receipt.error || 'machine_tool_failed',
         ...(receipt.approval_id ? { approval_id: receipt.approval_id, connection_id: connectionId } : {}),
       };
+    }
+    if (originalReceipt) {
+      const actual = receipt.result;
+      if (!actual?.path || actual.sha256 !== originalReceipt.sha256 || Number(actual.bytes ?? actual.size) !== originalReceipt.bytes) {
+        return { ok: false, error: 'attachment_write_integrity_unverified', connection_id: connectionId };
+      }
+      return { ok: true, connection_id: connectionId, path: actual.path, ...originalReceipt };
     }
     return { ok: true, connection_id: connectionId, ...shape(tool, receipt.result, args) };
   } catch (error) {

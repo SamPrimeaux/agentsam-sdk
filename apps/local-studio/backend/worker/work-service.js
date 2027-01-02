@@ -5,7 +5,7 @@ import { normalizePluginOAuthScopes, resolvePluginOAuthGrant } from "./plugin-oa
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
 
-import { listAccountLibraryResources, serveAccountLibraryFile, mutateAccountLibraryArtifact, mutateAccountLibraryMediaAsset } from './work-library-resources.js';
+import { listAccountLibraryResources, serveAccountLibraryFile, serveAccountLibraryMediaFile, mutateAccountLibraryArtifact, mutateAccountLibraryMediaAsset } from './work-library-resources.js';
 import { handleWorkCadRequest, isWorkCadRequest } from './work-cad-models.js';
 import { handleWorkCadCatalogRequest, isWorkCadCatalogRequest } from './work-cad-catalog.js';
 import { handleCanvasRequest, isCanvasRequest } from './work-canvas.js';
@@ -309,6 +309,8 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
     if (projectContextRoute) return handleProjectContextRequest(request, env, actorId, workAccountId, url);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);
     if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, workAccountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
+    const originalMedia = /^\/api\/work\/library\/media\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);
+    if (originalMedia && method === 'GET') return serveAccountLibraryMediaFile(env, workAccountId, originalMedia[1]);
     const artifactPatch = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
     if (artifactPatch && method === 'PATCH') return mutateAccountLibraryArtifact(request, env, workAccountId, artifactPatch[1]);
     const mediaPatch = /^\/api\/work\/library\/media\/([A-Za-z0-9_-]+)$/.exec(url.pathname);

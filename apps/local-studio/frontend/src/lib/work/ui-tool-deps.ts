@@ -1,4 +1,4 @@
-import { readChatAttachment, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { readChatAttachment, readChatAttachmentRange, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { openChatAttachment } from "./open-attachment";
 import { useWorkStore } from "./store";
 import type { UiToolDeps } from "./ui-tool-runtime.ts";
@@ -8,6 +8,7 @@ export function createViewerToolDeps(attachments: ChatAttachmentReference[], acc
   return {
     attachments,
     async readAttachment(ref) { return new Uint8Array(await (await readChatAttachment(ref, accountId)).arrayBuffer()); },
+    readAttachmentRange(ref,offset,limit) { return readChatAttachmentRange(ref,accountId,offset,limit); },
     openAttachment: (ref, entry) => openChatAttachment(ref, ref.name, entry),
     projectFiles() {
       const state = useWorkStore.getState();

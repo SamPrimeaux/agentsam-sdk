@@ -63,3 +63,32 @@ test('underscore plugin keys and unknown health stay visible with truthful statu
   assert.equal(github?.status,'reconnect');
   assert.equal(github?.action.type,'setup');
 });
+
+import { capabilityReference,addCapabilityReference,validCapabilityReferences,MAX_COMPOSER_CAPABILITIES } from '../frontend/src/lib/work/composer-capability-reference.ts';
+import { searchConnectedAgentTools } from '../backend/worker/connected-agent-tools.js';
+
+test('new custom installs and skills use durable IDs, even with identical aliases',()=>{
+  const entries=projectComposerCatalog({plugins:[
+    {...mcp,id:'first',plugin_key:'custom.one',mention_aliases:['@my-tool']},
+    {...mcp,id:'second',plugin_key:'custom.two',mention_aliases:['@my-tool']},
+    {...mcp,id:'stale',plugin_key:'custom.one',is_enabled:false},
+  ],skills:[{id:'skill_new',label:'Customer skill',mention:'my-tool',ready:true}]});
+  const matches=filterComposerCatalog(entries,'my-tool');
+  assert.equal(matches.length,3);
+  const refs=matches.map(capabilityReference);
+  assert.equal(new Set(refs.map(x=>x.id)).size,3);
+  assert.deepEqual(validCapabilityReferences(JSON.parse(JSON.stringify(refs))),refs);
+  assert.deepEqual(addCapabilityReference(refs,refs[0]),refs);
+  assert.deepEqual(validCapabilityReferences([{...refs[0],id:'skill:foreign'}]),[]);
+  assert.equal(capabilityReference({...matches[0],ready:false}),null);
+});
+test('selection limits never replace an already-selected capability',()=>{
+  const refs=Array.from({length:MAX_COMPOSER_CAPABILITIES},(_,i)=>({id:'plugin:'+i,kind:'plugin',label:'Plugin '+i,mention:'@custom'}));
+  assert.deepEqual(addCapabilityReference(refs,{...refs[0],id:'plugin:overflow'}),refs);
+});
+test('discovery constrains exact plugin key and retains account policy even on colliding tool labels',async()=>{
+  const runtime={tools:[{plugin_key:'custom.one',tool_key:'one.search',description:'search'},{plugin_key:'custom.two',tool_key:'two.search',description:'search'}]};
+  assert.deepEqual((await searchConnectedAgentTools(runtime,'search',()=>true,'custom.two')).tools.map(x=>x.tool_key),['two.search']);
+  assert.equal((await searchConnectedAgentTools(runtime,'search',()=>false,'custom.two')).total,0);
+  assert.equal((await searchConnectedAgentTools(runtime,'search',()=>true,'custom.missing')).total,0);
+});

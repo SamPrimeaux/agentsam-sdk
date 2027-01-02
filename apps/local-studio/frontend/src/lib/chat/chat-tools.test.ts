@@ -48,11 +48,11 @@ test("history converts to provider tool messages", () => {
 });
 
 
-test("viewer tools are selected for the current turn, not automatically for every historic attachment", () => {
+test("conversation attachments remain accessible in follow-up turns, while project-only viewer tools remain relevant", () => {
   const old = { role: "user", content: "Here is a file", attachments: [{ name: "plan.ifc" }] };
   const greeting = { role: "user", content: "hey" };
   assert.equal(shouldAttachUiTools([greeting]), false);
-  assert.equal(shouldAttachUiTools([old, greeting]), false);
+  assert.equal(shouldAttachUiTools([old, greeting]), true);
   assert.equal(shouldAttachUiTools([greeting], undefined, [{ path: "main.rs" }]), false);
   assert.equal(shouldAttachUiTools([{ ...greeting, attachments: [{ name: "photo.png" }] }]), true);
   assert.equal(shouldAttachUiTools([old, { role: "user", content: "Open the attachment" }]), true);

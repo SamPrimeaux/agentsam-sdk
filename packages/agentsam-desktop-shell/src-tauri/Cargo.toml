@@ -30,6 +30,10 @@ rfd = "0.15"
 # Local Native CAD Kernel
 cad-kernel = { path = "../../../native/cad-kernel" }
 
+[target.'cfg(unix)'.dependencies]
+# Existing transitive libc dependency, used directly for destination-volume capacity.
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Native NSColorPanel for per-terminal appearance (commands/color_panel.rs).
 objc2 = "0.6"

@@ -4,7 +4,7 @@ export const CONNECTED_TOOLS: readonly UiToolDef[] = [
   {
     name: "connected_tools_search",
     description: "Discover this account's connected, registered provider tools by provider, capability, or action (e.g. cloudflare, github, gmail). Returns exact tool keys and argument schemas. A registered tool does not guarantee a provider request will succeed.",
-    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
+    parameters: { type: "object", properties: { query: { type: "string" }, plugin_key:{type:"string",description:"Exact plugin key from a selected capability; omit for general search."} }, required: ["query"], additionalProperties: false },
   },
   {
     name: "connected_tool_execute",
@@ -30,12 +30,12 @@ export async function runConnectedTool(call: UiToolCall, signal: AbortSignal, co
     args = parsed;
   } catch { return { ok: false, error: "arguments_invalid" }; }
   if (!CONNECTED_TOOL_NAMES.has(call.name)) return { ok: false, error: "unknown_tool" };
-  if (call.name === "connected_tools_search" && typeof args.query !== "string") return { ok: false, error: "query_required" };
+  if (call.name === "connected_tools_search" && (typeof args.query !== "string" || (args.plugin_key!==undefined && typeof args.plugin_key!=="string"))) return { ok: false, error: "query_required" };
   if (call.name === "connected_tool_execute" && (typeof args.tool_key !== "string" || !args.arguments || typeof args.arguments !== "object" || Array.isArray(args.arguments))) return { ok: false, error: "arguments_invalid" };
   // Whitelist the wire fields: model output cannot choose the account, approve
   // a tool, change the execution action, or override the authenticated session.
   const body = call.name === "connected_tools_search"
-    ? { action: "discover", query: args.query }
+    ? { action: "discover", query: args.query, ...(typeof args.plugin_key==="string"&&args.plugin_key?{plugin_key:args.plugin_key}:{}) }
     : { action: "agent_execute", tool_key: args.tool_key, arguments: args.arguments, conversation_id: conversationId || null, ...(typeof args.approval_id==="string"?{approval_id:args.approval_id}:{}) };
   try {
     const response = await fetchImpl("/api/plugins/tools/execute", {

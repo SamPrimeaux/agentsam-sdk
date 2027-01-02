@@ -1,7 +1,7 @@
 /** Presentation only. Approval authority remains in the existing ACP endpoint. */
 export type ApprovalPresentationInput = {
   actionSummary?: string; toolName?: string; toolKey?: string; handlerKey?: string;
-  riskLevel?: string; sanitizedInput?: Record<string, unknown>;
+  pluginKey?: string; pluginName?: string; provider?: string; riskLevel?: string; sanitizedInput?: Record<string, unknown>;
   status?: string; expiresAt?: number; decidedAt?: number; createdAt?: number;
 };
 type Detail = { label: string; value: string };
@@ -52,7 +52,10 @@ export function presentApproval(item:ApprovalPresentationInput) {
   const statusLabel=({pending:"Awaiting decision",approved:"Approved",denied:"Denied",expired:"Expired",cancelled:"Cancelled"} as Record<string,string>)[status] || "Review unavailable";
   const primary=primaryKeys.flatMap(key=>{const value=scalar(input[key]);return value!==undefined && value.trim()?[{label:label(key),value}]:[];});
   const extras=detailRows(input).filter(row=>!primary.some(other=>other.label===row.label&&other.value===row.value));
-  return {title,summary,terminal,command,commandUnavailable:terminal && operation==="terminal.execute" && !command,
+  const identity = [item.pluginKey, item.pluginName, item.provider, scalar(input.provider), item.toolKey, item.toolName, operation].filter(Boolean).join(" ").toLowerCase();
+  const resourceKind = terminal ? "terminal" : /github/.test(identity) ? "github" : /cloudflare/.test(identity) ? "cloudflare" : /gmail|email|(?:^|[._ -])mail(?:$|[._ -])/.test(identity) ? "mail" : /stripe/.test(identity) ? "stripe" : /browser|web[._ ]/.test(identity) ? "browser" : /database|d1[._ ]|sql[._ ]/.test(identity) ? "database" : /filesystem|files?[._ ]/.test(identity) ? "files" : "other";
+  const resourceLabel = item.pluginName || ({ terminal:"Terminal",github:"GitHub",cloudflare:"Cloudflare",mail:"Mail",stripe:"Stripe",browser:"Browser",database:"Database",files:"Files",other:item.pluginKey || item.provider || "AgentSam" })[resourceKind];
+  return {resourceKind,resourceLabel,title,summary,terminal,command,commandUnavailable:terminal && operation==="terminal.execute" && !command,
     risk,riskLabel,status,statusLabel,primary,extras,operation};
 }
 

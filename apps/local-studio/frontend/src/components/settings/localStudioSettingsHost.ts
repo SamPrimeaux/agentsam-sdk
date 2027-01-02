@@ -548,7 +548,7 @@ function isStudioSkillRecord(value:unknown):value is StudioSkillApiRecord {
 }
 async function skillRequest(path="",init?:RequestInit) {
   const body=init?.body?JSON.parse(String(init.body)):undefined;
-  return settingsRequest<{ok:boolean;skills?:unknown[];access?:CatalogAccess;error?:string}>(
+  return settingsRequest<{ok:boolean;skills?:unknown[];access?:CatalogAccess;error?:string;hasMore?:boolean;nextOffset?:number}>(
     "/api/settings/skills"+path,(init?.method||"GET") as "GET"|"POST"|"PUT"|"DELETE",body);
 }
 type AgentApiRecord = SettingsAgent & {modelId:string;active:boolean};
@@ -582,8 +582,18 @@ async function loadAgentSettings():Promise<{
 }
 
 async function loadAccountSkills():Promise<{items:SettingsCatalogItem[];access?:CatalogAccess}> {
-  const data=await skillRequest();
-  return {access:data.access,items:(data.skills||[]).filter(isStudioSkillRecord).map(skill=>({
+  let data=await skillRequest("?limit=100&offset=0");
+  const access=data.access;
+  const skills=[...(data.skills||[])];
+  let offset=0;
+  while(data.hasMore){
+    const next=data.nextOffset;
+    if(typeof next!=="number"||!Number.isSafeInteger(next)||next<=offset)throw new Error("skill_catalog_invalid_page");
+    offset=next;
+    data=await skillRequest("?limit=100&offset="+offset);
+    skills.push(...(data.skills||[]));
+  }
+  return {access,items:skills.filter(isStudioSkillRecord).map(skill=>({
     id:skill.id,name:skill.name,subtitle:skill.description,
     meta:skill.trigger,trigger:skill.trigger,content:skill.content,status:"healthy" as const,
     readOnly:skill.readOnly===true,

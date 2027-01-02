@@ -1,12 +1,13 @@
 import { useCompanionMotion } from './CompanionMotion';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useWorkStore } from '@/lib/work/store';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
 import { ConversationAttachmentCard } from '@/components/workbench/thread';
-import { List, ShieldCheck, Fingerprint, Mail, Settings, Pencil, MessageSquare, LoaderCircle, Target } from 'lucide-react';
+import { List, ShieldCheck, Fingerprint, Mail, Settings, Pencil, LoaderCircle, Target } from 'lucide-react';
 import { CodeApprovalMenu } from '@/components/workbench/code-approval-menu';
 import { CompanionIdentityCards } from './CompanionIdentityCards';
 import { CompanionMail } from './CompanionMail';
+import { CompanionActivity } from './CompanionActivity';
 import { AgentProfileHero } from '@inneranimalmedia/agentsam-settings/frontend';
 import '@inneranimalmedia/agentsam-settings/frontend/styles.css';
 import { useCompanionSettings } from './CompanionContext';
@@ -45,7 +46,6 @@ export function CompanionStage() {
   const [panel, setPanel] = useState<'Activity' | 'Approvals' | 'Identity' | 'Mail'>('Activity');
   const [choosing, setChoosing] = useState(false);
   const messages = chat?.messages ?? [];
-  const requests = messages.filter(m => m.role === 'user' && m.id !== 'welcome-msg').reverse();
   const files = new Map<string, ChatAttachmentReference>();
   if (panel === 'Activity') {
     for (const message of messages) {
@@ -54,18 +54,6 @@ export function CompanionStage() {
         if (file?.id) files.set(file.id, file);
       }
     }
-  }
-  const groups = new Map<string, typeof requests>();
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  for (const request of requests) {
-    const date = new Date(request.createdAt);
-    const label = date.toDateString() === today.toDateString() ? 'Today'
-      : date.toDateString() === yesterday.toDateString() ? 'Yesterday' : date.toLocaleDateString();
-    const list = groups.get(label) ?? [];
-    list.push(request);
-    groups.set(label, list);
   }
   const choices = [
     ...INNERANIMAL_COMPANIONS.filter(profile => profile.selectable),
@@ -87,24 +75,12 @@ export function CompanionStage() {
             onClick={() => setPanel(name)}><Icon size={18} /><span>{name}</span></button>)}
       </nav>
     </AgentProfileHero>
-    {panel === 'Activity' && <section className="companion-log" aria-label="Conversation activity">
-      {goal && <div className="companion-entry"><Target size={17} /><div><strong>{goal.title}</strong>
-        <small>{goal.status === 'paused' ? 'Paused goal' : 'Current goal'}</small></div></div>}
-      <h3>Conversation activity</h3>
-      {!requests.length && <p>Requests from this conversation will appear here.</p>}
-      {Array.from(groups, ([label, items]) => <details key={label} open>
-        <summary>{label} · {items.length}</summary>
-        {items.map(request => <div className="companion-entry" key={request.id}>
-          <MessageSquare size={15} aria-hidden="true" />
-          <div><strong>{request.content.trim() || 'Attachment'}</strong>
-            <small>{working && request === requests[0] ? 'Working · ' : ''}
-              {new Date(request.createdAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}</small></div>
-        </div>)}
-      </details>)}
-    </section>}
-    {panel === 'Activity' && <section className="companion-log" aria-label="Conversation files">
+    {panel === 'Activity' && <>
+      {goal && <section className="companion-log"><div className="companion-entry"><Target size={17}/><div><strong>{goal.title}</strong><small>{goal.status === 'paused' ? 'Paused goal' : 'Current goal'}</small></div></div></section>}
+      {chat ? <CompanionActivity key={chat.id} chat={chat} working={working}/> : <section className="companion-log"><h3>Activity</h3><p>Work from this conversation will appear here.</p></section>}
+    </>}
+    {panel === 'Activity' && files.size > 0 && <section className="companion-log" aria-label="Conversation files">
       <h3>Uploaded files</h3>
-      {!files.size && <p>No uploads in this conversation.</p>}
       {chat && Array.from(files.values(), file =>
         <ConversationAttachmentCard key={file.id} refInfo={file} chatId={chat.id} />)}
     </section>}

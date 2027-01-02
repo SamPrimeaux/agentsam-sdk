@@ -61,3 +61,39 @@ test("archive_inspect lists real entries and rejects non-archives", async () => 
   assert.equal((await runtime.execute(call("archive_inspect", { name: "notes.md" }))).error, "not_an_archive");
   assert.equal((await runtime.execute(call("editor_read", {}))).error, "unknown_tool");
 });
+
+test("original attachment reads preserve arbitrary binary bytes and scope by actual ID", async () => {
+  const binary = Uint8Array.from({length: 5000}, (_, i) => i % 256);
+  const attached = [
+    {id:"ast_a",name:"geaux.gif",mimeType:"image/gif",size:binary.length,kind:"file" as const},
+    {id:"ast_b",name:"geaux.gif",mimeType:"image/gif",size:binary.length,kind:"file" as const},
+  ];
+  const { runtime } = harness({attachments:attached, readAttachment:async () => binary});
+  const list = await runtime.execute(call("attachment_list", {}));
+  assert.deepEqual((list.attachments as Array<{id:string}>).map(ref=>ref.id), ["ast_a","ast_b"]);
+  const first = await runtime.execute(call("attachment_read", {attachment_id:"ast_a"}));
+  assert.equal(first.next_offset, 4096);
+  const second = await runtime.execute(call("attachment_read", {attachment_id:"ast_a",offset:first.next_offset}));
+  assert.equal(second.next_offset, undefined);
+  assert.deepEqual(Buffer.concat([Buffer.from(String(first.content),"base64"),Buffer.from(String(second.content),"base64")]),Buffer.from(binary));
+  assert.equal((await runtime.execute(call("attachment_read",{attachment_id:"someone_else"}))).error,"attachment_not_in_conversation");
+  assert.equal((await runtime.execute(call("attachment_read",{attachment_id:"ast_a",offset:-1}))).error,"offset_invalid");
+  assert.equal((await runtime.execute(call("file_open",{name:"geaux.gif"}))).error,"ambiguous");
+});
+
+test("attachment range tools use bounded retrieval instead of hydrating a complete original", async () => {
+  const attached = [{id:"ast_range",name:"large.bin",mimeType:"application/octet-stream",size:24*1024*1024,kind:"file" as const}];
+  let reads=0;
+  const {runtime}=harness({
+    attachments:attached,
+    readAttachment:async()=>{throw Error("full read forbidden");},
+    readAttachmentRange:async (ref,offset,limit)=>{
+      assert.equal(ref.id,"ast_range"); assert.equal(offset,5000); assert.equal(limit,4096);
+      reads++; return new Uint8Array(limit).fill(0xaa);
+    },
+  });
+  const result=await runtime.execute(call("attachment_read",{attachment_id:"ast_range",offset:5000}));
+  assert.equal(result.ok,true);
+  assert.equal(result.next_offset,9096);
+  assert.equal(reads,1);
+});

@@ -817,3 +817,31 @@ test('an approval cannot be resumed by a different authenticated subject of the 
   await assert.rejects(h.binding.execute({...input,principal:{...principal,sub:'different-user'},approvalId:pending.approval_id}),/approval_request_mismatch/);
   assert.equal(h.executeCount,0);
 });
+
+test('resource approval seals the original version and destination before dispatching the private stream', async () => {
+  const tool=registeredTool('agentsam.rc.fs.write');
+  const h=harness({tool,decision:{allowed:true,needsApproval:true}});
+  const sha256='a'.repeat(64), bytes=24*1024*1024;
+  const descriptor=JSON.stringify({attachment_id:'ast_original',bytes,sha256,etag:'"version"'});
+  let opens=0;
+  const originalSource={accountId,descriptor,bytes,sha256,open:async()=>{opens++;return new ReadableStream();}};
+  const input={accountId,principal,connection,toolKey:tool.tool_key,mcpName:'rc.fs.write',
+    args:{path:'/tmp/explicit-original.bin',content:descriptor,overwrite:false,mode:0o600},originalSource};
+  const first=await h.binding.execute(input);
+  assert.equal(first.error,'approval_required');
+  assert.equal(h.operations.length,0);
+  assert.equal(opens,0);
+  h.approvalStatus='approved';
+  const changedDescriptor=JSON.stringify({attachment_id:'ast_original',bytes,sha256,etag:'"replaced"'});
+  await assert.rejects(h.binding.execute({...input,args:{...input.args,content:changedDescriptor},
+    originalSource:{...originalSource,descriptor:changedDescriptor},approvalId:first.approval_id}),/approval_request_mismatch/);
+  assert.equal(h.operations.length,0);
+  const resumed=await h.binding.execute({...input,approvalId:first.approval_id});
+  assert.equal(resumed.ok,true);
+  const [operation]=h.operations;
+  assert.deepEqual(operation.input,{path:'/tmp/explicit-original.bin',overwrite:false});
+  assert.equal(operation.binarySource.bytes,bytes);
+  assert.equal(operation.binarySource.sha256,sha256);
+  assert.equal(typeof operation.binarySource.open,'function');
+  assert.equal(opens,0,'binding passes an opener, not contents; the daemon adapter opens after capability negotiation');
+});

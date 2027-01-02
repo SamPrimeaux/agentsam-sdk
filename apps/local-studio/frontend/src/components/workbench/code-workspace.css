@@ -552,3 +552,47 @@
   line-height: 1.45;
 }
 
+
+/* Environment context belongs to the composer; keep project and branch controls
+   independent and contained at every viewport width. */
+.code-workspace__start-composer { gap: 0; }
+.code-workspace__context-row {
+  align-self: stretch;
+  min-height: 44px;
+  padding: 6px 9px;
+  margin: 0 5px -1px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 13px 13px 0 0;
+  background: var(--surface, var(--card));
+  gap: 7px;
+}
+.code-workspace__context-chip,
+.code-workspace__runtime-chip,
+.code-workspace__branch {
+  border-radius: 8px;
+}
+.code-workspace__context-chip,
+.code-workspace__branch {
+  border-color: transparent;
+}
+.code-workspace__context-chip[aria-expanded="true"] {
+  background: var(--muted);
+  border-color: var(--border);
+}
+.code-workspace__context-chip:focus-visible,
+.code-workspace__environment-row:focus-visible,
+.code-workspace__connect-workspace:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.code-workspace__environment-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.code-workspace__connect-menu {
+  border-radius: 15px;
+  max-height: min(480px, 72dvh, var(--radix-popover-content-available-height, 480px));
+}
+@media (max-width: 640px) {
+  .code-workspace__context-row { margin-inline: 3px; padding: 5px 6px; }
+}

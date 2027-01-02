@@ -319,7 +319,9 @@ async function loadConnectionsRegistryUncached(env, userId) {
     // account had already authorized. Readiness stays a separate state.
     .filter((row) => isComposerPluginVisible(row)
       && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
-    .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
+    // The composer projection carries effective visibility, including enabled
+    // installations. Settings retains the original catalog visibility flag.
+    .map((row) => ({ ...safePluginSettingsRecord(row, pluginRegistry.tools), composer_visible:true }));
 
   const latestByProvider = new Map();
   for (const row of secretsResult?.results || []) {
