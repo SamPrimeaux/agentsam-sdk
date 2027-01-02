@@ -414,7 +414,7 @@ export function createRuntimeClient({
     },
 
     /** Invoke a filesystem, Git, terminal-session or provider-native runtime operation. */
-    async invoke({ accountId, lane, connectionId = null, operation, input = {}, probe = false } = {}) {
+    async invoke({ accountId, lane, connectionId = null, operation, input = {}, probe = false, binarySource } = {}) {
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const operationName = clean(operation);
@@ -433,6 +433,10 @@ export function createRuntimeClient({
       if (!adapter || typeof adapter.invoke !== 'function') {
         throw runtimeError('runtime_operation_unsupported', `runtime adapter ${adapterId || 'unknown'} does not support operations`);
       }
+      if (binarySource && (adapterId !== 'agentsamd' || operationName !== 'filesystem.write' ||
+          input.overwrite !== false || !input.path || typeof binarySource.open !== 'function')) {
+        throw runtimeError('binary_transfer_unsupported', 'the selected adapter/operation does not support verified binary creation');
+      }
       const endpoint = clean(selected.endpoint_url || selected.base_url);
       const credential = adapterId === 'provider_native' ? null : await resolveCredential(credentialResolver, selected, owner);
       const hydrated = {
@@ -444,7 +448,7 @@ export function createRuntimeClient({
       };
       const result = await dispatch({
         connections: [hydrated],
-        job: { operation: operationName, input },
+        job: { operation: operationName, input, ...(binarySource ? { binarySource } : {}) },
         fetch: fetchImpl,
         maxAttempts,
         backoffMs,

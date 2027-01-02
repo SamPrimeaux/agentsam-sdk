@@ -30,3 +30,9 @@ test("shell blocks preserve multiline snippets and do not interpret CLI transcri
   assert.equal(shellBlockCommand("cli", "ls"), null);
   assert.equal(shellBlockCommand("bash", ""), null);
 });
+
+test("cloud repository attachment transfer only offers explicit machine selection, not general local writes", () => {
+  assert.deepEqual(machineToolsForRunMode("agent", true).map(tool=>tool.name), ["machine_attachment_materialize", "machine_list"]);
+  assert.deepEqual(machineToolsForRunMode("plan", true).map(tool=>tool.name), ["machine_list"]);
+  assert.deepEqual(machineToolsForRunMode("ask", true), []);
+});

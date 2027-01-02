@@ -1,13 +1,32 @@
-import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X, Terminal, AlertCircle, ChevronDown, Clock } from "lucide-react";
+import { IconAction } from '@/components/ui/icon-action';
+import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X, Terminal, AlertCircle, ChevronDown, Clock, Github, Cloud, Mail, Globe, Database, CreditCard, Folder } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchWithPasskey, loadPasskeys, needsDeviceKeySetup, openSecurityInBrowser, passkeyForApproval, passkeyForChange, securityResponseError, usesDeviceKey } from "@/lib/security/passkeys";
 import { approvalAction } from "@/lib/security/passkey-flow";
 import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 
 import { presentApproval, type ApprovalPresentationInput } from "./approval-presentation";
 import "./code-approval-menu.css";
+import { loadComposerCatalog } from "../../../agentsam/plugins";
+import type { ComposerCatalogEntry } from "@inneranimalmedia/agentsam-workbench/capabilities";
+
+function ApprovalIcon({ url, darkUrl, fallback }: { url?: string; darkUrl?: string; fallback: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (!url || failed) return <>{fallback}</>;
+  return <><img className="code-approval-brand-light" src={url} alt="" onError={() => setFailed(true)}/><img className="code-approval-brand-dark" src={darkUrl || url} alt="" onError={() => setFailed(true)}/></>;
+}
+
+function approvalPlugin(item: Approval, catalog: ComposerCatalogEntry[]) {
+  const normalize = (input: string) => input.toLowerCase().replace(/[^a-z0-9]+/g, ".");
+  const key = normalize(item.toolKey || item.toolName || item.handlerKey || "");
+  const explicit = normalize(item.pluginKey || "");
+  return catalog.filter(entry => entry.pluginKey && (entry.kind === "plugin" || entry.kind === "mcp")).sort((a,b) => (b.pluginKey?.length || 0) - (a.pluginKey?.length || 0)).find(entry => {
+    const candidate = normalize(entry.pluginKey || "");
+    return !!candidate && (explicit === candidate || key === candidate || key.startsWith(candidate + ".") || key.startsWith("agentsam." + candidate + "."));
+  });
+}
 
 type Approval = ApprovalPresentationInput & {
   id: string;
@@ -29,7 +48,7 @@ const MODE_LABEL: Record<ApprovalMode, string> = {
   custom: "Custom",
 };
 
-export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: string; inline?: boolean }) {
+export function CodeApprovalMenu({ sessionId, inline = false, resourceFilter }: { sessionId?: string; inline?: boolean; resourceFilter?: string }) {
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches);
   const [items, setItems] = useState<Approval[]>([]);
@@ -45,7 +64,9 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   const hasDeviceKey = security?.passkeys.some(key => key.kind === "device");
   const desktopLink = buildNavigateDeepLink("/admin/agentsam");
   const [revision, setRevision] = useState(0);
-  const [history, setHistory] = useState(true);
+  const [history, setHistory] = useState(resourceFilter !== "mail");
+  const [catalog,setCatalog] = useState<ComposerCatalogEntry[]>([]);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [mode, setMode] = useState<ApprovalMode | null>(null);
 
@@ -58,19 +79,30 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
   }, []);
 
   useEffect(() => {
+    if (!inline) return;
     const abort = new AbortController();
-    fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal })
-      .then(async response => {
-        if (!response.ok) return;
-        const body = await response.json();
-        if (["ask", "auto", "custom"].includes(body.policy?.approvalMode)) setMode(body.policy.approvalMode);
-      })
-      .catch(() => {});
+    loadComposerCatalog(abort.signal).then(entries => {
+      if (!abort.signal.aborted) setCatalog(entries);
+    }).catch(() => {});
     return () => abort.abort();
   }, [inline]);
 
   useEffect(() => {
-    if ((!open && !inline) || decidingId) return;
+    if (inline) return;
+    const abort = new AbortController();
+    fetch(policyEndpoint, { credentials: "same-origin", signal: abort.signal })
+      .then(async response => {
+        if (!response.ok) throw Error("Execution policy unavailable (" + response.status + ")");
+        const body = await response.json();
+        if (["ask", "auto", "custom"].includes(body.policy?.approvalMode)) setMode(body.policy.approvalMode);
+        else throw Error("Execution policy unavailable.");
+      })
+      .catch(error => { if (!abort.signal.aborted) setError(error.message || "Execution policy unavailable."); });
+    return () => abort.abort();
+  }, [inline, open]);
+
+  useEffect(() => {
+    if (!inline || decidingId) return;
     const abort = new AbortController();
     setListReady(false);
     setSecurity(null);
@@ -89,7 +121,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         const approvalBody = await response.json();
         if (!Array.isArray(approvalBody)) throw Error("Unexpected approval response");
         if (!abort.signal.aborted) {
-          const visible = inline ? approvalBody : approvalBody.filter((item: Approval) => Boolean(sessionId) && (item.conversationId === sessionId || item.sessionId === sessionId));
+          const visible = (approvalBody as Approval[]).filter(item => (!sessionId || item.conversationId === sessionId || item.sessionId === sessionId) && (!resourceFilter || presentApproval(item).resourceKind === resourceFilter));
           // Pending work stays first; previously decided items remain visible.
           setItems(visible.sort((a: Approval, b: Approval) => Number(b.status === "pending") - Number(a.status === "pending") || (b.createdAt || 0) - (a.createdAt || 0)));
           setListReady(true);
@@ -121,10 +153,17 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
     };
-  }, [open, inline, sessionId, revision, history, decidingId]);
+  }, [inline, sessionId, resourceFilter, revision, history, decidingId]);
+
+  useEffect(() => {
+    if (inline || !open) return;
+    let active = true;
+    void loadPasskeys().then(value => { if (active) setSecurity(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [inline, open]);
 
   async function saveMode(next: ApprovalMode) {
-    if (actionInFlight.current) return;
+    if (actionInFlight.current || next === mode) { if (next === mode) setOpen(false); return; }
     actionInFlight.current = true;
     setAction("policy");
     setBusy(true);
@@ -139,6 +178,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       const body = await response.json();
       if (body.policy?.approvalMode !== next) throw Error("Policy update could not be verified");
       setMode(next);
+      setOpen(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -181,7 +221,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
 
   const shown = mode ?? "unknown";
   const modeLabel = mode ? MODE_LABEL[mode] : "Execution policy";
-  const changeOpen = (next: boolean) => setOpen(next);
+  const changeOpen = setOpen;
   const openSecuritySettings = () => {
     changeOpen(false);
     window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/general?view=security" } }));
@@ -201,48 +241,43 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
     <div className="code-approval-panel" data-inline={inline}>
       {!inline && <><header className="code-approval-header">
         <div>
-          <h2 id="code-approval-title">How should AgentSam run authorized tools?</h2>
-          <p id="code-approval-description">Plugin installation and accepted OAuth scopes authorize tool access. Your single account-wide execution preference controls routine actions; risk checks and execution restrictions still apply.</p>
+          <h2 id="code-approval-title">How should AgentSam approve actions?</h2>
+          <p id="code-approval-description">Account-wide · Existing tool grants, risk checks and runtime restrictions still apply. Protected changes require your approval key.</p>
         </div>
         <button type="button" className="code-approval-close" onClick={() => changeOpen(false)} aria-label="Close approval settings">
           <X size={17} aria-hidden="true" />
         </button>
       </header>
       <div className="code-approval-options" role="group" aria-label="Account execution policy">
-        <p className="code-approval-empty">Confirm protected policy changes with your registered approval key.</p>
+
         <button type="button" className="code-approval-option" data-mode="auto" aria-pressed={mode === "auto"} disabled={busy || mode === null} onClick={() => void saveMode("auto")}>
           <ShieldCheck size={21} aria-hidden="true" />
-          <span><strong>Run automatically</strong><small>Run eligible authorized actions without repeated prompts. Critical or explicitly confirmation-required actions still need review.</small></span>
+          <span><strong>Run automatically</strong><small>Run eligible actions without repeated prompts. Critical actions still require review.</small></span>
           {mode === "auto" && <Check size={19} aria-hidden="true" />}
         </button>
         <button type="button" className="code-approval-option" data-mode="ask" aria-pressed={mode === "ask"} disabled={busy || mode === null} onClick={() => void saveMode("ask")}>
           <Hand size={21} aria-hidden="true" />
-          <span><strong>Ask for approval</strong><small>Request approval for actions that require review under account policy.</small></span>
+          <span><strong>Ask for approval</strong><small>Review actions when required by your policy.</small></span>
           {mode === "ask" && <Check size={19} aria-hidden="true" />}
         </button>
         <button type="button" className="code-approval-option" data-mode="custom" aria-pressed={mode === "custom"} disabled={busy || mode === null} onClick={() => void saveMode("custom")}>
           <Settings2 size={21} aria-hidden="true" />
-          <span><strong>Custom</strong><small>Apply configured account-wide policy rules.</small></span>
+          <span><strong>Custom</strong><small>Use your configured approval rules.</small></span>
           {mode === "custom" && <Check size={19} aria-hidden="true" />}
         </button>
-      </div></>}
-      {inline && <label className="code-approval-inline-policy">
-        Account execution policy
-        <select aria-label="Account execution policy" value={mode ?? ""} disabled={busy || mode === null} onChange={event => void saveMode(event.target.value as ApprovalMode)}>
-          {mode === null && <option value="">Loading…</option>}
-          {Object.entries(MODE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>}
+      </div>{!mode && !error && <p role="status" className="code-approval-empty">Loading execution policy…</p>}</>}
+      {inline && <>
       <div className="code-approval-section-header">
-        <strong>{inline ? "Account approvals" : "Session approvals"}</strong>
-        <button type="button" className="code-approval-refresh" aria-label="Refresh pending approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
+        <strong>{resourceFilter === "mail" ? "Mail approvals" : "Approvals history"}</strong>
+        <IconAction type="button" variant="ghost" size="icon-sm" className="code-approval-refresh" label="Refresh approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
           <RefreshCw size={16} />
-        </button>
+        </IconAction>
       </div>
       <div className="code-approval-view" role="group" aria-label="Approval history filter">
         <button type="button" aria-pressed={!history} disabled={busy} onClick={() => setHistory(false)}>Pending</button>
-        <button type="button" aria-pressed={history} disabled={busy} onClick={() => setHistory(true)}>All activity</button>
+        <button type="button" aria-pressed={history} disabled={busy} onClick={() => setHistory(true)}>History</button>
       </div>
+      </>}
       {(decisionError || error) && <p role="alert" className="code-approval-error">{decisionError || error}</p>}
       {desktop && needsDeviceKeySetup(decisionError || error) && (
         <div className="flex flex-wrap gap-2">
@@ -251,7 +286,8 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         </div>
       )}
       {busy && <p role="status" className="code-approval-empty">{action === "approve" ? (desktop ? "Waiting for Touch ID or the approval receipt…" : "Waiting for your browser passkey or the approval receipt…") : action === "deny" ? "Recording denial…" : action === "policy" ? "Saving account policy…" : "Loading approvals…"}</p>}
-      {items.some(item => !item.status || item.status === "pending") && listReady && (!security || security.passkeys.length > 0) && <div className="code-approval-empty">
+      {inline && <>
+      {items.some(item => !item.status || item.status === "pending") && listReady && (desktop ? !hasDeviceKey : !hasBrowserKey) && <div className="code-approval-empty">
         <p>{desktop ? (hasDeviceKey === false ? "This account has no enrolled desktop Touch ID key. Set up this Mac in Security settings and authorize it with your existing passkey." : "In AgentSam.app, protected approvals use this Mac’s enrolled Touch ID key.") : (hasBrowserKey === false ? "Your account has an AgentSam.app Touch ID key but no registered browser passkey. Protected approvals must be confirmed on the enrolled Mac." : "Protected approvals open your browser’s passkey chooser. Select the registered passkey from Apple Passwords, Google Password Manager, or your security key.")}</p>
         {!desktop && hasDeviceKey !== false && desktopLink && <p><a href={desktopLink}>Open AgentSam.app</a> — go to Companion → Approvals and review the same request.</p>}
         {desktop && hasBrowserKey && !needsDeviceKeySetup(decisionError || error) && <p>
@@ -261,17 +297,20 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
         <button type="button" className="code-approval-setup" disabled={busy} onClick={openSecuritySettings}>Review registered keys</button>
       </div>}
       {!items.filter(item => history || !item.status || item.status === "pending").length && !busy && !error &&
-        <p className="code-approval-empty">{history ? "No approval activity yet." : inline ? "No pending approvals for this account." : "No pending approvals for this session."}</p>}
+        <p className="code-approval-empty">{history ? "No approval activity yet." : inline ? "No pending approvals." : "No pending approvals."}</p>}
       {items.filter(item => history || !item.status || item.status === "pending").map(item => {
         const view = presentApproval(item);
         const actionable = view.status === "pending" && (item.expiresAt == null || item.expiresAt > Date.now());
         const nextAction = approvalAction(desktop, security, item.riskLevel);
-        const Icon = view.terminal ? Terminal : ShieldCheck;
+        const icons = { github: Github, cloudflare: Cloud, mail: Mail, stripe: CreditCard, browser: Globe, database: Database, files: Folder, terminal: Terminal, other: ShieldCheck };
+        const Icon = icons[view.resourceKind as keyof typeof icons] || ShieldCheck;
+        const plugin = approvalPlugin(item, catalog);
         return <article key={item.id} className="code-approval-request" data-status={view.status} aria-label={view.title}>
-          <header className="code-approval-request-header">
-            <span className="code-approval-request-icon"><Icon size={18} aria-hidden="true" /></span>
-            <div><strong>{view.title}</strong><p>{view.summary}</p></div>
-          </header>
+          <details className="code-approval-request-disclosure" open={expanded[item.id] ?? actionable} onToggle={event => { const next = event.currentTarget.open; setExpanded(previous => previous[item.id] === next ? previous : { ...previous, [item.id]: next }); }}>
+          <summary className="code-approval-request-header">
+            <span className="code-approval-request-icon" data-resource={view.resourceKind}><ApprovalIcon key={plugin?.id || view.resourceKind} url={plugin?.iconUrl} darkUrl={plugin?.iconDarkUrl} fallback={<Icon size={18} aria-hidden="true"/>}/></span>
+            <div><small className="code-approval-resource">{plugin?.label || view.resourceLabel}</small><strong>{view.title}</strong><p>{view.summary}</p><small>{!actionable && view.status === "pending" ? "Expired" : view.statusLabel}{item.decidedAt || item.createdAt ? " · " + new Date(item.decidedAt || item.createdAt || 0).toLocaleDateString() : ""}</small></div><ChevronDown size={15} className="code-approval-chevron" aria-hidden="true" />
+          </summary>
           <div className="code-approval-meta">
             <span className="code-approval-risk" data-risk={view.risk}>{view.riskLabel}</span>
             <span className="code-approval-status" data-status={view.status}>{!actionable && view.status === "pending" ? "Expired" : view.statusLabel}</span>
@@ -292,6 +331,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
             {item.decidedAt ? "Decided " + new Date(item.decidedAt).toLocaleString() :
              item.expiresAt && view.status === "pending" ? "Expires " + new Date(item.expiresAt).toLocaleString() :
              "Requested " + new Date(item.createdAt || item.expiresAt || 0).toLocaleString()}</small>}
+          </details>
           {actionable && <div className="code-approval-actions">
             <button type="button" disabled={busy || !listReady || Boolean(decidingId)} onClick={() => void decide(item.id, "denied")}>Deny</button>
             {nextAction === "desktop" && desktopLink ? <button type="button" disabled={busy || !listReady} onClick={() => window.location.assign(desktopLink)}>Open AgentSam.app to approve</button>
@@ -300,6 +340,7 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
           </div>}
         </article>;
       })}
+      </>}
     </div>
   );
 
@@ -312,8 +353,8 @@ export function CodeApprovalMenu({ sessionId, inline = false }: { sessionId?: st
       </button>
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogContent className="code-approval-sheet code-approval-sheet--mobile">
-          <DialogTitle className="sr-only">Account execution policy and session approvals</DialogTitle>
-          <DialogDescription className="sr-only">Choose the account-wide execution policy and review pending approvals.</DialogDescription>
+          <DialogTitle className="sr-only">Account execution policy</DialogTitle>
+          <DialogDescription className="sr-only">Choose how AgentSam handles authorized actions.</DialogDescription>
           {panel}
         </DialogContent>
       </Dialog>

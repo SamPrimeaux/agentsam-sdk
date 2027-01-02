@@ -261,8 +261,39 @@ function operationRequest(connection, operation, input = {}) {
   }
 }
 
-export async function invoke({ connection, operation, input, fetch: fetchImpl = globalThis.fetch }) {
-  const request = operationRequest(connection, operation, input);
+export async function invoke({ connection, operation, input, binarySource, fetch: fetchImpl = globalThis.fetch }) {
+  let request = operationRequest(connection, operation, input);
+  if (binarySource) {
+    const { bytes, sha256, open } = binarySource;
+    if (operation !== "filesystem.write" || input?.overwrite !== false || !input?.path ||
+      !Number.isSafeInteger(bytes) || bytes <= 0 || !/^[a-f0-9]{64}$/.test(sha256 || "") || typeof open !== "function") {
+      throw dispatchError("binary_source_invalid", "verified source and explicit no-overwrite destination required");
+    }
+    const capabilities = operationRequest(connection, "filesystem.capabilities");
+    let report;
+    try { report = await fetchImpl(capabilities.url, capabilities.init); }
+    catch (error) { return {ok:false,retryable:true,error:{code:"transport_error",message:String(error?.message||error)}}; }
+    const live = await report.json().catch(() => null);
+    if (!report.ok) return runtimeResponseError(report,live,"agentsamd");
+    if (live?.schema !== "agentsam.machine-fs.v1" || live?.binary_create !== true ||
+        !live.operations?.includes("create")) {
+      throw dispatchError("binary_transfer_unsupported", "selected daemon does not advertise binary creation");
+    }
+    // open() revalidates the version for each attempt. The daemon checks the
+    // complete byte count and digest before atomic, idempotent publication.
+    const url = new URL(operationRequest(connection, "filesystem.create", input).url);
+    url.searchParams.set("path", input.path);
+    if (input.base) url.searchParams.set("base", input.base);
+    url.searchParams.set("bytes", String(bytes));
+    url.searchParams.set("sha256", sha256);
+    const body = await open();
+    if (!body || typeof body.getReader !== "function") throw dispatchError("binary_source_invalid", "stream required");
+    request = { url: url.toString(), init: {
+      method: "POST", redirect: "error",
+      headers: { ...request.init.headers, "Content-Type": "application/octet-stream" },
+      body, duplex: "half",
+    } };
+  }
   let response;
   try {
     response = await fetchImpl(request.url, request.init);
@@ -275,6 +306,9 @@ export async function invoke({ connection, operation, input, fetch: fetchImpl = 
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.ok === false) {
     return runtimeResponseError(response, data, "agentsamd");
+  }
+  if (binarySource && (data?.sha256 !== binarySource.sha256 || Number(data?.bytes) !== binarySource.bytes || typeof data?.path !== "string" || !data.path)) {
+    return {ok:false,retryable:false,status:response.status,error:{code:"binary_transfer_receipt_invalid",message:"daemon receipt did not verify the original"}};
   }
   const invalid = invalidOperationResult(data) || invalidRuntimeProbe(operation, data);
   if (invalid) {

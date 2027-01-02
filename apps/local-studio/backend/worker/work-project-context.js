@@ -3,9 +3,13 @@
  * and the existing private ARTIFACTS R2 bucket. D1 owns metadata and project
  * relationships; R2 owns bytes. Browser storage is never authoritative.
  */
+import { parseOriginalByteRange } from "./work-resource-range.js";
+
 const MAX_PROJECT_CONTEXT_FILES = 20;
 const MAX_PROJECT_CONTEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_PROJECT_CONTEXT_TOTAL_BYTES = 40 * 1024 * 1024;
+// One original at a time, bounded by the largest composer media limit.
+const MAX_CONVERSATION_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
 const clean = (value) => value == null ? "" : String(value).trim();
 
@@ -81,7 +85,8 @@ export async function listProjectContextFiles(db, accountId, projectIds) {
 }
 
 export function isProjectContextRequest(pathname) {
-  return /^\/api\/work\/projects\/[^/]+\/context-files(?:\/[^/]+)?$/.test(pathname)
+  return pathname === "/api/work/attachments"
+    || /^\/api\/work\/projects\/[^/]+\/context-files(?:\/[^/]+)?$/.test(pathname)
     || /^\/api\/work\/attachments\/[^/]+\/file$/.test(pathname);
 }
 
@@ -90,9 +95,16 @@ async function requireAccountProject(db, accountId, projectId) {
     .bind(projectId, accountId).first();
 }
 
-async function uploadProjectContextFiles(request, env, actorId, accountId, projectId) {
+async function uploadAttachmentFiles(request, env, actorId, accountId, projectId = null) {
+  const purpose = projectId ? "project_context" : "conversation_attachment";
+  const maxFiles = projectId ? MAX_PROJECT_CONTEXT_FILES : 1;
+  const maxBytes = projectId ? MAX_PROJECT_CONTEXT_FILE_BYTES : MAX_CONVERSATION_ATTACHMENT_BYTES;
   if (!env.ARTIFACTS || typeof env.ARTIFACTS.put !== "function") {
     return json({ ok: false, error: "project_file_storage_unavailable" }, 503);
+  }
+  const requestBytes = Number(request.headers.get("content-length") || 0);
+  if (requestBytes > (projectId ? MAX_PROJECT_CONTEXT_TOTAL_BYTES : maxBytes) + 1024 * 1024) {
+    return json({ ok: false, error: "attachment_request_too_large" }, 413);
   }
   let form;
   try {
@@ -102,32 +114,38 @@ async function uploadProjectContextFiles(request, env, actorId, accountId, proje
   }
   const files = form.getAll("files").filter((file) => file && typeof file.arrayBuffer === "function" && typeof file.name === "string");
   if (!files.length) return json({ ok: false, error: "files_required" }, 400);
-  if (files.length > MAX_PROJECT_CONTEXT_FILES) {
-    return json({ ok: false, error: "project_context_file_limit_exceeded", limit: MAX_PROJECT_CONTEXT_FILES }, 413);
+  if (files.length > maxFiles) {
+    return json({ ok: false, error: projectId ? "project_context_file_limit_exceeded" : "attachment_file_limit_exceeded", limit: maxFiles }, 413);
   }
-  const existing = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM agentsam_attachments WHERE account_id = ? AND project_id = ? AND status = 'ready'",
-  ).bind(accountId, projectId).first();
-  if (Number(existing?.count || 0) + files.length > MAX_PROJECT_CONTEXT_FILES) {
-    return json({ ok: false, error: "project_context_file_limit_exceeded", limit: MAX_PROJECT_CONTEXT_FILES }, 409);
+  if (projectId) {
+    const existing = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM agentsam_attachments WHERE account_id = ? AND project_id = ? AND status = 'ready'",
+    ).bind(accountId, projectId).first();
+    if (Number(existing?.count || 0) + files.length > MAX_PROJECT_CONTEXT_FILES) {
+      return json({ ok: false, error: "project_context_file_limit_exceeded", limit: MAX_PROJECT_CONTEXT_FILES }, 409);
+    }
   }
 
   const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
-  if (files.some((file) => !Number.isSafeInteger(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_PROJECT_CONTEXT_FILE_BYTES)) {
-    return json({ ok: false, error: "project_context_file_size_exceeded", maxBytes: MAX_PROJECT_CONTEXT_FILE_BYTES }, 413);
+  if (files.some((file) => !Number.isSafeInteger(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > maxBytes)) {
+    return json({ ok: false, error: projectId ? "project_context_file_size_exceeded" : "attachment_file_size_exceeded", maxBytes }, 413);
   }
-  if (totalBytes > MAX_PROJECT_CONTEXT_TOTAL_BYTES) {
+  if (totalBytes > (projectId ? MAX_PROJECT_CONTEXT_TOTAL_BYTES : maxBytes)) {
     return json({ ok: false, error: "project_context_total_size_exceeded", maxBytes: MAX_PROJECT_CONTEXT_TOTAL_BYTES }, 413);
   }
 
   const uploaded = [];
+  const attemptedKeys = [];
   try {
     for (const file of files) {
       const fileName = safeFileName(file.name);
       const mimeType = safeMimeType(file.type);
       const bytes = new Uint8Array(await file.arrayBuffer());
       const id = "ast_" + crypto.randomUUID().replace(/-/g, "");
-      const key = `accounts/${accountId}/projects/${projectId}/context/${id}`;
+      const key = projectId
+        ? `accounts/${accountId}/projects/${projectId}/context/${id}`
+        : `accounts/${accountId}/attachments/${id}`;
+      attemptedKeys.push(key);
       const now = new Date().toISOString();
       const sha256 = await sha256Hex(bytes);
       const result = await env.ARTIFACTS.put(key, bytes, {
@@ -138,7 +156,7 @@ async function uploadProjectContextFiles(request, env, actorId, accountId, proje
         customMetadata: {
           asset_id: id,
           account_id: accountId,
-          project_id: projectId,
+          ...(projectId ? { project_id: projectId } : {}),
           uploaded_by: actorId,
           sha256,
         },
@@ -163,7 +181,7 @@ async function uploadProjectContextFiles(request, env, actorId, accountId, proje
           receipt: result?.etag ? { etag: result.etag } : {},
         }],
         provenance: {
-          history: [{ at: now, action: "uploaded", actorRef: actorId, detail: { projectId, purpose: "project_context" } }],
+          history: [{ at: now, action: "uploaded", actorRef: actorId, detail: { ...(projectId ? { projectId } : {}), purpose } }],
         },
         createdAt: now,
         updatedAt: now,
@@ -174,7 +192,8 @@ async function uploadProjectContextFiles(request, env, actorId, accountId, proje
         fileName,
         mimeType,
         bytes: bytes.byteLength,
-        metadataJson: JSON.stringify({ source: "project_context", asset: assetRecord }),
+        sha256,
+        metadataJson: JSON.stringify({ source: purpose, asset: assetRecord }),
       });
     }
 
@@ -191,18 +210,18 @@ async function uploadProjectContextFiles(request, env, actorId, accountId, proje
 
     return json({
       ok: true,
-      files: uploaded.map((file) => projectContextFile({
+      files: uploaded.map((file) => ({ ...projectContextFile({
         id: file.id,
         account_id: accountId,
         file_name: file.fileName,
         mime_type: file.mimeType,
         file_size_bytes: file.bytes,
-      })),
+      }), ...(!projectId ? { lifetime: "conversation", sha256: file.sha256 } : {}) })),
     }, 201);
   } catch (error) {
-    await Promise.allSettled(uploaded.map((file) => env.ARTIFACTS.delete(file.key)));
+    await Promise.allSettled(attemptedKeys.map((key) => env.ARTIFACTS.delete(key)));
     console.error("project_context_upload_failed", String(error));
-    return json({ ok: false, error: "project_context_upload_failed" }, 500);
+    return json({ ok: false, error: projectId ? "project_context_upload_failed" : "attachment_upload_failed" }, 500);
   }
 }
 
@@ -218,34 +237,85 @@ async function detachProjectContextFile(env, accountId, projectId, attachmentId)
   return json({ ok: true, detached: true });
 }
 
-async function serveProjectAttachment(env, accountId, attachmentId) {
+export async function serveProjectAttachment(env, accountId, attachmentId, request = null) {
+  if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
   if (!env.ARTIFACTS || typeof env.ARTIFACTS.get !== "function") {
     return json({ ok: false, error: "project_file_storage_unavailable" }, 503);
   }
   const row = await env.DB.prepare(
-    "SELECT file_name, mime_type, file_size_bytes, r2_key FROM agentsam_attachments WHERE id = ? AND account_id = ? AND status = 'ready'",
+    "SELECT file_name, mime_type, file_size_bytes, r2_key, metadata_json FROM agentsam_attachments WHERE id = ? AND account_id = ? AND status = 'ready'",
   ).bind(attachmentId, accountId).first();
   if (!row) return json({ ok: false, error: "attachment_not_found" }, 404);
-  const object = await env.ARTIFACTS.get(row.r2_key);
-  if (!object?.body) return json({ ok: false, error: "attachment_bytes_not_found" }, 404);
+  const bucket = env.ARTIFACTS;
+  const headOnly = request?.method === "HEAD";
+  const rangeHeader = !headOnly && request?.headers.get("range");
+  const inspectOnly = headOnly || Boolean(rangeHeader);
+  if (inspectOnly && typeof bucket.head !== "function") {
+    return json({ ok: false, error: "attachment_range_unavailable" }, 503);
+  }
+  // Resolve metadata before reading a range; never load a whole object to
+  // discover its length. All storage access follows the account-owned lookup.
+  const object = inspectOnly ? await bucket.head(row.r2_key) : await bucket.get(row.r2_key);
+  if (!object || (!inspectOnly && !object.body)) return json({ ok: false, error: "attachment_bytes_not_found" }, 404);
+  const size = Number(row.file_size_bytes);
+  if (!Number.isSafeInteger(size) || size < 0 || object.size !== size) {
+    await object.body?.cancel().catch(() => {});
+    return json({ ok: false, error: "attachment_size_mismatch" }, 409);
+  }
+  let sha256;
+  try { sha256 = JSON.parse(row.metadata_json || "{}").asset?.hashes?.sha256; } catch { /* historical record */ }
   const fileName = safeFileName(row.file_name);
   const asciiName = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   const mimeType = safeMimeType(row.mime_type || object.httpMetadata?.contentType);
-  return new Response(object.body, {
-    headers: {
-      "content-type": mimeType,
-      "content-length": String(Number(row.file_size_bytes) || object.size || 0),
-      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-    },
+  const headers = new Headers({
+    "content-type": mimeType,
+    "content-length": String(size),
+    "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "accept-ranges": "bytes",
+    ...(/^[a-f0-9]{64}$/.test(sha256 || "") ? { "x-agentsam-attachment-sha256": sha256 } : {}),
+    ...(object.httpEtag ? { etag: object.httpEtag } : {}),
   });
+  if (headOnly) return new Response(null, { headers });
+  if (!rangeHeader) return new Response(object.body, { headers });
+
+  // A resume must not stitch together bytes from different object versions.
+  // Unsupported/date/weak If-Range validators fall back to the complete body.
+  const validator = request.headers.get("if-range");
+  const range = !validator || (object.httpEtag && validator === object.httpEtag)
+    ? parseOriginalByteRange(rangeHeader, size) : null;
+  if (range === false) return json({ ok: false, error: "attachment_range_unsatisfiable" }, 416, {
+    "content-range": `bytes */${size}`, "accept-ranges": "bytes",
+  });
+  if (!object.etag) return json({ ok: false, error: "attachment_version_unavailable" }, 409);
+  const selected = await bucket.get(row.r2_key, {
+    onlyIf: { etagMatches: object.etag },
+    ...(range ? { range } : {}),
+  });
+  if (!selected?.body || selected.etag !== object.etag || selected.size !== size ||
+      (range && (selected.range?.offset !== range.offset || selected.range?.length !== range.length))) {
+    await selected?.body?.cancel().catch(() => {});
+    return json({ ok: false, error: "attachment_version_or_range_changed" }, 409);
+  }
+  if (!range) return new Response(selected.body, { headers });
+  headers.set("content-length", String(range.length));
+  headers.set("content-range", `bytes ${range.offset}-${range.offset + range.length - 1}/${size}`);
+  return new Response(selected.body, { status: 206, headers });
 }
 
 export async function handleProjectContextRequest(request, env, actorId, accountId, url = new URL(request.url)) {
+  if (url.pathname === "/api/work/attachments") {
+    return request.method === "POST"
+      ? uploadAttachmentFiles(request, env, actorId, accountId)
+      : json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
+  }
   const attachmentMatch = url.pathname.match(/^\/api\/work\/attachments\/([^/]+)\/file$/);
-  if (attachmentMatch && request.method === "GET") {
-    return serveProjectAttachment(env, accountId, decodeURIComponent(attachmentMatch[1]));
+  if (attachmentMatch) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+    }
+    return serveProjectAttachment(env, accountId, decodeURIComponent(attachmentMatch[1]), request);
   }
 
   const projectMatch = url.pathname.match(/^\/api\/work\/projects\/([^/]+)\/context-files(?:\/([^/]+))?$/);
@@ -256,7 +326,7 @@ export async function handleProjectContextRequest(request, env, actorId, account
   if (!project) return json({ ok: false, error: "project_not_found" }, 404);
 
   if (request.method === "POST" && !attachmentId) {
-    return uploadProjectContextFiles(request, env, actorId, accountId, projectId);
+    return uploadAttachmentFiles(request, env, actorId, accountId, projectId);
   }
   if (request.method === "DELETE" && attachmentId) {
     return detachProjectContextFile(env, accountId, projectId, attachmentId);

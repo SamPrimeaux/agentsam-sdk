@@ -10,7 +10,8 @@
 
   function applyCompany(company) {
     if (!company || !company.name) return;
-    var name = company.name;
+    // Only the historical first-party portal name is shortened; custom tenant names are untouched.
+    var name = company.name === 'AgentSam Local Studio' ? 'AgentSam' : company.name;
     var root = document.documentElement;
 
     if (company.authBgColor) {

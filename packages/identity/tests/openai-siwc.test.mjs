@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openAIWebCredentials, openAIAuthorizationUrl, openAINonce, openAIBrowserBinding, openAIStateCookie, openAIStateMatches, exchangeOpenAIIdentity, OPENAI_ISSUER } from '../src/providers/openai/oauth.js';
+import { openAIWebCredentials, openAIAuthorizationUrl, openAINonce, openAITransactionKey, openAIStateCookie, openAIReadBinding, exchangeOpenAIIdentity, OPENAI_ISSUER } from '../src/providers/openai/oauth.js';
 import { pkceChallenge, pkceVerifier } from '../src/oauth/pkce.js';
 
 const env = { AGENTSAM_OPENAI_OAUTH_CLIENT_ID: 'oaiapp_test', AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET: 'test secret', AGENTSAM_OPENAI_OAUTH_REDIRECT_URI: 'https://app.example.com/api/oauth/openai/callback' };
@@ -39,23 +39,30 @@ test('configuration fails closed, does not mistake API keys or callback variants
   assert.equal(openAIWebCredentials({ ...env, AGENTSAM_OPENAI_OAUTH_REDIRECT_URI: creds.redirectUri + '?next=bad' }), null);
 });
 test('identity-only authorization and independent browser cookie', async () => {
-  const challenge = await pkceChallenge(verifier), nonce = await openAINonce(verifier), binding = await openAIBrowserBinding(verifier);
+  const challenge = await pkceChallenge(verifier), nonce = await openAINonce(verifier), binding = 'a'.repeat(43);
   const u = new URL(await openAIAuthorizationUrl(creds, { state: 'state', codeChallenge: challenge, nonce }, fetcher()));
-  assert.equal(u.searchParams.get('scope'), 'openid profile email');
+  assert.equal(u.searchParams.get('scope'), 'openid email profile');
   assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(u.searchParams.has('client_secret'), false);
   assert.notEqual(binding, nonce);
-  assert.equal(openAIStateMatches(new Request(creds.redirectUri, { headers: { cookie: openAIStateCookie(binding).split(';')[0] } }), binding), true);
-  assert.equal(openAIStateMatches(new Request(creds.redirectUri), binding), false);
+  const state = 'openai_' + 'a'.repeat(48);
+  const cookie = openAIStateCookie(binding, 600, state).split(';')[0];
+  assert.equal(openAIReadBinding(new Request(creds.redirectUri, { headers: { cookie } }), state), binding);
+  assert.equal(openAIReadBinding(new Request(creds.redirectUri), state), '');
+  assert.equal(openAIReadBinding(new Request(creds.redirectUri, { headers: { cookie: cookie + '; ' + cookie } }), state), '');
+  assert.notEqual(await openAITransactionKey(creds, 'app1', state, binding), await openAITransactionKey(creds, 'app2', state, binding));
+  assert.notEqual(await openAITransactionKey(creds, 'app1', state, binding, 'session1'), await openAITransactionKey(creds, 'app1', state, binding, 'session2'));
 });
 test('signature, issuer, registered audience and nonce validated; token credentials discarded', async () => {
   const token = await signed();
   const result = await exchangeOpenAIIdentity(creds, { code: 'code', codeVerifier: verifier }, fetcher(token));
   assert.deepEqual(Object.keys(result).sort(), ['email','name','subject']);
   assert.equal(result.email, 'test@example.com');
-  for (const override of [{ iss: 'https://wrong.example' }, { aud: 'oaiapp_wrong' }, { nonce: 'bad' }, { exp: now-1 }, { email_verified: false }]) {
+  for (const override of [{ iss: 'https://wrong.example' }, { aud: 'oaiapp_wrong' }, { nonce: 'bad' }, { exp: now-1 }]) {
     await assert.rejects(exchangeOpenAIIdentity(creds, { code: 'code', codeVerifier: verifier }, fetcher(await signed(override))));
   }
+  const noVerifiedEmail = await exchangeOpenAIIdentity(creds, { code: 'code', codeVerifier: verifier }, fetcher(await signed({ email_verified: false })));
+  assert.equal(noVerifiedEmail.email, null);
   const tampered = token.slice(0,-10) + 'AAAAAAAAAA';
   await assert.rejects(exchangeOpenAIIdentity(creds, { code: 'code', codeVerifier: verifier }, fetcher(tampered)));
 });

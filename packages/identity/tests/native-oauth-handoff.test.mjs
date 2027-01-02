@@ -636,7 +636,7 @@ async function beginOpenAI(env,stub,init={},query=''){
   assert.equal(response.status,302);
   const location=new URL(response.headers.get('location'));
   stub.setNonce(location.searchParams.get('nonce'));
-  const cookie=response.headers.getSetCookie().find(c=>c.startsWith('__Host-agentsam-openai=')).split(';')[0];
+  const cookie=response.headers.getSetCookie().find(c=>c.startsWith('__Host-agentsam-openai-')).split(';')[0];
   return {state:location.searchParams.get('state'),cookie};
 }
 function callbackOpenAI(env,transaction, cookie=transaction.cookie){
@@ -647,9 +647,9 @@ test('OpenAI browser flow uses canonical D1 rows, verified email and one-time br
   await withOpenAIStub(async stub=>{
     const bad=await beginOpenAI(env,stub);
     const denied=await callbackOpenAI(env,bad,'');
-    assert.match(denied.headers.get('location'),/oauth_state_invalid/);
+    assert.match(denied.headers.get('location'),/openai_invalid_callback/);
     assert.equal(stub.exchanges(),0);
-    const txn=await beginOpenAI(env,stub);
+    const txn=bad;
     const result=await callbackOpenAI(env,txn);
     assert.equal(result.status,302);
     assert.doesNotMatch(result.headers.get('location'),/error=/);
@@ -662,7 +662,7 @@ test('OpenAI browser flow uses canonical D1 rows, verified email and one-time br
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM identity_oauth_states').get().n,0);
     assert.equal(db.log.some(q=>/user_oauth_tokens|access_token_enc|refresh_token_enc/.test(q)),false);
     const replay=await callbackOpenAI(env,txn);
-    assert.match(replay.headers.get('location'),/oauth_state_invalid/);
+    assert.match(replay.headers.get('location'),/openai_invalid_callback/);
     assert.equal(stub.exchanges(),1);
     stub.setEmail('changed@example.test');
     const returning=await beginOpenAI(env,stub);

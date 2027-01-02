@@ -54,10 +54,10 @@ test('Code header and model picker retain compact explicit controls',()=>{
  const models=read('../frontend/src/components/workbench/model-select.tsx');
  assert.match(code,/<h1>What should we build\?<\/h1>/);
  assert.match(code,/variant="ghost" size="icon-sm" label="Previous code session"/);
- // #1091: use only model-declared controls and show their explicit active/default label.
+ // #1091: use only model-declared controls and show active effort without redundant automatic label.
  assert.match(models,/const effortOptions = useMemo\(\(\) => reasoningEffortOptions\(current\), \[current\]\)/);
  assert.match(models,/const effort = activeReasoningEffort\(current, selection\)/);
- assert.match(models,/const effortDisplayLabel = effortOptions.length \? reasoningEffortLabel\(current, effort\) : null/);
+ assert.match(models,/const effortDisplayLabel = effortOptions.length && effort !== "auto" \? reasoningEffortLabel\(current, effort\) : null/);
  assert.match(models,/effortDisplayLabel \? <span className="as-model-pill__effort">\{effortDisplayLabel\}<\/span>/);
  assert.match(models,/effortOptions.length > 1 \? \(/);
  assert.match(models,/<input\s+type="range"[\s\S]*?max=\{effortOptions.length - 1\}[\s\S]*?aria-label="Reasoning effort"[\s\S]*?onChange=\{event => setEffort\(effortOptions\[Number\(event.target.value\)\]\?\.value \|\| "auto"\)\}/);

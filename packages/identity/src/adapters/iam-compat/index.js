@@ -184,7 +184,14 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return row || null;
     },
 
-    async createUser({ email, passwordHash, salt, displayName, openAIProfile }) {
+    async hasVerifiedEmail(userId, email) {
+      const row = await db.prepare(
+        'SELECT is_verified FROM auth_users WHERE id = ? AND email = ? COLLATE NOCASE',
+      ).bind(userId, email).first();
+      return row?.is_verified === 1;
+    },
+
+    async createUser({ email, passwordHash, salt, displayName, emailVerified = false, openAIProfile }) {
       const id = newAuthUserId();
       const ts = nowUnix();
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -225,7 +232,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
           db.prepare(`UPDATE accounts SET user_id = ? WHERE id = ?`).bind(id, id),
           db.prepare(`INSERT INTO auth_user_emails (id, email, auth_user_id, kind, is_verified, is_login_enabled) VALUES (?, ?, ?, 'primary', 1, 1)`).bind('aue_' + crypto.randomUUID().replace(/-/g, ''), normalizedEmail, id),
           db.prepare(`INSERT INTO account_identities (id, account_id, provider, provider_subject, email, created_at, updated_at) VALUES (?, ?, 'openai', ?, ?, ?, ?)`).bind(newAccountIdentityId(), id, openAIProfile.subject, normalizedEmail, ts, ts),
-        ] : []),
+        ] : emailVerified ? [db.prepare("UPDATE auth_users SET is_verified = 1, verified_at = ? WHERE id = ?").bind(ts, id)] : []),
       ]);
       return this.findUserById(id);
     },
@@ -310,8 +317,10 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         `SELECT id, account_id FROM account_identities WHERE provider = ? AND provider_subject = ? LIMIT 1`,
       ).bind(provider, providerSubject).first();
       if (existing?.id) {
-        if (provider === 'openai' || provider.startsWith('sso:')) {
-          if (existing.account_id !== accountId) throw new Error('sso_identity_conflict');
+        if (provider.startsWith('sso:') || provider === 'openai') {
+          if (existing.account_id !== accountId) {
+            throw new Error(provider === 'openai' ? 'openai_identity_conflict' : 'sso_identity_conflict');
+          }
           return existing.id;
         }
         await db.prepare(

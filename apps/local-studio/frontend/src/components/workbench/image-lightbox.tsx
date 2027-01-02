@@ -212,7 +212,7 @@ export function ImageLightbox({
         blob = await canvasBlob(canvas);
       }
       const name = /\.(png|jpe?g|webp)$/i.test(alt) ? alt : ((alt || "image").replace(/[^a-z0-9._-]+/gi, "-") + ".png");
-      const ref = await stageChatImage(new File([blob], name, { type: blob.type }), user.id);
+      const ref = await stageChatImage(new File([blob], name, { type: blob.type }), (user.accountId || user.id));
       const previewUrl = URL.createObjectURL(blob);
       useWorkStore.getState().setPendingComposerAttachments(annotationChatId, (items) => {
         if (items.some((item) => item.name === ref.name && item.size === ref.size)) return items;
@@ -381,7 +381,7 @@ export function ImageLightbox({
 
   async function sourceBlob(): Promise<Blob> {
     if (resultBlob && !showOriginal) return resultBlob;
-    if (activeAttachment) return readChatAttachment(activeAttachment, user?.id ?? "");
+    if (activeAttachment) return readChatAttachment(activeAttachment, user?.accountId || user?.id || "");
     const response = await fetch(src, { credentials: "same-origin" });
     if (!response.ok) throw new Error("The original image could not be reopened.");
     return response.blob();
@@ -408,7 +408,7 @@ export function ImageLightbox({
         ? filename.replace(/\.(png|jpe?g|webp)$/i, ".webp")
         : filename;
       const file = new File([chatBlob], chatFilename, { type: chatMime });
-      const ref = await stageChatImage(file, user.id);
+      const ref = await stageChatImage(file, (user.accountId || user.id));
       const previewUrl = URL.createObjectURL(chatBlob);
       useWorkStore.getState().setPendingComposerAttachments(annotationChatId, (items) => [...items, { ...ref, previewUrl }].slice(0, 20));
       useWorkStore.getState().setPendingAnnotations(annotationChatId, (items) => [...items, {

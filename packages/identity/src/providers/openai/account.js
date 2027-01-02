@@ -5,6 +5,7 @@ export async function resolveOpenAIAccount(adapter, profile, { linkUserId } = {}
     (!Object.hasOwn(user, 'account_status') || user.account_status === 'active');
   let user = await adapter.findUserByProvider('openai', profile.subject);
   if (user && linkUserId && user.id !== linkUserId) throw error('openai_identity_conflict');
+  if (!user && !profile.email) throw error('openai_email_verification_required');
   if (!user && linkUserId) user = await adapter.findUserById(linkUserId);
   if (user && !active(user)) throw error('account_not_active');
   if (linkUserId && !user) throw error('account_not_active');

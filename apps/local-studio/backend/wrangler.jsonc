@@ -26,8 +26,24 @@
   "triggers": { "crons": ["* * * * *"] },
   "queues": { "consumers": [ { "queue": "agentsam-email-events", "max_batch_size": 10, "max_batch_timeout": 5, "max_retries": 5, "dead_letter_queue": "agentsam-email-events-dlq" } ] },
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true
+    }
   },
+  "tail_consumers": [
+    { "service": "inneranimalmedia-tail" }
+  ],
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
   },
@@ -40,12 +56,12 @@
   "assets": {
     "binding": "ASSETS",
     "directory": "../.output/public",
-    "run_worker_first": ["/__agentsam/pwa/manifest.webmanifest", "/download/mac", "/api/access/*", "/auth/verify-email", "/auth/invite", "/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/sdk/context", "/api/widgets", "/api/settings/new-tab", "/api/settings/github-app", "/api/settings/github-app/*", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
+    "run_worker_first": ["/__agentsam/pwa/manifest.webmanifest", "/download/mac", "/api/access/*", "/auth/login", "/auth/signup", "/auth/verify-email", "/auth/invite", "/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/sdk/context", "/api/widgets", "/api/settings/new-tab", "/api/settings/github-app", "/api/settings/github-app/*", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
   },
   "vars": {
+    "OPENAI_CLIENT_ID": "oaiapp_WwYzsxhP6tteFN44ezhATKX69",
+    "OPENAI_REDIRECT_URI": "https://agentsam.inneranimalmedia.com/api/oauth/openai/callback",
     "IDENTITY_CHROME_EXTENSION_REDIRECT": "https://mphocnmbcojpcjolbohcedffdobodiml.chromiumapp.org/oauth",
-    "AGENTSAM_OPENAI_OAUTH_CLIENT_ID": "oaiapp_WwYzsxhP6tteFN44ezhATKX69",
-    "AGENTSAM_OPENAI_OAUTH_REDIRECT_URI": "https://agentsam.inneranimalmedia.com/api/oauth/openai/callback",
     "GOOGLE_CLIENT_ID": "246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com",
     "GOOGLE_AGENT_DESKTOP_CLIENT_ID": "246811022042-eh2s6fnuj9tn1m52stv7656kftipo6f4.apps.googleusercontent.com",
     "GOOGLE_DESKTOP_CLIENT_ID": "246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com",
@@ -158,7 +174,7 @@
   // production Worker does not require an IAM issuer or IAM OAuth client.
   // Server-only values are Worker secrets:
   // AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_DESKTOP_CLIENT_SECRET,
-  // GOOGLE_AGENT_DESKTOP_CLIENT_SECRET, XAI_API_KEY, OPENAI_API_KEY,
+  // GOOGLE_AGENT_DESKTOP_CLIENT_SECRET, XAI_API_KEY, OPENAI_API_KEY, AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET,
   // GEMINI_API_KEY, CLOUDFLARE_OAUTH_CLIENT_ID.
   //
   // Cloudflare OAuth redirect URIs required on that client:

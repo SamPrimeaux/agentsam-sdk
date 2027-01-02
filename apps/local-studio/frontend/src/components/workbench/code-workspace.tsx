@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Plus, Search, SquarePen } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Cloud, FolderOpen, Plus, Search, Settings2, SquarePen } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
@@ -126,8 +126,7 @@ export function CodeWorkspace({ active = true }: Props) {
           )}
 
           <div className="code-workspace__start-composer">
-            <div className="code-workspace__context-row">
-              <strong>Workspace</strong>
+            <div className="code-workspace__context-row" role="group" aria-label="Code environment">
               <Popover
                 open={connectOpen}
                 onOpenChange={open => {
@@ -139,12 +138,12 @@ export function CodeWorkspace({ active = true }: Props) {
                   <button
                     type="button"
                     className="code-workspace__context-chip"
-                    aria-label={codeProject ? `Workspace: ${codeProject.name}` : "Select workspace"}
-                    title={codeProject ? `Workspace: ${codeProject.name}` : "Select workspace"}
-                    data-has-project={codeProject ? "true" : "false"}
+                    aria-label={cloudRepo ? `Environment: ${cloudRepo.fullName}` : codeProject ? `Environment: ${codeProject.name}` : "Choose environment"}
+                    title={cloudRepo?.fullName ?? codeProject?.name ?? "Choose environment"}
+                    data-has-project={cloudRepo || codeProject ? "true" : "false"}
                   >
-                    <FolderOpen aria-hidden="true" />
-                    <span className="code-workspace__workspace-name">{cloudRepo?.fullName ?? codeProject?.name ?? "Select workspace"}</span>
+                    {cloudRepo ? <Cloud aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
+                    <span className="code-workspace__workspace-name">{cloudRepo?.fullName ?? codeProject?.name ?? "Choose environment"}</span>
                     <ChevronDown aria-hidden="true" />
                   </button>
                 </PopoverTrigger>
@@ -161,10 +160,10 @@ export function CodeWorkspace({ active = true }: Props) {
                     <Search size={15} aria-hidden="true" />
                     <input
                       ref={workspaceSearchRef}
-                      aria-label="Search workspaces"
+                      aria-label="Search environments"
                       value={workspaceSearch}
                       onChange={event => setWorkspaceSearch(event.target.value)}
-                      placeholder="Search workspaces"
+                      placeholder="Find a project or repository…"
                       autoComplete="off"
                       spellCheck={false}
                     />
@@ -173,7 +172,7 @@ export function CodeWorkspace({ active = true }: Props) {
                   <div className="code-workspace__environment-list">
                     <CodeCloudRepos search={normalizedWorkspaceSearch} onPicked={() => setConnectOpen(false)} />
                     <div className="code-workspace__menu-separator" />
-                    <div className="code-workspace__environment-section">This computer</div>
+                    <div className="code-workspace__environment-section">Local workspaces</div>
                     {visibleFilesystemProjects.length ? visibleFilesystemProjects.map(project => (
                       <button
                         type="button"
@@ -222,13 +221,13 @@ export function CodeWorkspace({ active = true }: Props) {
                     {!normalizedWorkspaceSearch || "work without a folder".includes(normalizedWorkspaceSearch) ? (
                       <>
                         <div className="code-workspace__menu-separator" />
-                        <button type="button" className="code-workspace__environment-row" aria-pressed={!activeCodeProjectId} onClick={() => chooseProject(null)}>
+                        <button type="button" className="code-workspace__environment-row" aria-pressed={!activeCodeProjectId && !cloudRepo} onClick={() => chooseProject(null)}>
                           <FolderOpen aria-hidden="true" />
                           <span className="code-workspace__environment-copy">
                             <span>Work without a folder</span>
                             <small>Start with a new task and choose a workspace later</small>
                           </span>
-                          {!activeCodeProjectId ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
+                          {!activeCodeProjectId && !cloudRepo ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
                         </button>
                       </>
                     ) : null}
@@ -239,11 +238,18 @@ export function CodeWorkspace({ active = true }: Props) {
                     <Plus size={15} aria-hidden="true" />
                     Connect a local workspace
                   </button>
+                  <button type="button" className="code-workspace__connect-workspace" onClick={() => {
+                    setConnectOpen(false);
+                    window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/settings/agents?view=cloud" } }));
+                  }}>
+                    <Settings2 size={15} aria-hidden="true" />
+                    Cloud settings
+                  </button>
                 </PopoverContent>
               </Popover>
 
               {cloudRepo ? (
-                <span className="code-workspace__runtime-chip">Cloud · from {cloudRepo.defaultBranch}</span>
+                <span className="code-workspace__runtime-chip"><Cloud aria-hidden="true" />Cloud · {cloudRepo.defaultBranch}</span>
               ) : codeProject?.kind === "filesystem" ? (
                 <>
                   <CodeMachinePicker onPaired={() => setPairingNonce(nonce => nonce + 1)} />

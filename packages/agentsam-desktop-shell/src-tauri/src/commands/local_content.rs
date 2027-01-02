@@ -12,7 +12,7 @@ use rand::{distributions::Alphanumeric, Rng};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -40,12 +40,14 @@ enum GrantKind {
 
 pub struct LocalContentState {
   grants: Mutex<HashMap<String, GrantEntry>>,
+  grants_document: Mutex<()>,
 }
 
 impl Default for LocalContentState {
   fn default() -> Self {
     Self {
       grants: Mutex::new(HashMap::new()),
+      grants_document: Mutex::new(()),
     }
   }
 }
@@ -131,9 +133,11 @@ fn persist_roots(app: &AppHandle, state: &LocalContentState) -> Result<(), Strin
     })
     .collect();
   drop(grants);
+  let _lock = state.grants_document.lock().map_err(|_| "grants_lock")?;
   let path = grants_path(app)?;
-  let body = serde_json::to_string_pretty(&json!({ "roots": roots })).map_err(|e| e.to_string())?;
-  fs::write(&path, body).map_err(|e| format!("grants_write:{e}"))?;
+  let mut doc = super::native_original_refs::read_document(&path)?;
+  doc["roots"] = json!(roots);
+  super::native_original_refs::write_document(&path, &doc)?;
   Ok(())
 }
 
@@ -293,6 +297,7 @@ fn op_status(app: &AppHandle, state: &LocalContentState) -> Result<Value, String
     "watchSupported": false,
     "processSupported": true,
     "nativeFs": true,
+    "persistentOriginalRefs": cfg!(unix),
     "requiresNode": false,
     "library": lib.to_string_lossy(),
     "browserImportFallback": false,
@@ -360,6 +365,7 @@ fn op_pick_directory(
   state: &LocalContentState,
   req: &Value,
 ) -> Result<Value, String> {
+  load_persisted_roots(app, state)?;
   let title = req
     .get("title")
     .and_then(|v| v.as_str())
@@ -552,9 +558,8 @@ fn op_import_to_library(
   let mut dest_name = entry.name.clone();
   // Sanitize path separators
   dest_name = dest_name.replace(['/', '\\'], "_");
-  let dest = unique_dest(&lib, &dest_name)?;
-  fs::copy(&entry.abs_path, &dest).map_err(|e| format!("copy:{e}"))?;
-  let imported = insert_grant(state, GrantKind::File, dest, false)?;
+  let receipt = super::local_original::copy_original(&lib, &dest_name, &entry.abs_path)?;
+  let imported = insert_grant(state, GrantKind::File, receipt.path, false)?;
   let mime = guess_mime(&imported.name);
   Ok(json!({
     "ok": true,
@@ -562,7 +567,8 @@ fn op_import_to_library(
     "assetId": imported.id,
     "name": imported.name,
     "mime": mime,
-    "bytes": fs::metadata(&imported.abs_path).map(|m| m.len()).unwrap_or(0),
+    "bytes": receipt.bytes,
+    "sha256": receipt.sha256,
     "contentKind": content_kind(mime, &imported.name),
     "copied": true,
   }))
@@ -608,6 +614,9 @@ fn op_import_bytes(app: &AppHandle, state: &LocalContentState, req: &Value) -> R
     .get("data")
     .and_then(|v| v.as_str())
     .ok_or_else(|| "data_required".to_string())?;
+  if data.len() as u64 > ((MAX_READ_BYTES + 2) / 3) * 4 {
+    return Err("file_too_large".into());
+  }
   let buf = B64
     .decode(data.as_bytes())
     .map_err(|e| format!("base64:{e}"))?;
@@ -618,17 +627,16 @@ fn op_import_bytes(app: &AppHandle, state: &LocalContentState, req: &Value) -> R
     return Err("file_too_large".into());
   }
   let lib = library_dir(app)?;
-  let dest = unique_dest(&lib, &name)?;
-  let mut file = fs::File::create(&dest).map_err(|e| format!("create:{e}"))?;
-  file.write_all(&buf).map_err(|e| format!("write:{e}"))?;
-  let entry = insert_grant(state, GrantKind::File, dest, false)?;
+  let receipt = super::local_original::publish_original(&lib, &name, &buf[..], buf.len() as u64, || Ok(()))?;
+  let entry = insert_grant(state, GrantKind::File, receipt.path, false)?;
   let mime = guess_mime(&entry.name);
   Ok(json!({
     "ok": true,
     "ref": entry.id,
     "name": entry.name,
     "mime": mime,
-    "bytes": buf.len(),
+    "bytes": receipt.bytes,
+    "sha256": receipt.sha256,
     "contentKind": content_kind(mime, &entry.name),
     "browserImport": true,
     "copied": true,
@@ -784,6 +792,46 @@ fn op_optimize_image(app: &AppHandle, state: &LocalContentState, req: &Value) ->
   }))
 }
 
+// Separate user-selected original capabilities from legacy directory traversal.
+fn op_pick_originals(app: &AppHandle, state: &LocalContentState, req: &Value) -> Result<Value, String> {
+  let account = req.get("accountId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("native_original_account_required")?;
+  #[cfg(not(unix))]
+  return Err("native_original_identity_unsupported".into());
+  #[cfg(unix)]
+  {
+    let max = req.get("maxFiles").and_then(Value::as_u64).unwrap_or(1).clamp(1, 40) as usize;
+    let max_bytes = req.get("maxBytes").and_then(Value::as_u64).unwrap_or(50 * 1024 * 1024);
+    let paths = rfd::FileDialog::new().set_title("Select original files").pick_files().unwrap_or_default();
+    let mut records = Vec::new();
+    for selected in paths.into_iter().take(max) {
+      let size = fs::metadata(&selected).map_err(|_| "native_original_unavailable")?.len();
+      if size == 0 || size > max_bytes { return Err("native_original_exceeds_intake_limit".into()); }
+      records.push(super::native_original_refs::capture(account, &selected)?);
+    }
+    if !records.is_empty() {
+      let _lock = state.grants_document.lock().map_err(|_| "grants_lock")?;
+      super::native_original_refs::add_records(&grants_path(app)?, &records)?;
+    }
+    let entries: Vec<Value> = records.iter().map(|r| json!({
+      "ref": r.id, "name": r.name, "bytes": r.bytes(), "sha256": r.sha256,
+      "mime": guess_mime(&r.name), "accountId": r.account_id,
+    })).collect();
+    Ok(json!({"ok":true,"entries":entries,"copied":false}))
+  }
+}
+
+fn op_read_original(app: &AppHandle, state: &LocalContentState, req: &Value) -> Result<Value, String> {
+  let account = req.get("accountId").and_then(Value::as_str).ok_or("native_original_account_required")?;
+  let id = req.get("ref").and_then(Value::as_str).ok_or("ref_required")?;
+  let offset = req.get("offset").and_then(Value::as_u64).ok_or("native_original_range_invalid")?;
+  let limit = req.get("limit").and_then(Value::as_u64).ok_or("native_original_range_invalid")?;
+  let _lock = state.grants_document.lock().map_err(|_| "grants_lock")?;
+  let record = super::native_original_refs::lookup(&grants_path(app)?, account, id)?;
+  let bytes = super::native_original_refs::read_range(&record, account, offset, limit)?;
+  Ok(json!({"ok":true,"ref":record.id,"accountId":record.account_id,"sha256":record.sha256,
+    "totalBytes":record.bytes(),"offset":offset,"bytes":bytes.len(),"data":B64.encode(&bytes)}))
+}
+
 fn dispatch(app: &AppHandle, state: &LocalContentState, req: &Value) -> Result<Value, String> {
   let op = req
     .get("op")
@@ -793,6 +841,8 @@ fn dispatch(app: &AppHandle, state: &LocalContentState, req: &Value) -> Result<V
   match op {
     "status" => op_status(app, state),
     "pick_files" => op_pick_files(state, req),
+    "pick_originals" => op_pick_originals(app, state, req),
+    "read_original_range" => op_read_original(app, state, req),
     "pick_directory" => op_pick_directory(app, state, req),
     "list" => {
       let _ = load_persisted_roots(app, state);

@@ -4,6 +4,6 @@ export const OpenAIProvider = createIdentityProvider({
   id: 'openai',
   authorizeUrl: input => openAIAuthorizationUrl(input, input),
   exchangeCode: input => exchangeOpenAIIdentity(input, input),
-  normalizeIdentity: profile => ({ provider: 'openai', subject: profile.subject, email: profile.email, emailVerified: true, name: profile.name }),
+  normalizeIdentity: profile => ({ provider: 'openai', subject: profile.subject, email: profile.email, emailVerified: Boolean(profile.email), name: profile.name }),
 });
 export * from './oauth.js';

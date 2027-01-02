@@ -2,14 +2,20 @@
 import { pkceChallenge } from '../../oauth/pkce.js';
 export const OPENAI_ISSUER = 'https://auth.openai.com';
 export const OPENAI_CALLBACK_PATH = '/api/oauth/openai/callback';
-export const OPENAI_SCOPE = 'openid profile email';
+export const OPENAI_SCOPE = 'openid email profile';
 const discoveryUrl = OPENAI_ISSUER + '/.well-known/openid-configuration';
 export const OPENAI_STATE_PREFIX = 'openai_';
 
 export function openAIWebCredentials(env, prefix = 'AGENTSAM') {
-  const clientId = String(env?.[prefix + '_OPENAI_OAUTH_CLIENT_ID'] || '').trim();
+  const registeredId = String(env?.[prefix + '_OPENAI_OAUTH_CLIENT_ID'] || '').trim();
+  const legacyId = String(env?.OPENAI_CLIENT_ID || '').trim();
+  const registeredRedirect = String(env?.[prefix + '_OPENAI_OAUTH_REDIRECT_URI'] || '').trim();
+  const legacyRedirect = String(env?.OPENAI_REDIRECT_URI || '').trim();
+  if ((registeredId && legacyId && registeredId !== legacyId) ||
+      (registeredRedirect && legacyRedirect && registeredRedirect !== legacyRedirect)) return null;
+  const clientId = registeredId || legacyId;
   const clientSecret = String(env?.[prefix + '_OPENAI_OAUTH_CLIENT_SECRET'] || '').trim();
-  const redirectUri = String(env?.[prefix + '_OPENAI_OAUTH_REDIRECT_URI'] || '').trim();
+  const redirectUri = registeredRedirect || legacyRedirect;
   if (!/^oaiapp_[A-Za-z0-9_-]+$/.test(clientId) || !clientSecret || !redirectUri) return null;
   try {
     const callback = new URL(redirectUri);
@@ -53,16 +59,20 @@ export async function discoverOpenAI(fetchImpl = fetch) {
   return doc;
 }
 
-// Domain-separated hashes of the cryptographically random, server-only PKCE verifier.
-// No schema columns are needed for the nonce and independent browser binding.
+// Derive the nonce from the server-only verifier; the browser binding is independently random.
 export const openAINonce = verifier => pkceChallenge('openai-nonce:' + verifier);
-export const openAIBrowserBinding = verifier => pkceChallenge('openai-browser:' + verifier);
-const cookieName = '__Host-agentsam-openai';
-export function openAIStateCookie(binding, maxAge = 600) {
-  return cookieName + '=' + binding + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + maxAge;
+const cookieName = state => '__Host-agentsam-openai' + (state ? '-' + state : '');
+export function openAIStateCookie(binding, maxAge = 600, state = '') {
+  return cookieName(state) + '=' + binding + '; Path=/; Max-Age=' + maxAge + '; Secure; HttpOnly; SameSite=Lax';
 }
-export function openAIStateMatches(request, binding) {
-  return (request.headers.get('cookie') || '').split(';').some(cookie => cookie.trim() === cookieName + '=' + binding);
+export function openAIReadBinding(request, state = '') {
+  const prefix = cookieName(state) + '=';
+  const matches = (request.headers.get('cookie') || '').split(';').map(c => c.trim()).filter(c => c.startsWith(prefix));
+  const value = matches.length === 1 ? matches[0].slice(prefix.length) : '';
+  return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : '';
+}
+export function openAITransactionKey(creds, appId, state, binding, sessionId = '') {
+  return pkceChallenge(JSON.stringify(['openai-website', creds.clientId, creds.redirectUri, appId, state, binding, sessionId]));
 }
 export async function openAIAuthorizationUrl(creds, { state, codeChallenge, nonce }, fetchImpl = fetch) {
   const discovery = await discoverOpenAI(fetchImpl);
@@ -88,7 +98,8 @@ export async function verifyOpenAIIdToken(creds, token, nonce, discovery, fetchI
       (claims.azp !== undefined && claims.azp !== creds.clientId) || claims.nonce !== nonce ||
       !Number.isFinite(claims.exp) || claims.exp <= now || !Number.isFinite(claims.iat) || claims.iat > now + 60 ||
       (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now + 60)) ||
-      typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 255) throw new Error('openai_token_claims_invalid');
+      typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 255 ||
+      (claims.sid !== undefined && (typeof claims.sid !== 'string' || !claims.sid.trim()))) throw new Error('openai_token_claims_invalid');
   const { keys } = await jsonAt(discovery.jwks_uri, {}, fetchImpl);
   const matching = Array.isArray(keys) ? keys.filter(k => k.kid === header.kid && k.kty === 'RSA' &&
     (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256')) : [];
@@ -100,12 +111,12 @@ export async function verifyOpenAIIdToken(creds, token, nonce, discovery, fetchI
   return claims;
 }
 export async function normalizeOpenAIClaims(creds, claims) {
-  if (claims.email_verified !== true || typeof claims.email !== 'string' ||
-      claims.email.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(claims.email)) throw new Error('openai_verified_email_required');
-  // Persist the complete issuer/client/subject tuple as a deterministic opaque key.
+  const email = claims.email_verified === true && typeof claims.email === 'string' &&
+    claims.email.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(claims.email) ? claims.email.trim().toLowerCase() : null;
+  // Preserve the canonical issuer/client/subject tuple already used on main.
   // Different registrations never silently become the same provider identity.
-  const subject = await pkceChallenge(JSON.stringify([OPENAI_ISSUER, creds.clientId, claims.sub]));
-  return { subject, email: claims.email.trim().toLowerCase(), name: typeof claims.name === 'string' ? claims.name.slice(0, 255) : claims.email };
+  const subject = JSON.stringify([OPENAI_ISSUER, creds.clientId, claims.sub]);
+  return { subject, email, name: typeof claims.name === 'string' ? claims.name.slice(0, 255) : email };
 }
 export async function exchangeOpenAIIdentity(creds, { code, codeVerifier }, fetchImpl = fetch) {
   const discovery = await discoverOpenAI(fetchImpl);
@@ -114,7 +125,7 @@ export async function exchangeOpenAIIdentity(creds, { code, codeVerifier }, fetc
     method: 'POST',
     headers: { Authorization: 'Basic ' + btoa(encode(creds.clientId) + ':' + encode(creds.clientSecret)),
       'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-    body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: codeVerifier, redirect_uri: creds.redirectUri }),
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: codeVerifier, redirect_uri: creds.redirectUri, client_id: creds.clientId }),
   }, fetchImpl);
   const claims = await verifyOpenAIIdToken(creds, token.id_token, await openAINonce(codeVerifier), discovery, fetchImpl);
   // Neither the access token nor refresh token leaves this identity-only exchange.

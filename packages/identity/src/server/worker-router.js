@@ -1,4 +1,4 @@
-import { OPENAI_CALLBACK_PATH, OPENAI_STATE_PREFIX, openAIAuthorizationUrl, openAINonce, openAIBrowserBinding, openAIStateCookie, openAIStateMatches, exchangeOpenAIIdentity } from '../providers/openai/oauth.js';
+import { OPENAI_CALLBACK_PATH, OPENAI_STATE_PREFIX, openAIAuthorizationUrl, openAINonce, openAITransactionKey, openAIStateCookie, openAIReadBinding, exchangeOpenAIIdentity } from '../providers/openai/oauth.js';
 import { createCloudflareD1Adapter, createIamCompatIdentityAdapter } from '../adapters/iam-compat/index.js';
 import { createPortableD1IdentityAdapter } from '../adapters/portable-d1/index.js';
 import { createIdentityService } from './identity-service.js';
@@ -876,7 +876,23 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (env.ASSETS?.fetch) {
       const assetPath = options.portalAssetPaths?.[path] || path;
       const assetUrl = new URL(assetPath, url.origin);
-      return env.ASSETS.fetch(new Request(assetUrl, request));
+      const response = await env.ASSETS.fetch(new Request(assetUrl, request));
+      const openAiLane = resolveOAuthCredentialLane(env, 'openai');
+      const openAiConfig = openAiLane?.redirectUri === url.origin + OPENAI_CALLBACK_PATH ? openAiLane : null;
+      if (openAiConfig && (path === loginPath() || path === signupPath())
+          && response.ok && response.headers.get('Content-Type')?.includes('text/html')
+          && typeof HTMLRewriter === 'function') {
+        const page = new HTMLRewriter().on('a[data-oai-siwc-button]', {
+          element(link) {
+            link.removeAttribute('hidden');
+            link.setAttribute('data-oai-siwc-button-client', openAiConfig.clientId);
+          },
+        }).transform(response);
+        page.headers.set('Cache-Control', 'no-store');
+        page.headers.delete('ETag');
+        return page;
+      }
+      return response;
     }
     return jsonResponse({ error: 'assets_binding_required', path }, 500);
   }
@@ -929,12 +945,14 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
   try {
     const state = (openai ? OPENAI_STATE_PREFIX + (linkSession ? 'link_' : '') : dedicatedGithub ? GITHUB_OAUTH_STATE_PREFIX : '') + randomOAuthState();
     const codeVerifier = pkceVerifier();
+    const browserBinding = openai ? pkceVerifier() : null;
     const codeChallenge = await pkceChallenge(codeVerifier);
     const redirectTo = identity.resolvePostLoginPath(
       url.searchParams.get('next') || url.searchParams.get('return_to'),
     );
     await adapter.saveOAuthState({
-      state,
+      state: openai ? await openAITransactionKey(creds, identity.app.id, state, browserBinding, linkSession?.sessionId) : state,
+      ...(openai ? { ttlSeconds: 600 } : {}),
       provider,
       codeVerifier,
       redirectTo,
@@ -977,7 +995,7 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     const deviceCookie = authDeviceCookieHeader(authContext, request);
     if (deviceCookie) headers.set('Set-Cookie', deviceCookie);
     if (creds.sso) headers.append('Set-Cookie', ssoStateCookie(state));
-    if (openai) headers.append('Set-Cookie', openAIStateCookie(await openAIBrowserBinding(codeVerifier + (linkSession?.sessionId || ''))));
+    if (openai) headers.append('Set-Cookie', openAIStateCookie(browserBinding, 600, state));
     return new Response(null, { status: 302, headers });
   } catch {
     await adapter.logAuthEvent({
@@ -997,12 +1015,29 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
   const dedicatedGithub = provider === 'github' && creds.lane === 'byok_github_oauth';
   const openai = provider === 'openai';
   const isLink = openai && state?.startsWith(OPENAI_STATE_PREFIX + 'link_');
-  const stateMatchesLane = openai ? /^openai_(?:link_)?[a-f0-9]{48}$/.test(state || '') :
+  const stateMatchesLane = openai ? url.searchParams.getAll('state').length === 1 && /^openai_(?:link_)?[a-f0-9]{48}$/.test(state || '') :
     (!state?.startsWith(OPENAI_STATE_PREFIX) && (provider !== 'github' || !state || state.startsWith(GITHUB_OAUTH_STATE_PREFIX) === dedicatedGithub));
   let saved = null;
-  if (state && stateMatchesLane) {
-    try { saved = await adapter.consumeOAuthState(state, openai ? { provider, appId: identity.app.id } : undefined); } catch { /* recorded as invalid state below */ }
+  let linkSession = null;
+  const binding = openai && stateMatchesLane ? openAIReadBinding(request, state) : '';
+  if (isLink && binding) {
+    linkSession = await identity.sessionFromRequest(request);
+    if (!linkSession || linkSession.sessionId !== identity.parseSessionId(request.headers.get('Cookie'))) linkSession = null;
   }
+  if (state && stateMatchesLane && (!openai || (binding && (!isLink || linkSession)))) {
+    try {
+      const storageKey = openai ? await openAITransactionKey(creds, identity.app.id, state, binding, linkSession?.sessionId) : state;
+      saved = await adapter.consumeOAuthState(storageKey, openai ? { provider, appId: identity.app.id } : undefined);
+    } catch { /* recorded as invalid state below */ }
+  }
+  const finish = response => {
+    if (!openai || !stateMatchesLane) return response;
+    const headers = new Headers(response.headers);
+    headers.append('Set-Cookie', openAIStateCookie('', 0, state));
+    headers.set('Cache-Control', 'no-store');
+    headers.set('Referrer-Policy', 'no-referrer');
+    return new Response(response.body, { status: response.status, headers });
+  };
   const authContext = authContextFromOAuthTransaction(saved);
   const fail = async (reasonCode, stage) => {
     await adapter.logAuthEvent({
@@ -1018,11 +1053,23 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
       const target = new URL(saved.native_redirect);
       target.searchParams.delete('handoff');
       target.searchParams.set('error', reasonCode);
-      return Response.redirect(target.toString(), 302);
+      return finish(Response.redirect(target.toString(), 302));
     }
-    return Response.redirect(`${url.origin}${login}?error=${reasonCode}`, 302);
+    const target = new URL(login, url.origin);
+    target.searchParams.set('error', reasonCode);
+    if (openai && saved?.redirect_to) target.searchParams.set('next', saved.redirect_to);
+    return finish(Response.redirect(target.href, 302));
   };
 
+  if (openai) {
+    const params = url.searchParams;
+    const issuers = params.getAll('iss');
+    if (!saved || params.getAll('state').length !== 1 || issuers.length > 1 ||
+        (issuers.length === 1 && issuers[0] !== 'https://auth.openai.com') ||
+        ['id_token', 'access_token', 'token', 'response'].some(key => params.has(key))) return fail('openai_invalid_callback', 'state_validation');
+    if (params.getAll('error').length === 1 && providerError === 'access_denied' && !params.has('code')) return fail('openai_cancelled', 'provider_callback');
+    if (providerError || params.getAll('error').length || params.getAll('code').length !== 1 || !code) return fail('openai_invalid_callback', 'provider_callback');
+  }
   if (providerError || !code || !state) {
     return fail(providerError ? 'provider_denied' : (!state ? 'callback_state_missing' : 'callback_code_missing'), 'provider_callback');
   }
@@ -1031,14 +1078,6 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     return fail('oauth_state_invalid', 'state_validation');
   }
   if (!creds?.clientId) return fail('provider_not_configured', 'provider_exchange');
-  let linkSession = null;
-  if (openai) {
-    if (isLink) {
-      linkSession = await identity.sessionFromRequest(request);
-      if (!linkSession || linkSession.sessionId !== identity.parseSessionId(request.headers.get('Cookie'))) return fail('session_required', 'state_validation');
-    }
-    if (!openAIStateMatches(request, await openAIBrowserBinding(saved.code_verifier + (linkSession?.sessionId || '')))) return fail('oauth_state_invalid', 'state_validation');
-  }
 
   await adapter.logAuthEvent({
     eventType: 'oauth.callback.received', status: 'ok', provider,
@@ -1070,8 +1109,8 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
       if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
       profile = await fetchGithubProfile(token.access_token);
     }
-  } catch {
-    return fail('provider_token_exchange_failed', 'provider_exchange');
+  } catch (error) {
+    return fail(openai ? (error?.message === 'openai_verified_email_required' ? 'openai_email_verification_required' : 'openai_invalid_callback') : 'provider_token_exchange_failed', 'provider_exchange');
   }
   if (!profile) return fail('provider_profile_unavailable', 'identity_resolution');
 
@@ -1096,7 +1135,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     if (!profile.id || !profile.email_verified) return fail('provider_profile_incomplete', 'identity_resolution');
     normalized = { subject: String(profile.id), email: profile.email, name: profile.name || profile.login };
   }
-  if (!normalized.subject || !normalized.email) return fail('provider_profile_incomplete', 'identity_resolution');
+  if (!normalized.subject || (!openai && !normalized.email)) return fail('provider_profile_incomplete', 'identity_resolution');
 
   let result;
   try {
@@ -1111,7 +1150,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     });
   } catch (error) {
     console.error('[identity] oauth_provision_failed', provider, String(error?.message || error).slice(0, 160));
-    return fail(['account_not_active', 'sso_explicit_link_required', 'openai_explicit_link_required'].includes(error?.code) ? error.code : 'identity_resolution_failed', 'identity_resolution');
+    return fail(['account_not_active', 'sso_explicit_link_required', 'openai_explicit_link_required', 'openai_email_verification_required', 'openai_identity_conflict'].includes(error?.code) ? error.code : 'identity_resolution_failed', 'identity_resolution');
   }
 
   // Google already proved this address. Only passwordless accounts are marked, so a
@@ -1126,7 +1165,7 @@ async function oauthCallback(request, env, identity, adapter, provider, creds) {
     } catch { console.error('[identity] oauth_email_verification_failed'); }
   }
 
-  return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });
+  return finish(await finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login }));
 }
 
 export { createIdentityService, createCloudflareD1Adapter, createIamCompatIdentityAdapter, createPortableD1IdentityAdapter };

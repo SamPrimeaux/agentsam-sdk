@@ -473,6 +473,23 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const isTerminal = handler === 'terminal.execute';
     const isFilesystem = FILESYSTEM_HANDLERS.has(handler);
     const isControl = CONTROL_HANDLERS.has(handler);
+    // Internal hosted attachment source. Its descriptor is included in fullArgs
+    // and the existing approval/request hash. Only the dispatcher may open it.
+    const originalSource = input.originalSource;
+    if (originalSource && (handler !== 'filesystem.write' ||
+      originalSource.accountId !== accountId || originalSource.descriptor !== args.content ||
+      args.overwrite !== false || !clean(args.path) || args.mode !== 0o600 ||
+      !Number.isSafeInteger(originalSource.bytes) || originalSource.bytes <= 0 ||
+      !/^[a-f0-9]{64}$/.test(originalSource.sha256 || '') || typeof originalSource.open !== 'function')) {
+      throw fail('attachment_source_invalid');
+    }
+    if (originalSource) {
+      const descriptor = parseObject(originalSource.descriptor);
+      if (!clean(descriptor.attachment_id) || !clean(descriptor.etag) ||
+        descriptor.sha256 !== originalSource.sha256 || descriptor.bytes !== originalSource.bytes) {
+        throw fail('attachment_source_invalid');
+      }
+    }
     if (tool.plugin_key && tool.plugin_key !== 'agentsam-rc') throw fail('rc_tool_plugin_mismatch');
     if (!isTerminal && !isFilesystem && !isControl) throw fail('rc_tool_handler_unsupported');
 
@@ -526,6 +543,15 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       old_text_sha256: args.old_text === undefined ? undefined : await sha256(String(args.old_text)),
       new_text_sha256: args.new_text === undefined ? undefined : await sha256(String(args.new_text)),
     }, connection);
+    if (originalSource) {
+      const descriptor = parseObject(originalSource.descriptor);
+      // The request hash still seals the complete descriptor. Show the real
+      // resource size/hash in the approval and ledger, not marker-string bytes.
+      inputReceipt.attachment_id = descriptor.attachment_id;
+      inputReceipt.content_bytes = originalSource.bytes;
+      inputReceipt.content_sha256 = originalSource.sha256;
+      inputReceipt.original_etag = descriptor.etag;
+    }
     const summary = isTerminal
       ? 'Run a command on ' + (connection.name || connection.id) + ' (' + connection.lane + ')' + (clean(args.cwd) ? ' in ' + clean(args.cwd) : '')
       : isFilesystem
@@ -811,6 +837,13 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           }
           if (!FILESYSTEM_HANDLERS.has(operation)) throw fail('rc_filesystem_operation_unsupported');
           const { connection_id: _connection, approval_id: _approval, ...operationInput } = dispatchArgs;
+          if (originalSource) {
+            if (operation !== 'filesystem.write' || operationInput.content !== originalSource.descriptor) throw fail('attachment_source_invalid');
+            return runtime.invoke({ accountId, lane: connection.lane, connectionId: connection.id,
+              operation, input: { path: operationInput.path, overwrite: false },
+              binarySource: { bytes: originalSource.bytes, sha256: originalSource.sha256, open: originalSource.open },
+            });
+          }
           if (parseObject(dispatchTool.handler_config).requires_read_first === true && operation === 'filesystem.patch') {
             const read = await runtime.invoke({
               accountId,
