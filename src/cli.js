@@ -81,6 +81,7 @@ const runAdd = lazyCommand('./commands/product.js', 'runAdd');
 const runCapabilities = lazyCommand('./commands/product.js', 'runCapabilities');
 const runDev = lazyCommand('./commands/product.js', 'runDev');
 const runInspect = lazyCommand('./commands/product.js', 'runInspect');
+const runAppServer = lazyCommand('./commands/app-server.js', 'runAppServer');
 import { listPresets, resolvePreset } from './presets/index.js';
 const getInstallableProductChoice = lazyCommand('./lib/init-options.js', 'getInstallableProductChoice');
 const guidanceForRunTarget = lazyCommand('./lib/init-options.js', 'guidanceForRunTarget');
@@ -385,7 +386,7 @@ const helpRequested = optionArgs.includes('--help') || optionArgs.includes('-h')
 // Local app launches and the static command guide require neither account
 // credentials nor secure-storage hydration (including keychain prompts).
 const lightweight = ['--version', '-v', '--help', '-h', 'help', 'open', 'cheat-sheet', 'update'].includes(command)
-  || isDirectoryArg(command) || helpRequested;
+  || isDirectoryArg(command) || helpRequested || command === 'app-server';
 if (!lightweight) await hydrateSecureCredentials(process.env);
 
 const catalogEntry = command && !command.startsWith('-') ? getCliCommand(command) : null;
@@ -396,7 +397,11 @@ if (catalogEntry && process.stderr.isTTY && (parsedGlobals.flags.verbose || rest
 }
 
 try {
-if (command === 'ast') {
+if (command === 'app-server') {
+  // The native binary owns the whole surface, including --help and subcommands.
+  try { process.exitCode = await runAppServer(rest); }
+  catch (e) { reportCliError(e); process.exitCode = 1; }
+} else if (command === 'ast') {
   try { await (await import('./commands/ast.js')).runAst(rest); }
   catch (e) { reportCliError(e); process.exitCode = Number.isInteger(e?.exitCode) ? e.exitCode : 1; }
 } else if (command === 'inspect' && (rest.includes('--help') || rest.includes('-h'))) {

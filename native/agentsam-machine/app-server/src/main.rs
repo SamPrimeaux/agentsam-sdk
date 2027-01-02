@@ -3,10 +3,14 @@
 use agentsam_rmcp_client::{
     call_bound_tool, call_public_tool, discover_bound_tools, discover_public_tools, ProbeError,
 };
+mod cli;
+mod schema;
+mod threads;
+
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead, Write},
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 use url::Url;
@@ -144,7 +148,7 @@ async fn mcp_operation(method: &str, params: &Value, id: Value) -> Value {
 
 async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
     let id = input.get("id").cloned().unwrap_or(Value::Null);
-    if input.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+    if input.get("jsonrpc").is_some_and(|version| version != "2.0")
         || input.get("method").and_then(Value::as_str).is_none()
         || !(id.is_null() || id.is_string() || id.is_number())
     {
@@ -152,13 +156,22 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
     }
     // Notifications do not produce replies or initiate network activity.
     input.get("id")?;
+    if let Some(method) = input["method"].as_str().filter(|method| threads::handles(method)) {
+        let home = std::env::var_os("HOME").unwrap_or_default();
+        return Some(match threads::call(method, &input["params"], Path::new(&home)).await {
+            Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+            Err((code, message)) => error(id, code, &message),
+        });
+    }
     let method = input["method"].as_str().unwrap();
     if matches!(method, "mcp/tools/list" | "mcp/tools/call") {
         return Some(mcp_operation(method, input.get("params").unwrap_or(&Value::Null), id).await);
     }
-    if input
-        .get("params")
-        .is_some_and(|params| !params.is_null() && params != &json!({}))
+    // `initialize` may carry client information, as Codex clients send it.
+    if input["method"] != "initialize"
+        && input
+            .get("params")
+            .is_some_and(|params| !params.is_null() && params != &json!({}))
     {
         return Some(error(id, -32602, "Invalid params"));
     }
@@ -166,7 +179,7 @@ async fn dispatch(input: Value, authority: &Path) -> Option<Value> {
         "initialize" => json!({
             "protocol": PROTOCOL,
             "version": env!("CARGO_PKG_VERSION"),
-            "methods": ["initialize", "mcpServerStatus/list", "config/mcpServer/reload", "mcp/tools/list", "mcp/tools/call"],
+            "methods": schema::method_names(),
             "transport": "stdio",
             "toolListStreaming": true,
         }),
@@ -251,22 +264,15 @@ fn stream_tool_list(output: &mut impl Write, mut value: Value) -> io::Result<Val
     }}))
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
-    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    if args.as_slice().len() == 1 && (args[0] == "--version" || args[0] == "-V") {
-        println!("agentsam-app-server {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
-    }
-    let directory = match args.as_slice() {
-        [flag, path] if flag == "--mcp-dir" => PathBuf::from(path),
-        _ => {
-            eprintln!("Usage: agentsam-app-server --mcp-dir <existing-authority-directory>");
-            std::process::exit(2);
-        }
-    };
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
+/// One connection: newline-delimited JSON-RPC until the peer closes.
+/// `socket` marks a Unix socket peer, which also learns the server's pid.
+fn serve(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    directory: &Path,
+    runtime: &tokio::runtime::Handle,
+    socket: bool,
+) -> io::Result<()> {
     while let Some(frame) = read_frame(&mut input)? {
         let mut stream_pages = false;
         let response = match frame {
@@ -274,7 +280,18 @@ async fn main() -> io::Result<()> {
                 Ok(message) => {
                     stream_pages = message["method"] == "mcp/tools/list"
                         && message["params"]["stream_pages"] == true;
-                    dispatch(message, &directory).await
+                    let initialize = message["method"] == "initialize";
+                    let mut response = runtime.block_on(dispatch(message, directory));
+                    if let (true, Some(value)) = (initialize, response.as_mut()) {
+                        if value["result"].is_object() {
+                            value["result"]["methods"] = json!(schema::method_names());
+                            if socket {
+                                value["result"]["transport"] = json!("unix");
+                                value["result"]["pid"] = json!(std::process::id());
+                            }
+                        }
+                    }
+                    response
                 }
                 Err(_) => Some(error(Value::Null, -32700, "Parse error")),
             },
@@ -300,6 +317,13 @@ async fn main() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn main() {
+    if let Err(failure) = cli::run() {
+        eprintln!("agentsam app-server: {failure}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
