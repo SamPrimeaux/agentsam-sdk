@@ -175,6 +175,11 @@ export function createIdentityService(config) {
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);
+        // An OpenAI-verified address can match an existing account once AgentSam
+        // has verified ownership of that address on the local account as well.
+        if (provider === 'openai' && user && !(await adapter.hasVerifiedEmail?.(user.id, email))) {
+          throw Object.assign(new Error('openai_email_verification_required'), { code: 'openai_email_verification_required' });
+        }
         // Workspace-controlled IdPs may never claim an existing account by email.
         if (user && provider.startsWith('sso:')) {
           throw Object.assign(new Error('sso_explicit_link_required'), { code: 'sso_explicit_link_required' });
@@ -186,7 +191,11 @@ export function createIdentityService(config) {
         throw error;
       }
       if (!user) {
+        if (provider === 'openai' && !email) {
+          throw Object.assign(new Error('openai_email_verification_required'), { code: 'openai_email_verification_required' });
+        }
         user = await adapter.createUser({
+          ...(provider === 'openai' ? { emailVerified: true } : {}),
           email: email || `${providerSubject}@${provider}.oauth`,
           displayName: displayName || email || providerSubject,
           passwordHash: null,

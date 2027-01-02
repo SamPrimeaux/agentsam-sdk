@@ -184,7 +184,14 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return row || null;
     },
 
-    async createUser({ email, passwordHash, salt, displayName }) {
+    async hasVerifiedEmail(userId, email) {
+      const row = await db.prepare(
+        'SELECT is_verified FROM auth_users WHERE id = ? AND email = ? COLLATE NOCASE',
+      ).bind(userId, email).first();
+      return row?.is_verified === 1;
+    },
+
+    async createUser({ email, passwordHash, salt, displayName, emailVerified = false }) {
       const id = newAuthUserId();
       const ts = nowUnix();
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -220,6 +227,9 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
            VALUES (?, ?, 'owner', 'active', ?, ?)`,
         ).bind(id, id, ts, ts),
         db.prepare(`UPDATE auth_users SET default_account_id = ? WHERE id = ?`).bind(id, id),
+        ...(emailVerified ? [
+          db.prepare('UPDATE auth_users SET is_verified = 1, verified_at = ? WHERE id = ?').bind(ts, id),
+        ] : []),
       ]);
       return this.findUserById(id);
     },
@@ -288,8 +298,10 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         `SELECT id, account_id FROM account_identities WHERE provider = ? AND provider_subject = ? LIMIT 1`,
       ).bind(provider, providerSubject).first();
       if (existing?.id) {
-        if (provider.startsWith('sso:')) {
-          if (existing.account_id !== accountId) throw new Error('sso_identity_conflict');
+        if (provider.startsWith('sso:') || provider === 'openai') {
+          if (existing.account_id !== accountId) {
+            throw new Error(provider === 'openai' ? 'openai_identity_conflict' : 'sso_identity_conflict');
+          }
           return existing.id;
         }
         await db.prepare(

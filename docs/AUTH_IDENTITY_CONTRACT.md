@@ -23,6 +23,12 @@ AgentSam has one account authority and two existing credential registries. The S
 - The selected AgentSam installation issues every account session. Google, GitHub and Inner Animal Media are providers that prove identity to it; CLI login with any of them uses the same PKCE native handoff.
 - A direct grant from an external issuer is only for that issuer's own resources (for example `agentsam mcp connect`). CLI platform OAuth sessions stored by earlier releases still refresh and revoke at their issuer.
 
+### Sign in with ChatGPT on the AgentSam website
+
+The OpenAI website integration requests `openid email profile` using Authorization Code with S256 PKCE and `client_secret_basic`. Set `OPENAI_CLIENT_ID` and `OPENAI_REDIRECT_URI` to the registered values for the host and install `AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET` as a server-side Worker secret. On AgentSam production the registered callback ends in `/api/oauth/openai/callback`. The login and signup pages enable the button when the server has the matching configuration.
+
+A verified issuer, client ID and subject identify the linked AgentSam account. A first sign-in requires an OpenAI-verified email. Linking by email also requires prior verification on the existing AgentSam account. AgentSam issues its own browser session after validation and discards the OpenAI tokens.
+
 ## Application session lifecycle
 
 - Better Auth's client refresh manager schedules focus/reconnect, periodic checks and cross-window invalidation for Studio web and the desktop webview. It schedules reads only: the existing IAM `/api/auth/me` and native identity bridge remain authoritative. No new account or session registry is created. Standalone preview compatibility retains its own explicitly selected host; an IAM 401 or outage never selects it.
