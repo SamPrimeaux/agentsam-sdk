@@ -352,6 +352,19 @@ export async function resolveCloudflareCodeModeConnection(env, ownerId, options 
   return { accountId: grant.accountId, accessToken: grant.bearerToken };
 }
 
+/**
+ * The executor takes `{ name, binding }` pairs, not connector instances:
+ * an instance's `name` is a method, so passing it through fails every run.
+ */
+export function connectorBindings(connectors, RpcTarget) {
+  class ConnectorTarget extends RpcTarget {
+    #connector;
+    constructor(connector) { super(); this.#connector = connector; }
+    callTool(method, args) { return this.#connector.executeTool(method, args); }
+  }
+  return connectors.map(connector => ({ name: connector.name(), binding: new ConnectorTarget(connector) }));
+}
+
 export async function executeAgentSamCloudflareProgram(env, ownerId, code, options = {}) {
   const source = clean(code);
   if (!source) throw new Error('cloudflare_code_required');
@@ -364,7 +377,9 @@ export async function executeAgentSamCloudflareProgram(env, ownerId, code, optio
     code: source,
     executor,
     providers: [resolveProvider(cloudflareProvider(connection, options))],
-    connectors: Array.isArray(options.connectors) ? options.connectors : [],
+    connectors: options.connectors?.length
+      ? connectorBindings(options.connectors, (await import('cloudflare:workers')).RpcTarget)
+      : [],
   });
   return { ...outcome, result: truncateResult(outcome.result, { maxTokens: 8_000 }) };
 }
