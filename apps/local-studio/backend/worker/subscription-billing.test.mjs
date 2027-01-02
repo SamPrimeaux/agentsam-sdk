@@ -17,8 +17,13 @@ function fixture(options={}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys=ON; CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT); INSERT INTO accounts VALUES(\'acc_a\',\'a@example.test\',\'A\'),(\'acc_b\',\'b@example.test\',\'B\');');
   sqlite.exec(readFileSync(new URL('../migrations/1510_billing_checkout_authority.sql',import.meta.url),'utf8'));
+  sqlite.exec(`CREATE TABLE user_secrets(id TEXT PRIMARY KEY,account_id TEXT,service_name TEXT,secret_name TEXT,kind TEXT,is_active INTEGER,expires_at INTEGER,updated_at INTEGER,
+    secret_value_encrypted TEXT,secret_type TEXT,description TEXT,scopes_json TEXT,created_at INTEGER,metadata_json TEXT,last_used_at INTEGER,usage_count INTEGER,
+    UNIQUE(account_id,secret_name,service_name))`);
+  sqlite.exec(readFileSync(new URL('../migrations/1423_agentsam_webhooks_registry.sql',import.meta.url),'utf8'));
+  sqlite.exec("ALTER TABLE agentsam_webhooks ADD COLUMN direction TEXT NOT NULL DEFAULT 'inbound'");
   sqlite.exec(readFileSync(new URL('../../../../packages/agentsam-payments/migrations/0001_payments.sql',import.meta.url),'utf8'));
-  const DB = {prepare(sql){const p=sqlite.prepare(sql);return {bind:(...v)=>({first:async()=>p.get(...v)??null,run:async()=>({meta:{changes:Number(p.run(...v).changes)}})})};}};
+  const DB = {prepare(sql){const p=sqlite.prepare(sql);return {bind:(...v)=>({first:async()=>p.get(...v)??null,all:async()=>({results:p.all(...v)}),run:async()=>({meta:{changes:Number(p.run(...v).changes)}})})};}};
   const env = {DB,STRIPE_SECRET_KEY:key,STRIPE_WEBHOOK_SECRET:['whsec','fixture'].join('_'),AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE:'test',
     AGENTSAM_SUBSCRIPTION_CATALOG:JSON.stringify(config)};
   const requests=[], customers=new Map(), sessions=new Map(), creations=new Map();
@@ -67,14 +72,17 @@ function fixture(options={}) {
   const stripe=createStripe(key,fetchImpl);
   const call=(path='/api/billing/plans',body,account='acc_a')=>handleSubscriptionBilling(new Request(url+path,
     {method:body?'POST':'GET',...(body?{body:JSON.stringify(body)}:{})}),env,stripe,account);
-  const deliver=(type,object,attrs={})=>{
+  const deliver=(type,object,attrs={},signing=env.STRIPE_WEBHOOK_SECRET)=>{
     const id=crypto.randomUUID(), body=JSON.stringify({id,type,livemode:false,data:{object},...attrs});
     const t=Math.floor(Date.now()/1000);
-    const signature=`t=${t},v1=${createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(`${t}.${body}`).digest('hex')}`;
+    const signature=`t=${t},v1=${createHmac('sha256',signing).update(`${t}.${body}`).digest('hex')}`;
     return handlePaymentsRoutes(new Request(url+'/api/webhooks/stripe',{method:'POST',body,headers:{'stripe-signature':signature}}),env,{payments,fetchImpl});
   };
+  const route=(path='/api/billing/plans',body,account='acc_a')=>handlePaymentsRoutes(new Request(url+path,{
+    method:body?'POST':'GET',headers:{origin:url,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})
+  }),env,{payments,fetchImpl,resolveAccountId:async()=>account});
   const projection=()=>sqlite.prepare("SELECT subscription_status,entitlement_state,risk_hold FROM agentsam_billing_customer_links WHERE account_id='acc_a'").get();
-  return {sqlite,env,stripe,requests,creations,sessions,customers,call,deliver,projection,setAmount:v=>amount=v,setHistory:v=>existing=v,
+  return {sqlite,env,stripe,requests,creations,sessions,customers,call,deliver,route,projection,setAmount:v=>amount=v,setHistory:v=>existing=v,
     setInvoice:v=>invoiceStatus=v,setRiskInvoice:v=>riskInvoice=v,lose:()=>loseResponse=true};
 }
 const checkout='/api/billing/subscriptions/checkout';
@@ -180,4 +188,26 @@ test('connected-account and live-mode notices cannot change sandbox entitlements
   assert.equal(f.projection().entitlement_state,null);
   await f.deliver('customer.subscription.created',{id:'sub_1'});
   assert.equal(f.projection().entitlement_state,'trial');
+});
+
+test('subscription checkout and signed reconciliation keep working after a Vault-backed platform webhook cutover',async()=>{
+  const f=fixture();
+  const {mintVaultMasterKeyV1}=await import('@inneranimalmedia/agentsam-vault');
+  const {storeAccountProviderSecret}=await import('./provider-credential-runtime.js');
+  delete f.env.STRIPE_WEBHOOK_SECRET;
+  assert.equal((await f.route()).status,503);
+  f.env.VAULT_MASTER_KEY=mintVaultMasterKeyV1();
+  const signing=['whsec','FixtureSubscriptionSigning12345'].join('_');
+  const stored=await storeAccountProviderSecret(f.env,'acc_a',{provider:'stripe',secretName:'managed signing fixture',value:signing,kind:'app_secret',purpose:'platform_billing_webhook'});
+  f.sqlite.prepare(`INSERT INTO agentsam_webhooks(id,account_id,provider,provider_webhook_id,provider_resource_id,endpoint_url,events_json,secret_ref,status,direction,metadata_json)
+    VALUES ('awh_platform_stripe_billing','acc_a','stripe','we_fixture','acct_Merchant',?, ?, ?, 'active','inbound',?)`).run(url+'/api/webhooks/stripe',JSON.stringify(payments.STRIPE_WEBHOOK_EVENTS),stored.credentialId,JSON.stringify({managed_by:'stripe-platform-billing',livemode:false,completed_at:1}));
+  delete f.env.STRIPE_WEBHOOK_SECRET;
+  assert.equal((await f.route()).status,200);
+  const catalog=await (await f.route()).json();
+  assert.equal((await f.route(checkout,{plan:'basic',quote:catalog.plans[0].quote})).status,200);
+  f.setHistory([{id:'sub_1',status:'active'}]);
+  assert.equal((await f.deliver('customer.subscription.created',{id:'sub_1'},{},signing)).status,200);
+  assert.equal(f.projection().entitlement_state,'paid');
+  f.sqlite.exec("UPDATE agentsam_webhooks SET provider_resource_id='acct_Other' WHERE id='awh_platform_stripe_billing'");
+  assert.equal((await f.route()).status,503);
 });

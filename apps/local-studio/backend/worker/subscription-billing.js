@@ -11,7 +11,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 export function subscriptionConfig(env) {
   const mode = env.AGENTSAM_SUBSCRIPTION_CHECKOUT_MODE;
-  if (mode !== 'test' || !env.STRIPE_WEBHOOK_SECRET || typeof env.STRIPE_SECRET_KEY !== 'string') return null;
+  if (mode !== 'test' || typeof env.STRIPE_SECRET_KEY !== 'string') return null;
   if (!new RegExp('^(sk|rk)_' + mode + '_').test(env.STRIPE_SECRET_KEY)) return null;
   let plans;
   try { plans = JSON.parse(env.AGENTSAM_SUBSCRIPTION_CATALOG || 'null'); } catch { return null; }
@@ -156,11 +156,11 @@ async function createCheckout(stripe, env, accountId, config, merchant, body, or
   return response({checkout_url:session.url});
 }
 
-export async function handleSubscriptionBilling(request, env, stripe, accountId) {
+export async function handleSubscriptionBilling(request, env, stripe, accountId, webhookReady = Boolean(env.STRIPE_WEBHOOK_SECRET)) {
   const url = new URL(request.url);
   if (!['/api/billing/plans','/api/billing/subscriptions/checkout'].includes(url.pathname)) return null;
   const config = subscriptionConfig(env);
-  if (!config) return fail('subscription_checkout_not_configured');
+  if (!config || !webhookReady) return fail('subscription_checkout_not_configured');
   const merchant=await scope(stripe,config.mode);
   if (url.pathname==='/api/billing/plans') {
     const customer=await resolveCustomer(stripe,env.DB,[accountId,...merchant],false);

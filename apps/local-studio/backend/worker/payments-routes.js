@@ -10,6 +10,7 @@
  */
 import { createStripe, stripeFailure } from './stripe-client.js';
 import { createLinkCode } from './stripe-app-link.js';
+import { billingWebhookCandidates, billingWebhookReady, billingStripeAccountMatches } from './stripe-billing-operations.js';
 import { handleSubscriptionBilling, merchantCustomer, subscriptionConfig, reconcileSubscriptionEvent } from './subscription-billing.js';
 
 export const CREDIT_UNIT_CENTS = 4;
@@ -115,9 +116,22 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
 
   if (url.pathname === '/api/webhooks/stripe') {
     if (!env.DB) return json({ error: 'webhook_database_unavailable' }, 503);
-    const config = subscriptionConfig(env);
-    return payments.handleStripeWebhook(request, { secret: env.STRIPE_WEBHOOK_SECRET, db: env.DB,
-      ...(config ? {reconcileSubscription: event => reconcileSubscriptionEvent(createStripe(env.STRIPE_SECRET_KEY, fetchImpl), env, event)} : {}) });
+    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    const signature = request.headers.get('stripe-signature') || '';
+    // Avoid opening Vault credentials for unsigned/malformed public requests;
+    // the Stripe SDK still verifies the exact signed body and timestamp.
+    if (signature.length > 8192 || !/(?:^|,)t=\d+(?:,|$)/.test(signature) || !/(?:^|,)v1=[a-f0-9]{64}(?:,|$)/i.test(signature)) return json({ error: 'invalid_signature' }, 400);
+    try {
+      const config = subscriptionConfig(env);
+      return await payments.handleStripeWebhook(request, { candidates: await billingWebhookCandidates(env), db: env.DB,
+        ...(config ? {reconcileSubscription: async event => {
+          const stripe=createStripe(env.STRIPE_SECRET_KEY,fetchImpl);
+          if (!await billingStripeAccountMatches(env,stripe)) throw new Error('stripe_billing_account_mismatch');
+          return reconcileSubscriptionEvent(stripe,env,event);
+        }} : {}) });
+    } catch {
+      return json({ error: 'webhook_processing_unavailable' }, 503);
+    }
   }
   if (!PATHS.has(url.pathname)) return null;
 
@@ -140,7 +154,7 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
       return json({
         balance_cents: cents,
         credits: Math.floor(cents / CREDIT_UNIT_CENTS),
-        checkout_enabled: Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
+        checkout_enabled: Boolean(env.STRIPE_SECRET_KEY && await billingWebhookReady(env)),
         app_linking_enabled: Boolean(env.STRIPE_APP_SIGNING_SECRET),
         packs: CREDIT_PACKS.map(pack => ({ id: pack.id, amount_cents: pack.amountCents, credits: pack.amountCents / CREDIT_UNIT_CENTS })),
       });
@@ -149,7 +163,9 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
     // Without the webhook secret a paid checkout would never grant credits.
     if (!env.STRIPE_SECRET_KEY) return json({ error: 'billing_not_configured' }, 404);
     const stripe = createStripe(env.STRIPE_SECRET_KEY, fetchImpl);
-    const subscriptionResponse = await handleSubscriptionBilling(request, env, stripe, accountId);
+    const isSubscriptionPath = ['/api/billing/plans','/api/billing/subscriptions/checkout'].includes(url.pathname);
+    const subscriptionReady = isSubscriptionPath && await billingWebhookReady(env) && await billingStripeAccountMatches(env,stripe);
+    const subscriptionResponse = await handleSubscriptionBilling(request, env, stripe, accountId, subscriptionReady);
     if (subscriptionResponse) return subscriptionResponse;
 
     if (url.pathname === '/api/billing') {
@@ -163,7 +179,7 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
       const session = await stripe.billingPortal.sessions.create({ customer, return_url: `${url.origin}/admin/settings/billing` });
       return json({ portal_url: session.url });
     }
-    if (!env.STRIPE_WEBHOOK_SECRET) return json({ error: 'credit_checkout_not_configured' }, 503);
+    if (!await billingWebhookReady(env) || !await billingStripeAccountMatches(env, stripe)) return json({ error: 'credit_checkout_not_configured' }, 503);
     const body = await request.json().catch(() => null);
     return await creditCheckout(stripe, env, accountId, url.origin, body?.pack);
   } catch (error) {

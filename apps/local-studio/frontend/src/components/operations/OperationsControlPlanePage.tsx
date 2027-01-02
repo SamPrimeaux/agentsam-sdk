@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { StripeBillingWebhookCard } from "./StripeBillingWebhookCard";
+import { MerchantStripeWebhookCard } from "./MerchantStripeWebhookCard";
 import { CloudflareEmailManager, EmailOperationsSurface } from "@inneranimalmedia/agentsam-work/frontend";
 import type {
   WorkCloudflareEmailActivityEvent,
@@ -47,7 +49,7 @@ type WebhookForm = {
   events: string[];
 };
 type SavedWebhook = {
-  direction?: "inbound" | "outbound"; provider?: string; signatureAlgorithm?: string; lastVerifiedAt?: number | null;
+  direction?: "inbound" | "outbound"; provider?: string; signatureAlgorithm?: string; lastVerifiedAt?: number | null; stripeManaged?: boolean;
   id: string;
   name: string;
   url: string;
@@ -852,6 +854,7 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
             <p className="mt-[7px] text-[13px] text-muted-foreground">
               Send AgentSam events or receive authenticated events from external providers.
             </p>
+            <StripeBillingWebhookCard />
 
             {banner && (
               <div role={banner.tone === "error" ? "alert" : "status"} aria-live={banner.tone === "error" ? "assertive" : "polite"} className={"mt-4 flex min-h-[42px] items-center gap-2 rounded-[7px] px-[14px] py-[10px] text-[12px] " + (banner.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground")}>
@@ -936,13 +939,16 @@ export function OperationsControlPlanePage({ section: controlledSection, onSecti
                         <span className="text-[11px] text-muted-foreground">{authLabel(webhook.auth)}</span>
                         {webhook.direction !== "inbound" && <button type="button" onClick={() => void testDelivery(webhook.id)} disabled={saving || !!listError || webhook.status !== "active"} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted disabled:opacity-50">Test</button>}
                         <button type="button" onClick={() => openHistory(webhook)} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted"><History className="size-3" /> History</button>
+                        {!webhook.stripeManaged && <>
                         <button type="button" onClick={() => void toggleStatus(webhook)} disabled={saving || !!listError} className="inline-flex items-center gap-1 rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">
                           {["active", "pending"].includes(webhook.status) ? <Pause className="size-3" /> : <Play className="size-3" />}
                           {["active", "pending"].includes(webhook.status) ? "Pause" : "Enable"}
                         </button>
                         <button type="button" onClick={() => beginEdit(webhook)} disabled={saving || !!listError || !!eventsLoadError || eventsLoading} className="rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-[11px] hover:bg-muted">Edit</button>
                         <button type="button" onClick={() => { setDeleteId(webhook.id); setModal("delete"); }} disabled={saving || !!listError} className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Retire ${webhook.name}`}><Trash2 className="size-[14px]" /></button>
+                        </>}
                       </div>
+                      {webhook.direction === "inbound" && webhook.provider === "stripe" && <div className="basis-full"><MerchantStripeWebhookCard webhookId={webhook.id} onChanged={() => void refreshWebhooks()} /></div>}
                     </div>
                   ))}
                 </div>

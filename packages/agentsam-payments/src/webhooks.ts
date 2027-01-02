@@ -5,9 +5,10 @@ import Stripe from 'stripe';
 export interface StripeEvent {
   id: string;
   type: string;
-  livemode?: boolean;
   /** Set only for events from a connected account. */
   account?: string;
+  /** Stripe environment; managed billing routes require an exact match. */
+  livemode?: boolean;
   data: { object: Record<string, any> };
 }
 

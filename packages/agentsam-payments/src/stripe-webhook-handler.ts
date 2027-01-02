@@ -7,12 +7,15 @@ import { verifyStripeEvent, type StripeEvent } from './webhooks.js';
  *   payment_intent_data.metadata.agentsam_account_id
  */
 /** Events this handler acts on; subscribe the Stripe webhook endpoint to exactly these. */
-export const STRIPE_WEBHOOK_EVENTS = [
+export const STRIPE_CREDIT_WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
   'charge.refunded',
   'charge.dispute.created',
   'charge.dispute.closed',
+] as const;
+export const STRIPE_WEBHOOK_EVENTS = [
+  ...STRIPE_CREDIT_WEBHOOK_EVENTS,
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
@@ -65,12 +68,29 @@ async function apply(event: StripeEvent, db: Database): Promise<Outcome> {
   return 'ignored';
 }
 
-export async function handleStripeWebhook(request: Request, env: { secret: string | undefined; db: Database; reconcileSubscription?: (event: StripeEvent) => Promise<boolean> }): Promise<Response> {
-  if (!env.secret) return Response.json({ error: 'webhook_not_configured' }, { status: 503 });
+type SigningCandidate = { secret: string; livemode?: boolean | null; onVerified?: (event: StripeEvent) => Promise<void> };
+
+export async function handleStripeWebhook(request: Request, env: { secret?: string; candidates?: SigningCandidate[]; db: Database; reconcileSubscription?: (event: StripeEvent) => Promise<boolean> }): Promise<Response> {
+  const candidates = env.candidates ?? (env.secret ? [{ secret: env.secret }] : []);
+  if (!candidates.length) return Response.json({ error: 'webhook_not_configured' }, { status: 503 });
   if (request.method !== 'POST') return Response.json({ error: 'method_not_allowed' }, { status: 405 });
   const raw = await request.text();
-  const event = await verifyStripeEvent(raw, request.headers.get('stripe-signature'), env.secret);
+  let event: StripeEvent | null = null;
+  let matched: SigningCandidate | undefined;
+  for (const candidate of candidates) {
+    const verified = await verifyStripeEvent(raw, request.headers.get('stripe-signature'), candidate.secret);
+    if (verified && (candidate.livemode == null || verified.livemode === candidate.livemode)) {
+      event = verified;
+      matched = candidate;
+      break;
+    }
+  }
   if (!event) return Response.json({ error: 'invalid_signature' }, { status: 400 });
+  const prove = async () => {
+    if (matched?.onVerified && !event!.account && STRIPE_WEBHOOK_EVENTS.some(type => type === event!.type)) {
+      await matched.onVerified(event!);
+    }
+  };
 
   // Identifiers only: the payload carries customer details that have no reason to be kept.
   const object = event.data.object;
@@ -87,7 +107,10 @@ export async function handleStripeWebhook(request: Request, env: { secret: strin
     .prepare("SELECT status FROM agentsam_webhook_events WHERE provider = 'stripe' AND dedupe_key = ?")
     .bind(event.id)
     .first<{ status: string }>();
-  if (seen?.status === 'processed' || seen?.status === 'ignored') return Response.json({ received: true, duplicate: true });
+  if (seen?.status === 'processed' || seen?.status === 'ignored') {
+    await prove();
+    return Response.json({ received: true, duplicate: true });
+  }
 
   const mark = (status: string, error: string | null) =>
     env.db
@@ -109,5 +132,6 @@ export async function handleStripeWebhook(request: Request, env: { secret: strin
     return Response.json({ error: 'processing_failed' }, { status: 500 });
   }
   await mark(outcome, null);
+  await prove();
   return Response.json({ received: true });
 }

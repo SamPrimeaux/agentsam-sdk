@@ -120,3 +120,96 @@ State: **Not built.** No Stripe App, no manifest, no listing.
 | Customer sells their products through AgentSam | Connect |
 | Presence inside Stripe Dashboard / Marketplace discovery | Stripe Apps |
 | PayPal/Venmo/Google Pay as sibling options | Payment methods in Checkout first; separate adapters only if a method is not reachable through Stripe |
+
+### Managed platform billing signing-secret rotation
+
+Operations → Webhooks now has a **Platform Stripe billing webhook** card only for
+a platform superadmin with active owner/admin membership in the owning Account.
+Use the platform's own account, not a merchant's account. Generic inbound Stripe
+receivers are deliberately not an authority for credit issuance.
+
+1. Create a restricted Stripe key in the same Stripe account/environment as
+   billing, allowing account read and webhook endpoint read/write. Store it in
+   the platform Account's existing Vault as a Stripe provider API key. Use
+   the existing Vault replacement flow when that management key itself rotates.
+   The separate checkout key must also allow reading its own Stripe account.
+2. In Workbench find the existing platform billing webhook endpoint ID. Select
+   the Vault key and enter that endpoint ID in Operations. The API checks
+   the endpoint URL, current status, credit-event subscriptions, Stripe account and
+   live/test environment before creating a replacement. The replacement subscribes
+   to the complete current billing event catalog, including newer subscription
+   and risk events; existing credit-only endpoints can still be upgraded.
+3. Rotate. The server creates a replacement with a durable idempotency key,
+   writes its signing secret directly to the encrypted Vault, and exposes only
+   the provider endpoint ID and status. The existing endpoint stays enabled.
+   Deliver a genuine subscribed Stripe event to the replacement: a verified
+   non-Connect event, including a deduplicated already-processed event,
+   advances the replacement to verified. Don't make a live charge just to
+   test this feature.
+4. Refresh, review the status, check Stripe Workbench for unresolved deliveries on the previous endpoint, and explicitly complete the rotation. The
+   server requires the new signing secret's delivery proof and existing
+   account step-up confirmation, disables (does not delete) the previous
+   endpoint, promotes the Vault reference, and retires the old acceptance
+   path. Existing event/credit ledger idempotency applies during overlap.
+5. After successful promotion, the legacy Worker `STRIPE_WEBHOOK_SECRET`
+   is ignored for this route; sandbox subscription checkout and signed
+   subscription reconciliation also use the managed receiver. Remove the unused binding in a separate
+   authorized deployment after verifying real delivery. Do not remove it
+   prematurely, or manually disable the original endpoint before proof.
+
+If the Stripe request or Vault write fails, resume the same rotation; the
+creation idempotency key is stored in the webhook registry. If the recovery
+window expires, inspect Workbench and reconcile manually rather than creating
+a second replacement. If disabling succeeds but promotion fails, the pending
+secret is still accepted; retry completion. The old endpoint is retained
+disabled for recovery, not automatically deleted. This feature does not
+automate Stripe API-key rotation or Connect merchant endpoint provisioning.
+
+No new tables, credentials registry, or Worker bindings are required. The
+reserved platform billing row uses `agentsam_webhooks`, account ownership,
+`connection_ref` for the selected Vault credential, and `secret_ref` for the
+current signing credential. Pending references and state are persisted in
+registry metadata. No plaintext credential is written to the row or returned
+by the Operations API.
+
+
+## Customer-owned Stripe webhook management
+
+The platform billing webhook is an isolated, privileged consumer of the shared
+Stripe lifecycle. Each customer account can independently manage its own
+Stripe events from Operations → Webhooks without exposing platform billing
+or another customer's credentials.
+
+1. An account owner or admin saves a restricted Stripe API key belonging to
+   that customer's Stripe account in the existing Vault (Stripe account read
+   and webhook endpoint write permissions). Use a test key for a sandbox.
+2. Create an inbound Stripe receiver, then open **Manage with Stripe**.
+   Select the account-owned Vault credential and specific Stripe event types.
+   Provisioning creates the provider endpoint and saves its signing credential
+   directly in the encrypted Vault. An existing verified manual Stripe receiver
+   can instead adopt a matching enabled endpoint by ID.
+3. Deliver a real subscribed test event to the endpoint and inspect Operations.
+   The same receiver ID, account-scoped event ledger and hooks/workflows are
+   used for both manual and managed Stripe receivers. Payload storage keeps
+   only normalized event fields, and failed processing returns a retryable
+   HTTP response. Event IDs deduplicate within the receiver.
+4. Rotate signing credentials using the same replacement/proof/cutover
+   procedure as platform billing. Only authenticated subscribed deliveries
+   accepted by the replacement credential after successful processing allow
+   completion. The old provider endpoint is disabled rather than deleted.
+   Provider event selection, pause, resume, and retirement are managed from
+   the same surface. Mutating actions require the existing account passkey
+   step-up and persist an operation before changing the provider.
+
+The SDK's provider-only Stripe endpoint lifecycle uses the official Stripe
+client; the host owns authorization, account-scoped Vault resolution,
+durable registry state, and event dispatch. The management key is explicitly
+selected from the account's Vault, never inferred from the platform key.
+The Stripe account ID and test/live mode are checked before every provider
+mutation. No new registry, tables, bindings, or tenant identifiers are needed.
+
+This slice does not register a Stripe OAuth client, onboard Connect merchants,
+or manage Connect-scoped webhook deliveries. Direct customer Stripe accounts
+use their own restricted keys; Connect onboarding and its distinct event
+routing are a separate integration. Never share or paste raw credentials into
+chat or logs.

@@ -76,6 +76,9 @@ export function passkeyActionFromSyncError(error: unknown): string | null {
 
 /** What the Touch ID sheet says it is confirming. */
 export function changeReason(action: string): string {
+  if (action.startsWith("stripe-webhook:")) return "manage this account’s Stripe webhook";
+  if (action.startsWith("stripe-billing:rotate:")) return "create a replacement Stripe billing webhook";
+  if (action.startsWith("stripe-billing:finalize:")) return "disable the previous Stripe billing webhook";
   if (action.startsWith("vault:reveal:")) return "copy a saved key to this Mac";
   if (action.startsWith("vault:replace:")) return "replace a saved key";
   if (action.startsWith("vault:delete:")) return "delete a saved key";
