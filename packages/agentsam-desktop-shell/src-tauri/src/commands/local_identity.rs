@@ -207,9 +207,9 @@ fn canonical_sync_provider(provider: &str) -> Result<&'static str, String> {
     match provider.trim().to_ascii_lowercase().as_str() {
         "openai" => Ok("openai"),
         "anthropic" => Ok("anthropic"),
-        "gemini" | "google" => Ok("gemini"),
+        "gemini" => Ok("gemini"),
         "cursor" => Ok("cursor"),
-        "xai" | "grok" => Ok("xai"),
+        "xai" => Ok("xai"),
         "cloudflare" => Ok("cloudflare"),
         _ => Err("provider_key_provider_invalid".into()),
     }
@@ -322,7 +322,7 @@ pub async fn provider_key_sync_to_account(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "vault_sync_secret_id_missing".to_string())?;
     let last4 = data.get("last4").and_then(Value::as_str);
-    super::keychain::provider_sync_marker_set_internal(provider, secret_id, last4)?;
+    super::keychain::provider_sync_marker_set_internal(provider, secret_id, last4, &value)?;
 
     Ok(json!({
         "ok": true,
@@ -353,7 +353,7 @@ pub async fn provider_key_sync_from_account(
         &session_state,
         Method::POST,
         "/api/vault/unwrap",
-        Some(json!({ "id": secret_id, "passkey": passkey })),
+        Some(json!({ "id": secret_id, "expected_service": provider, "expected_kind": "provider_key", "expected_type": "api_key", "passkey": passkey })),
     )
     .await?;
 
@@ -361,7 +361,7 @@ pub async fn provider_key_sync_from_account(
         .get("service")
         .and_then(Value::as_str)
         .ok_or_else(|| "vault_sync_service_missing".to_string())?;
-    if canonical_sync_provider(service)? != provider {
+    if service != provider || data.get("kind").and_then(Value::as_str) != Some("provider_key") || data.get("type").and_then(Value::as_str) != Some("api_key") {
         return Err("vault_sync_provider_mismatch".into());
     }
     let value = data
@@ -1023,10 +1023,10 @@ mod tests {
     }
 
     #[test]
-    fn vault_sync_provider_aliases_are_canonical() {
+    fn vault_sync_provider_names_are_exact() {
         assert_eq!(canonical_sync_provider("openai").unwrap(), "openai");
-        assert_eq!(canonical_sync_provider("google").unwrap(), "gemini");
-        assert_eq!(canonical_sync_provider("grok").unwrap(), "xai");
+        assert!(canonical_sync_provider("google").is_err());
+        assert!(canonical_sync_provider("grok").is_err());
         assert!(canonical_sync_provider("other").is_err());
     }
 

@@ -11,6 +11,7 @@
 import { createStripe, stripeFailure } from './stripe-client.js';
 import { createLinkCode } from './stripe-app-link.js';
 import { billingWebhookCandidates, billingWebhookReady, billingStripeAccountMatches } from './stripe-billing-operations.js';
+import { handleSubscriptionBilling, merchantCustomer, subscriptionConfig, reconcileSubscriptionEvent } from './subscription-billing.js';
 
 export const CREDIT_UNIT_CENTS = 4;
 export const CREDIT_PACKS = Object.freeze([
@@ -24,13 +25,17 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{3,128}$/;
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'private, no-store' } });
 
-async function findCustomer(stripe, accountId) {
+async function findCustomer(stripe, accountId, env) {
+  const linked = await merchantCustomer(stripe, env, accountId);
+  if (linked !== undefined) return linked;
   const found = await stripe.customers.search({ query: `metadata['agentsam_account_id']:'${accountId}'`, limit: 1 });
   return found.data?.[0]?.id || null;
 }
 
 async function ensureCustomer(stripe, env, accountId) {
-  const existing = await findCustomer(stripe, accountId);
+  const linked = await merchantCustomer(stripe, env, accountId, true);
+  if (linked !== undefined) return linked;
+  const existing = await findCustomer(stripe, accountId, env);
   if (existing) return existing;
   const account = await env.DB.prepare('SELECT email, display_name FROM accounts WHERE id=? LIMIT 1').bind(accountId).first();
   const created = await stripe.customers.create({
@@ -101,7 +106,7 @@ async function creditCheckout(stripe, env, accountId, origin, packId) {
 }
 
 const PATHS = new Set([
-  '/api/billing', '/api/billing/invoices', '/api/billing/portal',
+  '/api/billing', '/api/billing/invoices', '/api/billing/portal', '/api/billing/plans', '/api/billing/subscriptions/checkout',
   '/api/billing/credits', '/api/billing/credits/checkout', '/api/billing/stripe-app/link-code',
 ]);
 
@@ -117,7 +122,13 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
     // the Stripe SDK still verifies the exact signed body and timestamp.
     if (signature.length > 8192 || !/(?:^|,)t=\d+(?:,|$)/.test(signature) || !/(?:^|,)v1=[a-f0-9]{64}(?:,|$)/i.test(signature)) return json({ error: 'invalid_signature' }, 400);
     try {
-      return await payments.handleStripeWebhook(request, { candidates: await billingWebhookCandidates(env), db: env.DB });
+      const config = subscriptionConfig(env);
+      return await payments.handleStripeWebhook(request, { candidates: await billingWebhookCandidates(env), db: env.DB,
+        ...(config ? {reconcileSubscription: async event => {
+          const stripe=createStripe(env.STRIPE_SECRET_KEY,fetchImpl);
+          if (!await billingStripeAccountMatches(env,stripe)) throw new Error('stripe_billing_account_mismatch');
+          return reconcileSubscriptionEvent(stripe,env,event);
+        }} : {}) });
     } catch {
       return json({ error: 'webhook_processing_unavailable' }, 503);
     }
@@ -152,12 +163,16 @@ export async function handlePaymentsRoutes(request, env, { payments, resolveAcco
     // Without the webhook secret a paid checkout would never grant credits.
     if (!env.STRIPE_SECRET_KEY) return json({ error: 'billing_not_configured' }, 404);
     const stripe = createStripe(env.STRIPE_SECRET_KEY, fetchImpl);
+    const isSubscriptionPath = ['/api/billing/plans','/api/billing/subscriptions/checkout'].includes(url.pathname);
+    const subscriptionReady = isSubscriptionPath && await billingWebhookReady(env) && await billingStripeAccountMatches(env,stripe);
+    const subscriptionResponse = await handleSubscriptionBilling(request, env, stripe, accountId, subscriptionReady);
+    if (subscriptionResponse) return subscriptionResponse;
 
     if (url.pathname === '/api/billing') {
-      return json({ currency: 'usd', subscriptions: await subscriptions(stripe, await findCustomer(stripe, accountId)) });
+      return json({ currency: 'usd', subscriptions: await subscriptions(stripe, await findCustomer(stripe, accountId, env)) });
     }
     if (url.pathname === '/api/billing/invoices') {
-      return json({ invoices: await invoices(stripe, await findCustomer(stripe, accountId)) });
+      return json({ invoices: await invoices(stripe, await findCustomer(stripe, accountId, env)) });
     }
     if (url.pathname === '/api/billing/portal') {
       const customer = await ensureCustomer(stripe, env, accountId);

@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentSam Companion</title><link rel="stylesheet" href="sidepanel.css"></head><body>
+<header><img src="icons/32.png" alt=""><h1>AgentSam</h1><button id="connect">Connect</button></header>
+<p id="account" role="status"></p><label for="model">Model</label><select id="model" disabled></select>
+<div id="messages" aria-live="polite"></div>
+<form id="composer"><label for="prompt">Message</label><textarea id="prompt" placeholder="Ask AgentSam…" required></textarea>
+<div class="actions"><button type="button" id="control">Enable browser control</button><button type="button" id="page">Attach this page</button><button type="button" id="stop" disabled>Stop</button><button id="send" disabled>Send</button></div></form>
+<p id="status" role="status"></p><a href="popup.html" target="_blank">Send selection to Desktop</a>
+<script src="sidepanel.js"></script></body></html>

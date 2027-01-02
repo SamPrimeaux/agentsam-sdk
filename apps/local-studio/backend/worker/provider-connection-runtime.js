@@ -44,7 +44,7 @@ async function deactivateVaultCredential(env, accountId, credentialId) {
   const id = String(credentialId || "").trim();
   if (!id) return;
   await env.DB.prepare(
-    "UPDATE user_secrets SET is_active=0,updated_at=unixepoch() WHERE id=? AND account_id=? AND is_active=1",
+    "UPDATE user_secrets SET is_active=0,updated_at=unixepoch() WHERE id=? AND account_id=? AND is_active=1 AND service_name='resend' AND kind='credential_bundle' AND json_extract(metadata_json,'$.purpose')='webhook_signing_secret'",
   ).bind(id, accountId).run();
 }
 
@@ -58,7 +58,7 @@ export async function selectProviderConnection(env, accountId, provider, body = 
 
   const credential = await env.DB.prepare(
     `SELECT id, secret_name FROM user_secrets
-      WHERE id = ? AND account_id = ? AND LOWER(service_name) = ? AND is_active = 1
+      WHERE id = ? AND account_id = ? AND service_name = ? AND is_active = 1 AND kind = 'provider_key' AND secret_type IN ('api_key','token')
         AND (expires_at IS NULL OR expires_at > unixepoch())
       LIMIT 1`,
   ).bind(credentialId, accountId, providerKey).first();

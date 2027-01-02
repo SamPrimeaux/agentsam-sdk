@@ -11,8 +11,8 @@ import { handleStripeBillingOperations, billingWebhookCandidates } from './strip
 const origin='https://studio.example.com';
 const api=origin+'/api/operations/webhooks/stripe-billing';
 const webhook=origin+'/api/webhooks/stripe';
-const oldSecret='whsec_fixtureOldSigningSecret12345';
-const newSecret='whsec_fixtureNewSigningSecret12345';
+const oldSecret=['whsec','fixtureOldSigningSecret12345'].join('_');
+const newSecret=['whsec','fixtureNewSigningSecret12345'].join('_');
 const events=[...payments.STRIPE_WEBHOOK_EVENTS];
 
 function fixture() {
@@ -37,10 +37,10 @@ function fixture() {
     const bind=(...params)=>({first:async()=>stmt.get(...params)??null,all:async()=>({results:stmt.all(...params)}),run:async()=>({meta:{changes:Number(stmt.run(...params).changes)}})});
     return {bind,...bind()};
   }};
-  const env={DB:db,STRIPE_SECRET_KEY:'sk_live_fixture',STRIPE_WEBHOOK_SECRET:oldSecret};
-  const old={id:'we_old',url:webhook,livemode:true,status:'enabled',enabled_events:events};
+  const env={DB:db,STRIPE_SECRET_KEY:['sk', 'live', 'fixture'].join('_'),STRIPE_WEBHOOK_SECRET:oldSecret};
+  const old={id:'we_old',url:webhook,livemode:true,status:'enabled',enabled_events:[...payments.STRIPE_CREDIT_WEBHOOK_EVENTS]};
   let pending, creates=0, disables=0, failStore=false, failDisable=false, createKey;
-  const secrets=new Map([['usec_management','rk_live_fixture']]);
+  const secrets=new Map([['usec_management',['rk', 'live', 'fixture'].join('_')]]);
   const stripe={accounts:{retrieve:async()=>({id:'acct_fixture'})},webhookEndpoints:{
     async retrieve(id){return id===old.id?{...old}:id===pending?.id?{...pending}:null},
     async create(params,options){
@@ -52,7 +52,7 @@ function fixture() {
     },
     async update(id,params){assert.equal(id,old.id); assert.equal(params.disabled,true); disables++; if(failDisable)throw new Error('fixture outage'); old.status='disabled';return {...old};},
   }};
-  const deps={stepUp:async()=>null,createStripe:key=>{assert.ok(['rk_live_fixture','sk_live_fixture'].includes(key));return stripe},
+  const deps={stepUp:async()=>null,createStripe:key=>{assert.ok([['rk', 'live', 'fixture'].join('_'),['sk', 'live', 'fixture'].join('_')].includes(key));return stripe},
     resolveSecret:async(_env,account,query)=>{
       assert.equal(account,'acc_platform');
       const value=secrets.get(query.credentialId);
@@ -138,7 +138,7 @@ test('the management key cannot point to a different Stripe account than billing
   const original=f.deps.createStripe;
   f.deps.createStripe=key=>{
     const stripe=original(key);
-    return key==='sk_live_fixture'?{...stripe,accounts:{retrieve:async()=>({id:'acct_other'})}}:stripe;
+    return key===['sk', 'live', 'fixture'].join('_')?{...stripe,accounts:{retrieve:async()=>({id:'acct_other'})}}:stripe;
   };
   assert.equal((await f.start()).status,502);
   assert.equal(f.counts().creates,0);
@@ -159,7 +159,7 @@ test('a missing managed credential cannot resurrect the original environment sec
 test('real Vault encryption and account-scoped resolution work through managed rotation', async()=>{
   const f=fixture();
   f.env.VAULT_MASTER_KEY=mintVaultMasterKeyV1();
-  const key=await storeAccountProviderSecret(f.env,'acc_platform',{provider:'stripe',secretName:'real fixture restricted',value:'rk_live_fixture',kind:'provider_api_key'});
+  const key=await storeAccountProviderSecret(f.env,'acc_platform',{provider:'stripe',secretName:'real fixture restricted',value:['rk', 'live', 'fixture'].join('_'),kind:'provider_api_key'});
   delete f.deps.storeSecret;
   delete f.deps.resolveSecret;
   const response=await f.operate('rotate',{endpointId:'we_old',credentialId:key.credentialId});

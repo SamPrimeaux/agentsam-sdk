@@ -98,3 +98,28 @@ export const BILLING_NOT_CONFIGURED: SettingsBillingSnapshot = {
   state: "not_configured", plan: null, invoices: [], currency: null,
   source: null, updatedAt: null, message: "Billing has not been connected for this account.",
 };
+
+/** A provider-verified offer. Quote is an opaque compare-and-swap value, not payment authority. */
+export type SettingsSubscriptionOffer = {
+  id: string; name: string; description: string; amountCents: number; currency: string;
+  interval: "month"; trialDays: number; intro: { amountCents: number; months: number } | null; quote: string;
+};
+export type SettingsSubscriptionCatalog = {
+  plans: SettingsSubscriptionOffer[]; checkoutEnabled: boolean; manageExisting: boolean; mode: "test" | "live";
+};
+export function normalizeSubscriptionCatalog(raw: unknown): SettingsSubscriptionCatalog {
+  const record = asRecord(raw);
+  if (!record || !Array.isArray(record.plans) || (record.mode !== "test" && record.mode !== "live")) throw new Error("invalid_subscription_catalog");
+  const integer = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  const plans = record.plans.map(rawPlan => {
+    const p = asRecord(rawPlan);
+    if (!p || typeof p.id !== "string" || typeof p.name !== "string" || typeof p.description !== "string" ||
+      !integer(p.amount_cents) || p.amount_cents === 0 || p.currency !== "usd" || p.interval !== "month" ||
+      !integer(p.trial_days) || typeof p.quote !== "string" || !p.quote) throw new Error("invalid_subscription_offer");
+    const i = p.intro == null ? null : asRecord(p.intro);
+    if (p.intro != null && (!i || !integer(i.amount_cents) || !integer(i.months) || i.months === 0)) throw new Error("invalid_subscription_intro");
+    return { id:p.id, name:p.name, description:p.description, amountCents:p.amount_cents, currency:p.currency,
+      interval:"month" as const, trialDays:p.trial_days, intro:i ? {amountCents:i.amount_cents as number,months:i.months as number} : null, quote:p.quote };
+  });
+  return {plans, checkoutEnabled:record.checkout_enabled===true, manageExisting:record.manage_existing===true, mode:record.mode};
+}

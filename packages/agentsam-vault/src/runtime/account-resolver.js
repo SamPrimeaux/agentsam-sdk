@@ -228,17 +228,22 @@ export async function storeAccountCredential({
   if (!['provider_key', 'credential_bundle'].includes(storedKind)) throw new Error('vault_credential_kind_invalid');
   assertProviderValueKind(service, storedKind, plaintext);
 
-  const existing = await db.prepare(
-    `SELECT id, kind, metadata_json FROM user_secrets
-      WHERE account_id = ? AND LOWER(service_name) = ? AND secret_name = ? AND is_active = 1
-      LIMIT 1`,
+  const readExisting = () => db.prepare(
+    "SELECT id, kind, secret_type, is_active, scopes_json, metadata_json FROM user_secrets WHERE account_id = ? AND service_name = ? AND secret_name = ? LIMIT 1",
   ).bind(owner, service, name).first();
-  if (existing?.id) {
+  function reuse(existing) {
     const existingMetadata = metadataOf(existing.metadata_json);
-    if (existing.kind !== storedKind) throw new Error('vault_secret_kind_conflict');
-    if (purpose && existingMetadata.purpose !== purpose) throw new Error('vault_secret_purpose_conflict');
-    return { credentialId: String(existing.id), ref: String(existing.id), reused: true };
+    if (Number(existing.is_active) !== 1) throw new Error('vault_secret_inactive_conflict');
+    if (existing.kind !== storedKind || existing.secret_type !== secretType) throw new Error('vault_secret_kind_conflict');
+    if ((existingMetadata.purpose || null) !== (purpose || null)) throw new Error('vault_secret_purpose_conflict');
+    if ((existingMetadata.resource_scope || null) !== (resourceScope || null)) throw new Error('vault_secret_scope_conflict');
+    const wantedScopes = JSON.stringify([...(Array.isArray(scopes) ? scopes : [])].sort());
+    const existingScopes = JSON.stringify([...(JSON.parse(existing.scopes_json || '[]'))].sort());
+    if (wantedScopes !== existingScopes) throw new Error('vault_secret_scope_conflict');
+    return { credentialId:String(existing.id), ref:String(existing.id), reused:true };
   }
+  const existing = await readExisting();
+  if (existing?.id) return reuse(existing);
 
   const sealed = await sealVaultRow(env, {accountId:owner,service,name,value:plaintext});
   const ciphertext = sealed.ciphertext;
@@ -260,28 +265,18 @@ export async function storeAccountCredential({
        id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
        description, service_name, is_active, scopes_json, created_at, updated_at, metadata_json
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-     ON CONFLICT(account_id, secret_name, service_name) DO UPDATE SET
-       secret_value_encrypted = excluded.secret_value_encrypted,
-       secret_type = excluded.secret_type,
-       kind = excluded.kind,
-       description = excluded.description,
-       is_active = 1,
-       scopes_json = excluded.scopes_json,
-       updated_at = excluded.updated_at,
-       metadata_json = excluded.metadata_json
-       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
-          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
+     ON CONFLICT(account_id, secret_name, service_name) DO NOTHING`,
   ).bind(
     id, owner, name, ciphertext, secretType, storedKind,
     description || `${service} ${purpose || 'provider'} secret`, service,
     JSON.stringify(Array.isArray(scopes) ? scopes : []), now, now, JSON.stringify(metadata),
   ).run();
-  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
-
-  const saved = await db.prepare(
-    `SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ? LIMIT 1`,
-  ).bind(owner, name, service).first();
-  const savedId = String(saved?.id || id);
+  if (stored?.meta?.changes !== 1) {
+    const raced = await readExisting();
+    if (raced?.id) return reuse(raced);
+    throw new Error('vault_secret_write_conflict');
+  }
+  const savedId = id;
   await audit(db, {
     accountId: owner,
     secretId: savedId,

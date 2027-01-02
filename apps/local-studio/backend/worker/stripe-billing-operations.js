@@ -1,3 +1,4 @@
+import { STRIPE_CREDIT_WEBHOOK_EVENTS } from '@inneranimalmedia/agentsam-payments';
 import { createStripe, stripeFailure } from './stripe-client.js';
 import { resolveAccountProviderCredential } from './provider-credential-runtime.js';
 import { accountStripeManagement, stripeVaultKeys, stripeWebhookCAS, stripeKeyMode, stripeWebhookAccount,
@@ -130,7 +131,7 @@ export async function handleStripeBillingOperations(request, env, accountId, act
         const {stripe,mode,stripeAccount} = await managementStripe(env,accountId,body.credentialId,deps);
         const endpoint = await stripe.webhookEndpoints.retrieve(body.endpointId);
         const billingMode = modeOf(env.STRIPE_SECRET_KEY);
-        if (!endpointMatches(endpoint,url.origin,events,mode) || endpoint.status !== 'enabled' || (billingMode !== null && billingMode !== mode)) return reply({error:'stripe_endpoint_mismatch'},409);
+        if (!endpointMatches(endpoint,url.origin,STRIPE_CREDIT_WEBHOOK_EVENTS,mode) || endpoint.status !== 'enabled' || (billingMode !== null && billingMode !== mode)) return reply({error:'stripe_endpoint_mismatch'},409);
         const state = {managed_by:OWNER,livemode:mode};
         await env.DB.prepare("INSERT OR IGNORE INTO agentsam_webhooks(id,account_id,provider,provider_webhook_id,provider_resource_id,endpoint_url,events_json,connection_ref,status,signature_header,signature_algorithm,direction,metadata_json) VALUES (?,?,'stripe',?,?,?,?,?, 'active','Stripe-Signature','stripe','inbound',?)")
           .bind(ID,accountId,endpoint.id,stripeAccount,endpoint.url,JSON.stringify(events),body.credentialId,JSON.stringify(state)).run();
@@ -151,7 +152,7 @@ export async function handleStripeBillingOperations(request, env, accountId, act
       const {stripe,mode,stripeAccount} = await managementStripe(env,accountId,row.connection_ref,deps);
       if (mode !== state.livemode || stripeAccount !== row.provider_resource_id) return reply({error:'stripe_billing_account_mismatch'},409);
       const existing = await stripe.webhookEndpoints.retrieve(row.provider_webhook_id);
-      if (!endpointMatches(existing,url.origin,events,mode) || existing.id!==row.provider_webhook_id || existing.url!==row.endpoint_url || existing.status !== 'enabled') return reply({error:'stripe_endpoint_mismatch'},409);
+      if (!endpointMatches(existing,url.origin,STRIPE_CREDIT_WEBHOOK_EVENTS,mode) || existing.id!==row.provider_webhook_id || existing.url!==row.endpoint_url || existing.status !== 'enabled') return reply({error:'stripe_endpoint_mismatch'},409);
       const replacement = new URL(PATH,url.origin);
       replacement.searchParams.set('rotation',state.operation_id);
       const created=await provisionStripeSigningCredential(env,row,state,{stripe,mode,url:replacement.href,events,purpose:PURPOSE,
@@ -169,7 +170,7 @@ export async function handleStripeBillingOperations(request, env, accountId, act
     if (mode !== state.livemode || stripeAccount !== row.provider_resource_id || !await signingCredential(env,row,state.pending_ref,deps.resolveSecret)) return reply({error:'webhook_secret_unavailable'},503);
     const pending = await stripe.webhookEndpoints.retrieve(state.pending_endpoint_id);
     const previous = await stripe.webhookEndpoints.retrieve(row.provider_webhook_id);
-    if (!endpointMatches(pending,url.origin,events,mode) || pending.id!==state.pending_endpoint_id || (state.pending_endpoint_url && pending.url!==state.pending_endpoint_url) || pending.status !== 'enabled' || !endpointMatches(previous,url.origin,events,mode) || previous.id!==row.provider_webhook_id || previous.url!==row.endpoint_url || previous.id === pending.id) return reply({error:'stripe_endpoint_mismatch'},409);
+    if (!endpointMatches(pending,url.origin,events,mode) || pending.id!==state.pending_endpoint_id || (state.pending_endpoint_url && pending.url!==state.pending_endpoint_url) || pending.status !== 'enabled' || !endpointMatches(previous,url.origin,STRIPE_CREDIT_WEBHOOK_EVENTS,mode) || previous.id!==row.provider_webhook_id || previous.url!==row.endpoint_url || previous.id === pending.id) return reply({error:'stripe_endpoint_mismatch'},409);
     // Disable, do not delete, so recovery is possible. If the DB promotion
     // fails, the pending secret remains accepted and finalize is retryable.
     await setStripeEndpointDisabled(stripe,previous,true,'agentsam-billing-disable-'+state.operation_id);

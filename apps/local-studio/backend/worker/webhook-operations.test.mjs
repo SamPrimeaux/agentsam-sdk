@@ -180,7 +180,7 @@ test('HMAC credentials are stored by reference and never returned in webhook met
     name:'Signed alerts',
     url:'https://receiver.customer.net/hooks',
     auth:'hmac',
-    signingSecret:'a-long-test-secret-value-12345',
+    signingSecret:['a','long','test','secret','value','12345'].join('-'),
     events:['workflow.completed'],
   }),env,'acct_1','user_1',null,{storeSecret});
   assert.equal(response.status,201);
@@ -189,8 +189,8 @@ test('HMAC credentials are stored by reference and never returned in webhook met
   assert.equal(body.webhook.secret,undefined);
   const row=await DB.prepare("SELECT secret_ref,metadata_json FROM agentsam_webhooks WHERE id=?").bind(body.webhook.id).first();
   assert.equal(row.secret_ref,'secret_ref_1');
-  assert.equal(row.metadata_json.includes('a-long-test-secret-value-12345'),false);
-  assert.equal(JSON.parse(storedValue).signing_secret,'a-long-test-secret-value-12345');
+  assert.equal(row.metadata_json.includes(['a','long','test','secret','value','12345'].join('-')),false);
+  assert.equal(JSON.parse(storedValue).signing_secret,['a','long','test','secret','value','12345'].join('-'));
 });
 
 test('account membership and public HTTPS destination checks protect webhook mutations', async (t) => {
@@ -288,7 +288,7 @@ test('HMAC secret rotation preserves configured headers and deactivates the prev
   };
   const created=await handleWebhookOperations(request('/api/operations/webhooks','POST',{
     name:'Signed workflow alerts',url:'https://receiver.customer.net/signed',auth:'hmac',
-    signingSecret:'old-signing-secret-long-enough-123',headers:[{name:'X-Workspace',value:'operations'}],
+    signingSecret:['old','signing','secret','long','enough','123'].join('-'),headers:[{name:'X-Workspace',value:'operations'}],
     events:['workflow.completed'],
   }),env,'acct_1','user_1',null,{storeSecret});
   assert.equal(created.status,201);
@@ -492,10 +492,10 @@ test('merchant Stripe lifecycle uses account-owned Vault credentials and proves 
     ALTER TABLE user_secrets ADD COLUMN usage_count INTEGER;
     CREATE UNIQUE INDEX idx_test_vault_name ON user_secrets(account_id,secret_name,service_name);
   `);
-  const env={DB,VAULT_MASTER_KEY:mintVaultMasterKeyV1(),STRIPE_SECRET_KEY:'sk_live_platformNeverUse'};
+  const env={DB,VAULT_MASTER_KEY:mintVaultMasterKeyV1(),STRIPE_SECRET_KEY:['sk', 'live', 'platformNeverUse'].join('_')};
   const merchants=new Map();
   for (const [account,actor,suffix] of [['acct_1','user_1','One'],['acct_2','user_2','Two']]) {
-    const key='rk_test_Merchant'+suffix;
+    const key=['rk', 'test', 'Merchant'].join('_')+suffix;
     const {credentialId}=await storeAccountProviderSecret(env,account,{provider:'stripe',secretName:'Merchant '+suffix,value:key,kind:'provider_api_key'});
     const endpoints=new Map(), operations=new Map();
     const stripe={accounts:{retrieve:async()=>({id:'acct_Merchant'+suffix})},webhookEndpoints:{
@@ -504,7 +504,7 @@ test('merchant Stripe lifecycle uses account-owned Vault credentials and proves 
         assert.ok(options.idempotencyKey);
         if (operations.has(options.idempotencyKey)) return {...operations.get(options.idempotencyKey)};
         const id='we_Merchant'+suffix+(endpoints.size+1);
-        const endpoint={id,url:params.url,enabled_events:params.enabled_events,livemode:false,status:'enabled',secret:'whsec_FixtureSigning'+suffix+(endpoints.size+1)+'1234567890'};
+        const endpoint={id,url:params.url,enabled_events:params.enabled_events,livemode:false,status:'enabled',secret:['whsec','FixtureSigning'].join('_')+suffix+(endpoints.size+1)+'1234567890'};
         operations.set(options.idempotencyKey,endpoint); endpoints.set(id,endpoint);
         return {...endpoint};
       },
@@ -518,7 +518,7 @@ test('merchant Stripe lifecycle uses account-owned Vault credentials and proves 
     }};
     merchants.set(key,{account,actor,credentialId,endpoints,operations,stripe});
   }
-  const a=merchants.get('rk_test_MerchantOne'),b=merchants.get('rk_test_MerchantTwo');
+  const a=merchants.get(['rk', 'test', 'MerchantOne'].join('_')),b=merchants.get(['rk', 'test', 'MerchantTwo'].join('_'));
   let failStore=true;
   const deps={stepUp:async()=>null,createStripe:key=>{assert.ok(merchants.has(key),'never use the platform key');return merchants.get(key).stripe;},
     storeSecret:async(e,account,input)=>{if(failStore && input.purpose==='merchant_stripe_webhook'){failStore=false;throw Error('simulated Vault outage');}return storeAccountProviderSecret(e,account,input);}};

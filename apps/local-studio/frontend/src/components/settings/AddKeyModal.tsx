@@ -23,11 +23,12 @@ export function AddKeyModal({
   onSaved: () => void;
   initialService?: string;
 }) {
-  const [service, setService] = useState("openai");
+  const [service, setService] = useState("");
   const [services, setServices] = useState<RegisteredService[]>([]);
   const [servicesLoading, setServicesLoading] = useState(false);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
+  const [selectResend, setSelectResend] = useState(false);
   const [senderEmail, setSenderEmail] = useState("");
   const [inboundWebhookSecret, setInboundWebhookSecret] = useState("");
   const [outboundWebhookSecret, setOutboundWebhookSecret] = useState("");
@@ -44,6 +45,7 @@ export function AddKeyModal({
     setInboundWebhookSecret("");
     setOutboundWebhookSecret("");
     setShowValue(false);
+    setSelectResend(false);
     setService(initialService);
   }, [open, initialService]);
 
@@ -65,7 +67,7 @@ export function AddKeyModal({
       }));
       setServices(registered);
       setService(registered.some(row => row.value === initialService)
-        ? initialService : (registered[0]?.value || ""));
+        ? initialService : "");
     }).catch(() => {
       if (!cancelled) {
         setServices([]);
@@ -82,7 +84,7 @@ export function AddKeyModal({
       setError("Name is required — pick any label you will recognize later.");
       return;
     }
-    if (service === "resend" && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim())) {
+    if (service === "resend" && selectResend && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim())) {
       setError("Enter a sender address on a domain verified in your Resend account.");
       return;
     }
@@ -102,12 +104,13 @@ export function AddKeyModal({
       if (!response.ok) {
         const code = response.data.error || "";
         const friendly: Record<string, string> = {
+          vault_secret_exists: "That label already exists for this provider. Use Replace in Provider secrets to rotate it.",
           provider_not_available: "That provider isn't available for your workspace yet.",
           internal_error: "We couldn't save this key. Nothing was stored. Please try again.",
         };
         throw new Error(friendly[code] || (code && !/^[a-z_]+$/.test(code) ? code : "We couldn't save this key. Please try again."));
       }
-      if (service === "resend") {
+      if (service === "resend" && selectResend) {
         const connection = await vaultRequest<{ error?: string }>("/api/vault/providers/resend/connection", {
           method: "POST",
           body: {
@@ -171,11 +174,11 @@ export function AddKeyModal({
                 <span>Provider</span>
                 <select
                   value={service}
-                  onChange={(event) => setService(event.target.value)}
+                  onChange={(event) => { setService(event.target.value); setName(""); setValue(""); setSenderEmail(""); setInboundWebhookSecret(""); setOutboundWebhookSecret(""); setSelectResend(false); setError(null); }}
                   disabled={servicesLoading || !services.length}
                   className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
                 >
-                  {!services.length ? <option value="">{servicesLoading?"Loading providers…":"No providers available"}</option> : null}
+                  <option value="">{servicesLoading?"Loading providers…":services.length?"Choose a provider":"No providers available"}</option>
                     {services.map((item) => (
                     <option key={item.value} value={item.value}>
                       {item.label}
@@ -200,7 +203,8 @@ export function AddKeyModal({
                 </span>
               </label>
 
-              {service === "resend" ? (
+              {service === "resend" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectResend} onChange={(event) => setSelectResend(event.target.checked)}/>Use this key as the active Resend connection</label>}
+              {service === "resend" && selectResend ? (
                 <>
                   <label className="block space-y-2 text-sm font-medium text-foreground">
                     <span>Verified sender address</span>
@@ -287,7 +291,7 @@ export function AddKeyModal({
                   Cancel
                 </Button>
               </DialogPrimitive.Close>
-              <Button type="submit" disabled={saving || servicesLoading || !services.length || !service || value.trim().length < 8 || !name.trim() || (service === "resend" && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim()))}>
+              <Button type="submit" disabled={saving || servicesLoading || !services.length || !service || value.trim().length < 8 || !name.trim() || (service === "resend" && selectResend && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim()))}>
                 {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
                 {saving ? "Encrypting…" : "Save"}
               </Button>

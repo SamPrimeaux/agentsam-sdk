@@ -135,8 +135,10 @@ receivers are deliberately not an authority for credit issuance.
    The separate checkout key must also allow reading its own Stripe account.
 2. In Workbench find the existing platform billing webhook endpoint ID. Select
    the Vault key and enter that endpoint ID in Operations. The API checks
-   the endpoint URL, current status, event subscriptions, Stripe account and
-   live/test environment before creating a replacement.
+   the endpoint URL, current status, credit-event subscriptions, Stripe account and
+   live/test environment before creating a replacement. The replacement subscribes
+   to the complete current billing event catalog, including newer subscription
+   and risk events; existing credit-only endpoints can still be upgraded.
 3. Rotate. The server creates a replacement with a durable idempotency key,
    writes its signing secret directly to the encrypted Vault, and exposes only
    the provider endpoint ID and status. The existing endpoint stays enabled.
@@ -150,7 +152,8 @@ receivers are deliberately not an authority for credit issuance.
    endpoint, promotes the Vault reference, and retires the old acceptance
    path. Existing event/credit ledger idempotency applies during overlap.
 5. After successful promotion, the legacy Worker `STRIPE_WEBHOOK_SECRET`
-   is ignored for this route; remove the unused binding in a separate
+   is ignored for this route; sandbox subscription checkout and signed
+   subscription reconciliation also use the managed receiver. Remove the unused binding in a separate
    authorized deployment after verifying real delivery. Do not remove it
    prematurely, or manually disable the original endpoint before proof.
 

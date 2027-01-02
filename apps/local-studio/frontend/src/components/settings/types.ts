@@ -43,6 +43,7 @@ export type OAuthConnectionRecord = {
 };
 
 export type VaultSecret = {
+  kind?: string;
   id: string;
   vault_item_id: string;
   name: string;

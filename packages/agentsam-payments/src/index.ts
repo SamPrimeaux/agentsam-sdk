@@ -10,3 +10,5 @@ export { createStripeProvider, type StripeClient } from './providers/stripe.js';
 export { createFixtureProvider } from './providers/fixture.js';
 
 export * from "./providers/stripe-webhook-lifecycle.js";
+export * from './usage-rating.js';
+export * from './metronome-usage.js';

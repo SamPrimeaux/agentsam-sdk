@@ -1,3 +1,4 @@
+export { BrowserRelay } from './browser-relay.js';
 import { Container, getContainer } from '@cloudflare/containers';
 import { runtimeInstanceKey } from './identity.js';
 import { goWorkerClassification, goWorkerGuard } from './guard.js';

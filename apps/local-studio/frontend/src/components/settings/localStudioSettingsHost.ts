@@ -36,7 +36,7 @@ import type {
   SettingsWidget,
 } from "@inneranimalmedia/agentsam-settings/contracts";
 import {
-  normalizeBillingApi, safeBillingUrl, BILLING_NOT_CONFIGURED,
+  normalizeBillingApi, normalizeSubscriptionCatalog, safeBillingUrl, BILLING_NOT_CONFIGURED,
   normalizeVerifiedToolUsage,
 } from "@inneranimalmedia/agentsam-settings/contracts";
 import {
@@ -483,6 +483,15 @@ async function billingPost(path:string,body:unknown):Promise<Record<string,unkno
   if(!response.ok)throw new Error("billing_request_failed");
   return response.json() as Promise<Record<string,unknown>>;
 }
+async function readAccountSubscriptionCatalog(){
+  return normalizeSubscriptionCatalog(await billingGet("/api/billing/plans"));
+}
+async function startAccountSubscriptionCheckout(plan:string,quote:string){
+  const payload=await billingPost("/api/billing/subscriptions/checkout",{plan,quote});
+  const target=safeBillingUrl(typeof payload.checkout_url==="string"?payload.checkout_url:null);
+  if(!target)throw new Error("billing_checkout_invalid_url");
+  window.location.assign(target);
+}
 async function buyAccountCredits(pack:string){
   const payload=await billingPost("/api/billing/credits/checkout",{pack});
   const target=safeBillingUrl(typeof payload.checkout_url==="string"?payload.checkout_url:null);
@@ -903,6 +912,8 @@ export const localStudioSettingsHost: SettingsHost = {
   ...themeManagement,
   readBilling: readAccountBilling,
   openBillingPortal: openAccountBillingPortal,
+  readSubscriptionCatalog: readAccountSubscriptionCatalog,
+  startSubscriptionCheckout: startAccountSubscriptionCheckout,
   readCredits: readAccountCredits,
   buyCredits: buyAccountCredits,
   createStripeAppCode: createAccountStripeAppCode,
@@ -953,6 +964,7 @@ export const localStudioSettingsHost: SettingsHost = {
     await changeSecret("/api/vault/secrets","POST",{
       service_name:input.service,secret_name:input.name,value:input.value,
       secret_type:input.type,description:input.description,
+      ...(input.replaceId ? {replace_id:input.replaceId} : {}),
       ...(input.type === "credential" ? {kind:"credential_bundle"} : {}),
     });
   },

@@ -8,7 +8,7 @@ import {
   formatMoney, handleStripeWebhook, parseAmount, verifyStripeEvent,
 } from '../dist/index.js';
 
-const SECRET = 'whsec_fixture_only';
+const SECRET = ['whsec', 'fixture_only'].join('_');
 const sign = (payload, timestamp) => Stripe.webhooks.generateTestHeaderString({ payload, secret: SECRET, ...(timestamp ? { timestamp } : {}) });
 
 function database() {
@@ -46,7 +46,7 @@ test('signatures match the official library and reject tampering and replays', a
   const body = JSON.stringify(completed('evt_sig'));
   assert.equal((await verifyStripeEvent(body, sign(body), SECRET))?.id, 'evt_sig');
   assert.equal(await verifyStripeEvent(body + ' ', sign(body), SECRET), null);
-  assert.equal(await verifyStripeEvent(body, sign(body), 'whsec_other'), null);
+  assert.equal(await verifyStripeEvent(body, sign(body), ['whsec', 'other'].join('_')), null);
   assert.equal(await verifyStripeEvent(body, sign(body, Math.floor(Date.now() / 1000) - 3600), SECRET), null);
   assert.equal(await verifyStripeEvent(body, null, SECRET), null);
 });

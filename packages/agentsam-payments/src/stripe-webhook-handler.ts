@@ -7,12 +7,24 @@ import { verifyStripeEvent, type StripeEvent } from './webhooks.js';
  *   payment_intent_data.metadata.agentsam_account_id
  */
 /** Events this handler acts on; subscribe the Stripe webhook endpoint to exactly these. */
-export const STRIPE_WEBHOOK_EVENTS = [
+export const STRIPE_CREDIT_WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
   'charge.refunded',
   'charge.dispute.created',
   'charge.dispute.closed',
+] as const;
+export const STRIPE_WEBHOOK_EVENTS = [
+  ...STRIPE_CREDIT_WEBHOOK_EVENTS,
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'customer.subscription.paused',
+  'customer.subscription.resumed',
+  'invoice.paid',
+  'invoice.payment_failed',
+  'invoice.payment_action_required',
+  'radar.early_fraud_warning.created',
 ] as const;
 
 type Outcome = 'processed' | 'ignored';
@@ -58,7 +70,7 @@ async function apply(event: StripeEvent, db: Database): Promise<Outcome> {
 
 type SigningCandidate = { secret: string; livemode?: boolean | null; onVerified?: (event: StripeEvent) => Promise<void> };
 
-export async function handleStripeWebhook(request: Request, env: { secret?: string; candidates?: SigningCandidate[]; db: Database }): Promise<Response> {
+export async function handleStripeWebhook(request: Request, env: { secret?: string; candidates?: SigningCandidate[]; db: Database; reconcileSubscription?: (event: StripeEvent) => Promise<boolean> }): Promise<Response> {
   const candidates = env.candidates ?? (env.secret ? [{ secret: env.secret }] : []);
   if (!candidates.length) return Response.json({ error: 'webhook_not_configured' }, { status: 503 });
   if (request.method !== 'POST') return Response.json({ error: 'method_not_allowed' }, { status: 405 });
@@ -113,7 +125,7 @@ export async function handleStripeWebhook(request: Request, env: { secret?: stri
 
   let outcome: Outcome;
   try {
-    outcome = await apply(event, env.db);
+    outcome = !event.account && await env.reconcileSubscription?.(event) ? 'processed' : await apply(event, env.db);
   } catch {
     // Marked failed, not done: the next delivery retries it.
     await mark('failed', 'processing_failed');
