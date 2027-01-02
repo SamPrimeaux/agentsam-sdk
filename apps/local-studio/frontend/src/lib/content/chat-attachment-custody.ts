@@ -22,6 +22,25 @@ export type ChatFileReference = {
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
 
 type UploadLocal = (input: {name: string; mime: string; bytes: Uint8Array}) => Promise<{ref?: string}>;
+type StorageEstimate = () => Promise<{quota?: number; usage?: number}>;
+/** Estimates are advisory; the actual write remains the final quota authority.
+ * No destination selection, eviction, persistence request or cloud fallback. */
+export async function checkDeviceOriginalCapacity(
+  bytes: number,
+  estimate: StorageEstimate | undefined = typeof navigator !== "undefined" && navigator.storage?.estimate
+    ? () => navigator.storage.estimate() : undefined,
+): Promise<void> {
+  if (!estimate) return;
+  let state: Awaited<ReturnType<StorageEstimate>>;
+  try { state = await estimate(); } catch { return; }
+  const {quota, usage} = state;
+  if (typeof quota !== "number" || typeof usage !== "number" ||
+      !Number.isFinite(quota) || !Number.isFinite(usage) || quota < 0 || usage < 0) return;
+  if (bytes > Math.max(0, quota - usage)) {
+    throw new Error("Not enough estimated device storage for this original. Free space or remove the attachment; no storage destination was changed.");
+  }
+}
+
 type DurableOriginal = { id: string; accountId: string; name: string; size: number; mimeType: string; sha256: string };
 const shaPattern = /^[a-f0-9]{64}$/;
 
@@ -35,6 +54,7 @@ export async function stageDeviceOriginal<K extends "file" | "image">(
   file: File, accountId: string, kind: K, mimeType: string, uploadLocal: UploadLocal,
 ): Promise<Extract<ChatAttachmentReference, {kind: K}>> {
   if (!accountId) throw new Error("Select an account before staging an original.");
+  await checkDeviceOriginalCapacity(file.size);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = await attachmentDigest(bytes);
   const stored = await uploadLocal({name: file.name, mime: mimeType, bytes});

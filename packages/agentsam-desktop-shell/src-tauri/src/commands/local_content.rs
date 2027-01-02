@@ -12,7 +12,7 @@ use rand::{distributions::Alphanumeric, Rng};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -552,9 +552,8 @@ fn op_import_to_library(
   let mut dest_name = entry.name.clone();
   // Sanitize path separators
   dest_name = dest_name.replace(['/', '\\'], "_");
-  let dest = unique_dest(&lib, &dest_name)?;
-  fs::copy(&entry.abs_path, &dest).map_err(|e| format!("copy:{e}"))?;
-  let imported = insert_grant(state, GrantKind::File, dest, false)?;
+  let receipt = super::local_original::copy_original(&lib, &dest_name, &entry.abs_path)?;
+  let imported = insert_grant(state, GrantKind::File, receipt.path, false)?;
   let mime = guess_mime(&imported.name);
   Ok(json!({
     "ok": true,
@@ -562,7 +561,8 @@ fn op_import_to_library(
     "assetId": imported.id,
     "name": imported.name,
     "mime": mime,
-    "bytes": fs::metadata(&imported.abs_path).map(|m| m.len()).unwrap_or(0),
+    "bytes": receipt.bytes,
+    "sha256": receipt.sha256,
     "contentKind": content_kind(mime, &imported.name),
     "copied": true,
   }))
@@ -608,6 +608,9 @@ fn op_import_bytes(app: &AppHandle, state: &LocalContentState, req: &Value) -> R
     .get("data")
     .and_then(|v| v.as_str())
     .ok_or_else(|| "data_required".to_string())?;
+  if data.len() as u64 > ((MAX_READ_BYTES + 2) / 3) * 4 {
+    return Err("file_too_large".into());
+  }
   let buf = B64
     .decode(data.as_bytes())
     .map_err(|e| format!("base64:{e}"))?;
@@ -618,17 +621,16 @@ fn op_import_bytes(app: &AppHandle, state: &LocalContentState, req: &Value) -> R
     return Err("file_too_large".into());
   }
   let lib = library_dir(app)?;
-  let dest = unique_dest(&lib, &name)?;
-  let mut file = fs::File::create(&dest).map_err(|e| format!("create:{e}"))?;
-  file.write_all(&buf).map_err(|e| format!("write:{e}"))?;
-  let entry = insert_grant(state, GrantKind::File, dest, false)?;
+  let receipt = super::local_original::publish_original(&lib, &name, &buf[..], buf.len() as u64, || Ok(()))?;
+  let entry = insert_grant(state, GrantKind::File, receipt.path, false)?;
   let mime = guess_mime(&entry.name);
   Ok(json!({
     "ok": true,
     "ref": entry.id,
     "name": entry.name,
     "mime": mime,
-    "bytes": buf.len(),
+    "bytes": receipt.bytes,
+    "sha256": receipt.sha256,
     "contentKind": content_kind(mime, &entry.name),
     "browserImport": true,
     "copied": true,

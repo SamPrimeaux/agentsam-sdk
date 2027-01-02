@@ -185,3 +185,42 @@ fixture and nine icon-only controls lacking the shared accessible action helper.
 Those are corrected using a portable fixture and the existing IconAction
 primitive; the mail presentation test now verifies its actual accessible-label
 and tooltip contract rather than requiring raw button markup.
+
+## Batch 3: user-directed placement, bounded staging, verified native imports
+
+Founder clarification: external storage is used only when the user selects it.
+Agents do not enumerate or choose alternative volumes, redirect a failed write,
+relocate originals, or promote them to hosted storage. The canonical storage
+architecture now records this invariant.
+
+- Composer estimates available device-origin quota before reading an original.
+  An insufficient estimate rejects the attachment, and a missing estimate is
+  advisory: the actual IndexedDB write is authoritative. No eviction, storage
+  permission request, or alternate destination is triggered. Conversation
+  staging writes one original without populating the delivery URL cache.
+- Content asset listing warms only the local provider refs referenced by the
+  returned page; explicit all-assets listing warms only those assets' refs.
+  Unrelated composer originals and other accounts' originals are not loaded
+  through this path. The lower-level provider inventory list still has a
+  whole-inventory warming path; fully bounded/cursor-based delivery caching is
+  separate follow-up work.
+- Existing native Rust LocalContentHost import operations now stream selected
+  files in bounded 64 KiB chunks into an adjacent private staging directory,
+  check destination free capacity on Unix, validate source size/mtime, sync and
+  re-read the staged bytes, and return a SHA-256/size receipt. Atomic hard-link
+  publication avoids overwriting existing names even if imports race. An
+  unsupported destination primitive fails explicitly; there is no fallback to
+  another volume or non-atomic copying. Source files remain in place. The
+  existing browser-import Base64 boundary still applies; the native picker
+  avoids that boundary. Failed in-process imports clean their own stage; crash
+  reconciliation and persistent opaque-file ref/account lease integration are
+  not implemented here. No destination configuration or user data was moved.
+- Validation: 27 focused JS tests, strict TS helper/adapter type check, and
+  five Rust contract tests using the real source module and existing cached
+  dependencies in a temporary offline harness (capacity, contention, receipt,
+  failure cleanup, source preservation). Full Tauri build not run locally:
+  offline dependency resolution requires an uncached aes crate. New direct
+  Unix libc use refers to an already locked transitive dependency. Full desktop
+  and browser integration, cross-device local references, session cache leases,
+  large streamed reads, context virtualization and hosted remote/sandbox
+  parity remain open. This is not a desktop release.

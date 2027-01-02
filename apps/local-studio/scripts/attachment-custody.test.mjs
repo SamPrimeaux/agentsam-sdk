@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {stageDeviceOriginal,promoteDeviceOriginal} from '../frontend/src/lib/content/chat-attachment-custody.ts';
+import {stageDeviceOriginal,promoteDeviceOriginal,checkDeviceOriginalCapacity} from '../frontend/src/lib/content/chat-attachment-custody.ts';
 
 const original = new Uint8Array([71,73,70,56,57,97,0,255,128,1]);
 const file = new File([original],'original.gif',{type:'image/gif'});
@@ -67,4 +67,24 @@ test('promotion rejects cross-account, changed local originals, bad receipts and
   controller.abort();
   await assert.rejects(promoteDeviceOriginal(ref,account,read,refuse,controller.signal),{name:'AbortError'});
   assert.equal(ref.source.type,'blob');
+});
+
+test('device capacity estimate rejects oversized selection before reading bytes',async()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis.navigator,'storage');
+  Object.defineProperty(globalThis.navigator,'storage',{configurable:true,value:{estimate:async()=>({quota:100,usage:95})}});
+  const selected=new File([original],'original.gif',{type:'image/gif'});
+  selected.arrayBuffer=async()=>{throw new Error('read should not begin');};
+  try {
+    await assert.rejects(stageDeviceOriginal(selected,account,'image',selected.type,async()=>{throw new Error('write should not begin');}),/Not enough estimated device storage/);
+  } finally {
+    if(descriptor) Object.defineProperty(globalThis.navigator,'storage',descriptor);
+    else delete globalThis.navigator.storage;
+  }
+});
+
+test('quota estimate is advisory and unavailable estimation does not select another destination',async()=>{
+  await checkDeviceOriginalCapacity(5,async()=>({quota:100,usage:95}));
+  await checkDeviceOriginalCapacity(100,async()=>({}));
+  await checkDeviceOriginalCapacity(100,async()=>{throw new Error('unavailable');});
+  await assert.rejects(checkDeviceOriginalCapacity(6,async()=>({quota:100,usage:95})),/no storage destination was changed/);
 });

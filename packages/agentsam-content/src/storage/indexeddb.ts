@@ -58,6 +58,8 @@ export function createIndexedDbContentStorage(accountId: string): {
   provider: ContentProvider;
   /** Read exactly one account-owned original, with no object URL or bulk hydration. */
   readBlob(ref: string): Promise<Blob | null>;
+  /** Conversation staging does not warm the content-library delivery cache. */
+  stageOriginal(input: {name: string; mime?: string; bytes: Uint8Array}): Promise<{ref: string}>;
 } {
   if (!accountId?.trim()) throw new Error('content_storage_account_required');
   const bytes = new Map<string, StoredObject>();
@@ -71,6 +73,27 @@ export function createIndexedDbContentStorage(accountId: string): {
   const ready = () => warming ||= readAll<StoredObject>('objects').then((objects) => {
     for (const object of objects.filter((o) => o.accountId === accountId)) bytes.set(object.ref, object);
   });
+
+  const warmAssets = async (assets: ContentAsset[]) => {
+    const refs = new Set(assets.flatMap(asset => asset.providerRefs
+      .filter(ref => ref.provider === 'local').map(ref => ref.ref)));
+    // Warm only the selected page's references, sequentially to avoid loading
+    // multiple unrelated large originals into memory at the same time.
+    for (const ref of refs) {
+      if (bytes.has(ref)) continue;
+      const object = await readObject(ref);
+      if (object) bytes.set(ref, object);
+    }
+  };
+  const putOriginal = async (input: {name: string; mime?: string; bytes: Uint8Array; meta?: Record<string, string>}) => {
+    const ref = 'loc_' + crypto.randomUUID();
+    const object: StoredObject = {
+      key: objectKey(ref), accountId, ref, name: input.name, mime: input.mime,
+      bytes: input.bytes, meta: input.meta, createdAt: new Date().toISOString(),
+    };
+    await write('objects', object);
+    return object;
+  };
 
   const store: ContentStore = {
     async get(id) {
@@ -91,15 +114,14 @@ export function createIndexedDbContentStorage(accountId: string): {
       }
     },
     async list(options: ContentQuery = {}) {
-      // Rehydrate original bytes before returning metadata so synchronous
-      // deliveryUrl() can render a thumbnail immediately after the list loads.
-      await ready();
       const all = (await readAll<ContentAsset>('assets'))
         .filter((asset) => asset.accountId === accountId && matchesQuery(asset, options))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const start = options.cursor ? Number(options.cursor) : 0;
       const limit = options.limit ?? 50;
-      return { assets: all.slice(start, start + limit), total: all.length,
+      const assets = all.slice(start, start + limit);
+      await warmAssets(assets);
+      return { assets, total: all.length,
         cursor: start + limit < all.length ? String(start + limit) : undefined };
     },
     async addRevision(revision: ContentRevision) {
@@ -112,8 +134,9 @@ export function createIndexedDbContentStorage(accountId: string): {
         .filter((revision) => revision.accountId === accountId && revision.assetId === assetId);
     },
     async all() {
-      await ready();
-      return (await readAll<ContentAsset>('assets')).filter((asset) => asset.accountId === accountId);
+      const assets = (await readAll<ContentAsset>('assets')).filter((asset) => asset.accountId === accountId);
+      await warmAssets(assets);
+      return assets;
     },
   };
 
@@ -138,14 +161,9 @@ export function createIndexedDbContentStorage(accountId: string): {
     },
     async upload(input) {
       if (!input.bytes) throw new Error('content_local_upload_requires_bytes');
-      const ref = 'loc_' + crypto.randomUUID();
-      const object: StoredObject = {
-        key: objectKey(ref), accountId, ref, name: input.name, mime: input.mime,
-        bytes: input.bytes, meta: input.meta, createdAt: new Date().toISOString(),
-      };
-      await write('objects', object);
-      bytes.set(ref, object);
-      return { provider: 'local', ref, role: 'original', mime: object.mime, bytes: object.bytes.byteLength };
+      const object = await putOriginal({...input, bytes: input.bytes});
+      bytes.set(object.ref, object);
+      return { provider: 'local', ref: object.ref, role: 'original', mime: object.mime, bytes: object.bytes.byteLength };
     },
     async delete(ref) {
       const url = urls.get(ref);
@@ -165,6 +183,10 @@ export function createIndexedDbContentStorage(accountId: string): {
   };
   return {
     store, provider,
+    async stageOriginal(input) {
+      const object = await putOriginal(input);
+      return {ref: object.ref};
+    },
     async readBlob(ref) {
       const object = await readObject(ref);
       return object ? new Blob([object.bytes as BlobPart], {type: object.mime || 'application/octet-stream'}) : null;

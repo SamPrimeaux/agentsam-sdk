@@ -164,8 +164,8 @@ async function projectFileJson<T>(response: Response): Promise<T> {
 async function stageOriginalAttachment<K extends "file" | "image">(
   file: File, accountId: string, kind: K, mimeType: string,
 ): Promise<Extract<ChatAttachmentReference, { kind: K }>> {
-  const { provider } = createIndexedDbContentStorage(accountId);
-  return stageDeviceOriginal(file, accountId, kind, mimeType, input => provider.upload(input));
+  const { stageOriginal } = createIndexedDbContentStorage(accountId);
+  return stageDeviceOriginal(file, accountId, kind, mimeType, stageOriginal);
 }
 
 /** Only an explicit durable-original action calls this; model context preparation does not. */
