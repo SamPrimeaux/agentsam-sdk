@@ -41,11 +41,12 @@ function fixture(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(`
-    CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT, email TEXT UNIQUE, display_name TEXT,
-      status TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT DEFAULT 'human', email TEXT UNIQUE, display_name TEXT,
+      status TEXT, created_at INTEGER, updated_at INTEGER, user_id TEXT);
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT,
       salt TEXT, account_type TEXT, status TEXT, created_at INTEGER, updated_at INTEGER,
-      default_account_id TEXT, is_verified INTEGER DEFAULT 0, verified_at INTEGER);
+      default_account_id TEXT, is_verified INTEGER DEFAULT 0, verified_at INTEGER, name TEXT);
+    CREATE TABLE auth_user_emails (id TEXT PRIMARY KEY, email TEXT UNIQUE, auth_user_id TEXT, kind TEXT, is_verified INTEGER, is_login_enabled INTEGER);
     CREATE TABLE account_memberships (account_id TEXT, user_id TEXT, role TEXT, status TEXT,
       created_at INTEGER, updated_at INTEGER, PRIMARY KEY (account_id, user_id));
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT,
@@ -87,7 +88,7 @@ function fixture(t) {
         return Response.json({
           issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token',
           jwks_uri: issuer + '/jwks', id_token_signing_alg_values_supported: ['RS256'],
-          authorization_response_iss_parameter_supported: true,
+          authorization_response_iss_parameter_supported: true, code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['client_secret_basic'],
         });
       case issuer + '/token':
         exchangeRequests.push(init);
@@ -225,7 +226,7 @@ for (const [label, claims, signature] of [
   });
 }
 
-test('first sign-in requires a verified email and only links a verified local account', async (t) => {
+test('first sign-in requires a verified email and existing accounts require explicit linking', async (t) => {
   const f = fixture(t);
   const missingEmail = await f.start({ email_verified: false });
   assert.match((await f.request(missingEmail.path, { cookie: missingEmail.cookie })).headers.get('Location'), /openai_email_verification_required/);
@@ -235,19 +236,19 @@ test('first sign-in requires a verified email and only links a verified local ac
       VALUES ('existing', 'member@example.test', 'active', 'existing');
   `);
   const unverifiedLocal = await f.start();
-  assert.match((await f.request(unverifiedLocal.path, { cookie: unverifiedLocal.cookie })).headers.get('Location'), /openai_email_verification_required/);
+  assert.match((await f.request(unverifiedLocal.path, { cookie: unverifiedLocal.cookie })).headers.get('Location'), /openai_explicit_link_required/);
   assert.equal(f.sessions().length, 0);
   f.db.exec('UPDATE auth_users SET is_verified = 1');
   const verifiedLocal = await f.start();
-  assert.match((await f.request(verifiedLocal.path, { cookie: verifiedLocal.cookie })).headers.get('Location'), /globe_exit=1/);
-  assert.equal(f.sessions()[0].account_id, 'existing');
+  assert.match((await f.request(verifiedLocal.path, { cookie: verifiedLocal.cookie })).headers.get('Location'), /openai_explicit_link_required/);
+  assert.equal(f.sessions().length, 0);
 });
 
 test('website sign-in requires the server secret and exact callback configuration', async (t) => {
   const f = fixture(t);
   for (const override of [{ AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET: undefined }, { OPENAI_REDIRECT_URI: origin + callback + '/' }]) {
     const response = await f.request('/api/oauth/openai/start', {}, override);
-    assert.match(response.headers.get('Location'), /openai_unavailable/);
+    assert.equal(response.status, 503);
   }
   assert.equal(f.pending().length, 0);
   assert.equal(f.tokenRequests(), 0);

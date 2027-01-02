@@ -47,12 +47,16 @@ it('projects only native browser OAuth lanes using canonical credential readines
   };
   const providers = listNativeOAuthAvailability(env);
   const availability = Object.fromEntries(providers.map(row => [row.id,row.available]));
-  assert.deepEqual(availability,{cloudflare:true,google:true,github:false,inneranimalmedia:true});
+  assert.deepEqual(availability,{cloudflare:true,google:true,github:false,inneranimalmedia:true,openai:false});
   assert.equal(listNativeOAuthAvailability({GOOGLE_AGENT_DESKTOP_CLIENT_ID:'not-web'}).find(p=>p.id==='google').available,false);
   const cfg = buildPublicConfig(env,{nativeOAuthProviders:providers});
   assert.deepEqual(cfg.native_oauth_providers,providers);
   assert.equal(JSON.stringify(cfg).includes('secret-'),false);
   assert.equal(cfg.native_oauth_providers.some(p=>p.id==='chatgpt'),false);
+  const openai = {...env,AGENTSAM_OPENAI_OAUTH_CLIENT_ID:'oaiapp_test',AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET:'secret-login',AGENTSAM_OPENAI_OAUTH_REDIRECT_URI:'https://studio.example.test/api/oauth/openai/callback'};
+  const configured = listNativeOAuthAvailability(openai);
+  assert.equal(configured.find(p=>p.id==='openai').available,true);
+  assert.equal(JSON.stringify(buildPublicConfig(openai,{nativeOAuthProviders:configured})).includes('secret-login'),false);
   const complete = {...env,GITHUB_OAUTH_CLIENT_SECRET:'secret-gh',GITHUB_OAUTH_REDIRECT_URI:'https://studio.example.test/api/auth/github/oauth/callback'};
   assert.equal(listNativeOAuthAvailability(complete).find(p=>p.id==='github').available,true);
 });

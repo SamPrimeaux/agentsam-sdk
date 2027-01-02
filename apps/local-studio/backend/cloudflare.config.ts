@@ -30,6 +30,9 @@ export default defineConfig({
 		tailConsumers: [{ worker: "inneranimalmedia-tail" }],
 		assets: {
 			runWorkerFirst: [
+				"/auth/reset",
+				"/auth/signup",
+				"/auth/login",
 				"/__agentsam/pwa/manifest.webmanifest",
 				"/download/mac",
 				"/start",
@@ -87,6 +90,10 @@ export default defineConfig({
 			}),
 		],
 		env: {
+			// Registered confidential ChatGPT identity client; no inference credentials.
+			OPENAI_CLIENT_ID: bindings.text("oaiapp_WwYzsxhP6tteFN44ezhATKX69"),
+			OPENAI_REDIRECT_URI: bindings.text("https://agentsam.inneranimalmedia.com/api/oauth/openai/callback"),
+			AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET: bindings.secret(),
 			GOOGLE_CLIENT_ID: bindings.text("246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com"),
 			GOOGLE_AGENT_DESKTOP_CLIENT_ID: bindings.text("246811022042-eh2s6fnuj9tn1m52stv7656kftipo6f4.apps.googleusercontent.com"),
 			GOOGLE_DESKTOP_CLIENT_ID: bindings.text("246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com"),

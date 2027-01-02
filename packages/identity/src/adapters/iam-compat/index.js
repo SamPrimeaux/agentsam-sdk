@@ -191,7 +191,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return row?.is_verified === 1;
     },
 
-    async createUser({ email, passwordHash, salt, displayName, emailVerified = false }) {
+    async createUser({ email, passwordHash, salt, displayName, emailVerified = false, openAIProfile }) {
       const id = newAuthUserId();
       const ts = nowUnix();
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -227,9 +227,12 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
            VALUES (?, ?, 'owner', 'active', ?, ?)`,
         ).bind(id, id, ts, ts),
         db.prepare(`UPDATE auth_users SET default_account_id = ? WHERE id = ?`).bind(id, id),
-        ...(emailVerified ? [
-          db.prepare('UPDATE auth_users SET is_verified = 1, verified_at = ? WHERE id = ?').bind(ts, id),
-        ] : []),
+        ...(openAIProfile ? [
+          db.prepare(`UPDATE auth_users SET is_verified = 1, verified_at = ?, name = ? WHERE id = ?`).bind(ts, cleanDisplayName, id),
+          db.prepare(`UPDATE accounts SET user_id = ? WHERE id = ?`).bind(id, id),
+          db.prepare(`INSERT INTO auth_user_emails (id, email, auth_user_id, kind, is_verified, is_login_enabled) VALUES (?, ?, ?, 'primary', 1, 1)`).bind('aue_' + crypto.randomUUID().replace(/-/g, ''), normalizedEmail, id),
+          db.prepare(`INSERT INTO account_identities (id, account_id, provider, provider_subject, email, created_at, updated_at) VALUES (?, ?, 'openai', ?, ?, ?, ?)`).bind(newAccountIdentityId(), id, openAIProfile.subject, normalizedEmail, ts, ts),
+        ] : emailVerified ? [db.prepare("UPDATE auth_users SET is_verified = 1, verified_at = ? WHERE id = ?").bind(ts, id)] : []),
       ]);
       return this.findUserById(id);
     },
@@ -246,10 +249,22 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       ]);
     },
 
+    async findOpenAIPersonalAccount(userId) {
+      const result = await db.prepare(`SELECT a.id FROM accounts a JOIN account_memberships m ON m.account_id = a.id JOIN auth_users u ON u.id = m.user_id WHERE u.id = ? AND COALESCE(a.user_id, a.id) = u.id AND a.type = 'human' AND a.status = 'active' AND u.status = 'active' AND m.status = 'active' AND m.role = 'owner' LIMIT 2`).bind(userId).all();
+      return result.results?.length === 1 ? result.results[0].id : null;
+    },
+
+    async findOpenAIEmailConflict(email) {
+      return Boolean(await db.prepare(`SELECT 1 AS present FROM auth_users WHERE email = ? COLLATE NOCASE UNION ALL SELECT 1 FROM auth_user_emails WHERE email = ? COLLATE NOCASE UNION ALL SELECT 1 FROM accounts WHERE email = ? COLLATE NOCASE LIMIT 1`).bind(email, email, email).first());
+    },
+
     async findUserByProvider(provider, providerSubject) {
+      if (provider === 'openai') {
+        return await db.prepare(`SELECT u.id, u.email, u.display_name, u.status, a.status AS account_status, a.id AS openai_account_id FROM account_identities ai JOIN accounts a ON a.id = ai.account_id JOIN account_memberships m ON m.account_id = a.id AND m.role = 'owner' AND m.status = 'active' JOIN auth_users u ON u.id = m.user_id AND u.id = COALESCE(a.user_id, a.id) WHERE ai.provider = 'openai' AND ai.provider_subject = ? AND a.type = 'human' LIMIT 1`).bind(providerSubject).first() || null;
+      }
       const hasDefaultAccountId = await hasColumn(db, 'auth_users', 'default_account_id');
       const accountIdField = hasDefaultAccountId ? 'u.default_account_id' : 'NULL AS default_account_id';
-      const accountJoin = provider.startsWith('sso:') ? 'u.id' : hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
+      const accountJoin = (provider === 'openai' || provider.startsWith('sso:')) ? 'u.id' : hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
       const row = await db.prepare(
         `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, ${accountIdField},
                 a.status AS account_status, u.created_at, u.updated_at
@@ -279,6 +294,10 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       const account = await db.prepare(
         `SELECT id FROM accounts WHERE id = ? LIMIT 1`,
       ).bind(accountId).first();
+      if (provider === 'openai') {
+        const owner = await db.prepare(`SELECT a.id FROM accounts a JOIN account_memberships m ON m.account_id = a.id JOIN auth_users u ON u.id = m.user_id WHERE a.id = ? AND u.id = COALESCE(a.user_id, a.id) AND a.type = 'human' AND a.status = 'active' AND u.status = 'active' AND m.status = 'active' AND m.role = 'owner' LIMIT 1`).bind(accountId).first();
+        if (!owner?.id) throw new Error('openai_account_not_active_owner');
+      }
       if (!account?.id) {
         const authUser = await this.findUserById(accountId);
         if (!authUser) throw new Error('account_ssot_missing');
@@ -538,14 +557,14 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return this.createOAuthTransaction(input);
     },
 
-    async consumeOAuthTransaction(state) {
+    async consumeOAuthTransaction(state, expected = null) {
       let row;
       try {
         // Claim state once. SELECT followed by DELETE allowed two concurrent callbacks
         // to exchange the same authorization code and mint duplicate sessions.
         row = await db.prepare(
-          `DELETE FROM identity_oauth_states WHERE state = ? RETURNING *`,
-        ).bind(state).first();
+          `DELETE FROM identity_oauth_states WHERE state = ?${expected ? ' AND provider = ? AND app_id = ?' : ''} RETURNING *`,
+        ).bind(...(expected ? [state, expected.provider, expected.appId] : [state])).first();
       } catch (err) {
         throw new IdentitySchemaError(
           'IDENTITY_SCHEMA_MIGRATION_REQUIRED',
@@ -587,8 +606,8 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     },
 
     /** @deprecated Use consumeOAuthTransaction */
-    async consumeOAuthState(state) {
-      return this.consumeOAuthTransaction(state);
+    async consumeOAuthState(state, expected) {
+      return this.consumeOAuthTransaction(state, expected);
     },
 
     /** Single-use desktop session pickup (migration 0017). Only the code's sha256 is stored. */

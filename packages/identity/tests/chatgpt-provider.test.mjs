@@ -65,13 +65,16 @@ describe('chatgpt identity provider', () => {
 
   it('stock sign-in catalog includes cloudflare, google, github, iam, chatgpt', () => {
     const ids = listStockSignInOptions().map((o) => o.id);
-    assert.deepEqual(ids, ['cloudflare', 'google', 'github', 'inneranimalmedia', 'chatgpt']);
+    assert.deepEqual(ids, ['cloudflare', 'google', 'github', 'inneranimalmedia', 'openai', 'chatgpt']);
     assert.equal(getStockSignInOption('github')?.kind, 'oauth');
     assert.ok(getStockSignInOption('github')?.requiredEnv?.includes('GITHUB_OAUTH_CLIENT_ID'));
     assert.deepEqual(getStockSignInOption('github')?.alternativeEnv, [['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']]);
     assert.deepEqual([...CMS_STOCK_SIGN_IN_IDS], ids);
     assert.equal(getStockSignInOption('iam')?.id, 'inneranimalmedia');
-    assert.equal(getStockSignInOption('openai')?.id, 'chatgpt');
+    assert.equal(getStockSignInOption('openai')?.id, 'openai');
+    assert.equal(getStockSignInOption('openai')?.kind, 'oidc');
+    assert.equal(getIdentityProvider('openai')?.id, 'openai');
+    assert.equal(getIdentityProvider('chatgpt-hosted')?.id, 'chatgpt');
     assert.equal(getStockSignInOption('chatgpt')?.kind, 'hosted_headers');
     assert.ok(chatGPTSignInPath('/cms').includes('return_to='));
   });

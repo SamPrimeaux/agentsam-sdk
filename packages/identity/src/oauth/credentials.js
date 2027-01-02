@@ -1,3 +1,4 @@
+import { openAIWebCredentials } from '../providers/openai/oauth.js';
 import { resolveIamOrigin } from '../contracts/auth-config.js';
 
 /**
@@ -141,7 +142,9 @@ export function resolveOAuthCredentialLane(env, provider) {
     return null;
   }
 
-  if (key === 'chatgpt' || key === 'openai' || key === 'chatgpt_hosted') {
+  if (key === 'openai') return openAIWebCredentials(env);
+
+  if (key === 'chatgpt' || key === 'chatgpt_hosted') {
     // Hosted Apps SDK identity — no OAuth client secret. Selection is always
     // available; runtime proof comes from oai-authenticated-* request headers.
     return {

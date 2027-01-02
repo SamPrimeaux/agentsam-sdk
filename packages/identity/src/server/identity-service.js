@@ -1,3 +1,4 @@
+import { resolveOpenAIAccount } from '../providers/openai/account.js';
 import { AUTH_COOKIE_NAME, SESSION_POLICY } from '../core/constants.js';
 import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
@@ -171,15 +172,15 @@ export function createIdentityService(config) {
       return { ok: true };
     },
 
-    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType, authContext = {} }) {
+    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType, authContext = {}, linkUserId }) {
+      if (provider === 'openai') {
+        const { user, accountId } = await resolveOpenAIAccount(adapter, { subject: providerSubject, email, name: displayName }, { linkUserId });
+        const session = await adapter.createSession({ userId: user.id, accountId, email: user.email, displayName: user.display_name, provider, providerSubject, type: sessionType, authContext });
+        return { ok: true, authUserId: user.id, accountId, sessionId: session.id, session };
+      }
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);
-        // An OpenAI-verified address can match an existing account once AgentSam
-        // has verified ownership of that address on the local account as well.
-        if (provider === 'openai' && user && !(await adapter.hasVerifiedEmail?.(user.id, email))) {
-          throw Object.assign(new Error('openai_email_verification_required'), { code: 'openai_email_verification_required' });
-        }
         // Workspace-controlled IdPs may never claim an existing account by email.
         if (user && provider.startsWith('sso:')) {
           throw Object.assign(new Error('sso_explicit_link_required'), { code: 'sso_explicit_link_required' });
@@ -191,11 +192,7 @@ export function createIdentityService(config) {
         throw error;
       }
       if (!user) {
-        if (provider === 'openai' && !email) {
-          throw Object.assign(new Error('openai_email_verification_required'), { code: 'openai_email_verification_required' });
-        }
         user = await adapter.createUser({
-          ...(provider === 'openai' ? { emailVerified: true } : {}),
           email: email || `${providerSubject}@${provider}.oauth`,
           displayName: displayName || email || providerSubject,
           passwordHash: null,

@@ -302,11 +302,11 @@ export function createPortableIdentityStore(db, options = {}) {
       });
     },
 
-    async consumeOAuthTransaction(state) {
+    async consumeOAuthTransaction(state, expected = null) {
       await ensure();
       const row = await db.prepare(
-        `DELETE FROM identity_oauth_transactions WHERE scope_id = ? AND state = ? RETURNING *`,
-      ).bind(scopeId, state).first();
+        `DELETE FROM identity_oauth_transactions WHERE scope_id = ? AND state = ?${expected ? ' AND provider = ? AND app_id = ?' : ''} RETURNING *`,
+      ).bind(...(expected ? [scopeId, state, expected.provider, expected.appId] : [scopeId, state])).first();
       if (!row) return null;
       const ts = nowUnix();
       if (row.consumed_at) return null;
@@ -339,8 +339,8 @@ export function createPortableIdentityStore(db, options = {}) {
     },
 
     /** @deprecated Use consumeOAuthTransaction */
-    async consumeOAuthState(state) {
-      return this.consumeOAuthTransaction(state);
+    async consumeOAuthState(state, expected) {
+      return this.consumeOAuthTransaction(state, expected);
     },
 
     async logAuthEvent({
