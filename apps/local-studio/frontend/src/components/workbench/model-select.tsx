@@ -172,7 +172,8 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
   );
   const effortOptions = useMemo(() => reasoningEffortOptions(current), [current]);
   const effort = activeReasoningEffort(current, selection);
-  const effortDisplayLabel = effortOptions.length ? reasoningEffortLabel(current, effort) : null;
+  const effortDisplayLabel = effortOptions.length && effort !== "auto" ? reasoningEffortLabel(current, effort) : null;
+  const effortControlLabel = effort === "auto" ? "Automatic" : effortDisplayLabel;
   const tier = activeServiceTier(current, selection);
   const fastAvailable = supportsFastMode(current);
   const fastEnabled = fastAvailable && tier === "fast";
@@ -313,7 +314,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
         )}
       >
         {gauge && view === "controls" ? (
-          <div className="as-model-controls" onKeyDown={event => event.stopPropagation()}>
+          <div className="as-model-controls" onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }}>
             <div className="as-model-controls__head">
               <div className="as-model-controls__side">
                 {fastAvailable ? (
@@ -334,7 +335,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                 ) : <span className="as-model-controls__spacer" />}
               </div>
               <div className="as-model-controls__identity">
-                <div className="as-model-controls__effort">{effortDisplayLabel || "Model default"}</div>
+                {effortOptions.length ? <div className="as-model-controls__effort">{effortControlLabel}</div> : null}
                 <button
                   type="button"
                   className="as-model-controls__model"
@@ -389,11 +390,15 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                     step={1}
                     value={effortIndex}
                     aria-label="Reasoning effort"
-                    aria-valuetext={effortDisplayLabel || effort}
-                    title={effortOptions[effortIndex]?.description || effortDisplayLabel || "Reasoning effort"}
+                    aria-valuetext={effortControlLabel || effort}
+                    title={effortOptions[effortIndex]?.description || effortControlLabel || "Reasoning effort"}
                     onChange={event => setEffort(effortOptions[Number(event.target.value)]?.value || "auto")}
                     className="as-model-effort__input"
                   />
+                </div>
+                <div className="as-model-effort__labels" aria-hidden="true">
+                  <span>{effortOptions[0].value === "auto" ? "Auto" : effortOptions[0].label}</span>
+                  <span>{effortOptions[effortOptions.length - 1].label}</span>
                 </div>
               </div>
             ) : null}
@@ -524,7 +529,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                     className="min-h-10 gap-2 py-1.5"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[12px] font-medium">Default</span>
+                      <span className="block text-[12px] font-medium">Automatic</span>
                       <span className="block truncate text-[10px] text-muted-foreground">Recommended model routing</span>
                     </span>
                     {selectionMode === "auto" ? <Check className="size-3.5 shrink-0" /> : null}

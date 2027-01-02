@@ -24,6 +24,19 @@ are reserved for a future optional actor adapter with a demonstrated need for
 globally addressed, serialized distributed actors. No default runtime path may
 require one.
 
+## User-directed resource placement
+
+Physical placement is an explicit user choice, not an agent decision. Picking an
+original on any volume grants access to that selection; it does not authorize
+moving it, importing it into another library, or registering it in cloud storage.
+Application-owned session staging uses its established local storage authority;
+it does not enumerate external drives or automatically spill to another volume.
+An explicit user-selected root, library import, or durable promotion is a separate
+operation. Capacity checks may admit or reject an operation at its selected
+destination, but never choose a replacement destination. Do not automatically
+delete originals to free capacity; cache reclamation requires a separately
+defined disposable-data policy and reference/lease evidence.
+
 ## Runtime state and lifecycle
 
 `src/local/runtime-store.js`, `src/local/sqlite.js`, and

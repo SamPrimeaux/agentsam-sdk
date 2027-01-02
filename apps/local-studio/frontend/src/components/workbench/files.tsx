@@ -124,6 +124,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
+  const attachmentAccount = !identityPending ? (user?.accountId || user?.id || '') : '';
   const projects = useWorkStore(state => state.projects);
   const setActiveProject = useWorkStore(state => state.setActiveProject);
   const upsertFile = useWorkStore(state => state.upsertFile);
@@ -362,21 +363,21 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     {codeMode || (source === 'local' && canOpenTerminal) ? terminalControls : null}
   </div>;
   const attachmentWorkspace = useMemo(() =>
-    tab.attachedResource && browserScope
-      ? createChatFileWorkspace(tab.attachedResource,browserScope)
+    tab.attachedResource && attachmentAccount
+      ? createChatFileWorkspace(tab.attachedResource,attachmentAccount)
       : null,
     [tab.attachedResource?.source,tab.attachedResource?.name,tab.attachedResource?.size,
-      tab.attachedResource?.mimeType,tab.attachedResource?.kind,browserScope]);
+      tab.attachedResource?.mimeType,tab.attachedResource?.kind,attachmentAccount]);
   const archiveRef = tab.attachedResource && isArchiveFile(tab.attachedResource.name, tab.attachedResource.mimeType) ? tab.attachedResource : null;
   const [archiveState, setArchiveState] = useState<{ key: string; workspace?: FileWorkspace; error?: string } | null>(null);
-  const archiveKey = archiveRef ? [archiveRef.name, archiveRef.size, browserScope].join(':') : '';
+  const archiveKey = archiveRef ? [archiveRef.name, archiveRef.size, attachmentAccount].join(':') : '';
   useEffect(() => {
-    if (!archiveRef || !browserScope) { setArchiveState(null); return; }
+    if (!archiveRef || !attachmentAccount) { setArchiveState(null); return; }
     let cancelled = false;
     setArchiveState(null);
     void (async () => {
       try {
-        const bytes = new Uint8Array(await (await readChatAttachment(archiveRef as ChatAttachmentReference, browserScope)).arrayBuffer());
+        const bytes = new Uint8Array(await (await readChatAttachment(archiveRef as ChatAttachmentReference, attachmentAccount)).arrayBuffer());
         if (!cancelled) setArchiveState({ key: archiveKey, workspace: createArchiveWorkspace(bytes) });
       } catch (error) {
         if (!cancelled) setArchiveState({ key: archiveKey, error: error instanceof Error ? error.message : 'This archive could not be opened.' });

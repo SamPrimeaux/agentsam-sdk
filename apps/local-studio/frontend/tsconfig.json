@@ -87,6 +87,9 @@
       "@inneranimalmedia/agentsam-workbench": [
         "../../../packages/agentsam-workbench/src/index.ts"
       ],
+      "@inneranimalmedia/agentsam-workbench/capabilities": [
+        "../../../packages/agentsam-workbench/src/agent/capability-catalog.ts"
+      ],
       "@inneranimalmedia/agentsam-workbench/creative-covers": [
         "../../../packages/agentsam-workbench/src/widgets/creative-covers.ts"
       ],

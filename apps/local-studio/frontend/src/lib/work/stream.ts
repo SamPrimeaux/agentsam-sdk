@@ -1,3 +1,7 @@
+import { planConversationResources, virtualizedResourceManifest } from '../content/resource-context';
+import { loadComposerCatalog, loadComposerSkill, projectComposerSkills } from "../../../agentsam/plugins";
+import { MAX_CHAT_WIRE_CONTENT_CHARS } from "@/lib/content/chat-limits";
+import { validCapabilityReferences, type ComposerCapabilityReference } from "./composer-capability-reference";
 import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
 import { WORKERS_AI_VISION_MODEL_IDS } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
@@ -14,7 +18,7 @@ import {
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
-import { MACHINE_TOOL_NAMES, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
+import { MACHINE_TOOL_NAMES, machineToolsForRunMode, createToolFrameParser, encodeUiToolResult, shouldAttachUiTools, trimWireHistory, type UiToolCall } from "./ui-tools";
 import { createToolRoundGuard } from "@inneranimalmedia/agentsam-sdk/agent/tool-round-policy";
 import { createUiToolRuntime } from "./ui-tool-runtime";
 import { CONNECTED_TOOL_NAMES, connectedToolsForRunMode, runConnectedTool } from "./connected-tools";
@@ -41,7 +45,7 @@ async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal):
 }
 
 export async function streamChat(opts: {
-  messages: Array<Pick<ChatMessage, "role" | "content"> & { attachments?: ChatAttachmentReference[] }>;
+  messages: Array<Pick<ChatMessage, "role" | "content"> & { attachments?: ChatAttachmentReference[]; capabilities?: ComposerCapabilityReference[] }>;
   accountId?: string;
   chatId?: string;
   surface: StudioChatSurface;
@@ -83,6 +87,33 @@ export async function streamChat(opts: {
   // Save only a candidate from the original user text, not attachment contents,
   // model output, or the rehydrated prompt. Replays use the same idempotency key.
   const latestUser=[...opts.messages].reverse().find(message=>message.role==='user');
+  const selected=validCapabilityReferences(latestUser?.capabilities);
+  let selectionContext = '';
+  if (selected.length) {
+    const skillsRequested = selected.filter(reference=>reference.kind==='skill');
+    const needsCatalog = selected.some(reference=>reference.kind!=='skill');
+    const [catalog, skills] = await Promise.all([
+      needsCatalog ? loadComposerCatalog(opts.signal) : Promise.resolve([]),
+      Promise.all(skillsRequested.map(reference=>loadComposerSkill(reference.id.slice("skill:".length),opts.signal))),
+    ]);
+    const entries=[...catalog,...projectComposerSkills(skills)];
+    const context:string[]=[];
+    for(const reference of selected){
+      const entry=entries.find(item=>item.id===reference.id&&item.kind===reference.kind&&item.ready&&item.action.type==='mention');
+      if(!entry)throw new Error('The selected capability is no longer available: '+reference.label+'. Reconnect or select it again.');
+      if(entry.kind==='skill'){
+        const skill=skills.find(item=>'skill:'+item.id===entry.id);
+        if(!skill?.content)throw new Error('The selected skill has no current instructions: '+entry.label);
+        context.push('[Explicitly selected account skill '+JSON.stringify({id:skill.id,name:skill.name,version:skill.version})+']\n'+skill.content);
+      }else if(entry.kind==='connection'){
+        context.push('[User-selected connected service '+JSON.stringify({id:entry.id,label:entry.label})+']. Discover authorized tools using connected_tools_search with query '+JSON.stringify(entry.pluginKey||entry.label)+'. Selection is not approval.');
+      }else{
+        context.push('[User-selected connected capability '+JSON.stringify({id:entry.id,label:entry.label,plugin_key:entry.pluginKey})+']. Discover its authorized tools using connected_tools_search with plugin_key '+JSON.stringify(entry.pluginKey||'')+' and use only returned tools. Selection is not approval.');
+      }
+    }
+    if(opts.runMode==='ask'||opts.runMode==='plan') context.push('Honor the selected '+opts.runMode+' mode; do not claim a connected operation was executed when execution is unavailable.');
+    selectionContext=context.join('\n\n');
+  }
   if (opts.accountId && latestUser && !opts.signal.aborted) {
     const candidate=await studioMemoryCandidate(latestUser.content).catch(()=>null);
     if (candidate) {
@@ -110,38 +141,53 @@ export async function streamChat(opts: {
   // Workers AI text models cannot consume image payloads. Convert their image
   // attachments to Markdown descriptions; preserve direct image input for the
   // two curated vision-capable Workers AI models.
-  const convertWorkersAIImages = opts.provider === "cloudflare"
-    && !WORKERS_AI_VISION_MODEL_IDS.includes(opts.model_id);
-  const modelMessages = await Promise.all(opts.messages.map(async (m) => {
-    const attachments = m.attachments ?? [];
-    const originalFiles = await resolveChatFileContext(attachments, opts.accountId || '', {
-      convertImages: convertWorkersAIImages,
-    });
-    const imageAttachments = convertWorkersAIImages
-      ? attachments.filter((attachment) => attachment.kind !== "image")
-      : attachments;
-    const images = await resolveChatImages(imageAttachments, opts.accountId || '');
-    return { role: m.role,
-      content: originalFiles ? [m.content, originalFiles].filter(Boolean).join('\n\n') : m.content,
-      ...(images.length ? { images } : {}),
-    };
-  }));
-
-  const cloudRepo = opts.cloudRepo ?? null;
-  // The Code surface invokes the existing agentic CLI loop for an authorized
-  // local workspace. A failed local execution must never look like a chat reply.
-  if(!cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
+  const resourcePlan=planConversationResources(opts.messages);
+  const localCode=!opts.cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode);
+  // The native CLI reads the byte-identical original files from its paired
+  // machine instead of accepting model vision data URLs.
+  if(localCode && opts.codeProject){
+    if(selected.some(ref=>ref.kind!=='skill'))throw new Error('Connected plugin dispatch is not wired into this local CLI lane yet. Use Work in Agent mode or an authorized cloud Code environment for the selected plugin.');
     emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
-    const latestUserText=[...modelMessages].reverse().find(message=>message.role==="user")?.content;
-    const memoryContext=opts.accountId && typeof latestUserText==="string" && !modelMessages.some(message=>message.images?.length)
-      ? await retrieveDesktopMemoryContext(latestUserText,opts.signal) : [];
+    const memoryContext=opts.accountId && latestUser?.content
+      ? await retrieveDesktopMemoryContext(latestUser.content,opts.signal):[];
     const memoryMessage=buildStudioMemorySystemMessage(memoryContext);
-    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...modelMessages];
-    const output=await runLocalCodeAgent({project:opts.codeProject,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
+    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...resourcePlan.map(({message,selected,deferred})=>({
+      role:message.role,content:[message.content,message===latestUser?selectionContext:'',virtualizedResourceManifest(deferred)].filter(Boolean).join('\n\n'),attachments:selected,
+    }))];
+    const output=await runLocalCodeAgent({project:opts.codeProject,accountId:opts.accountId,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
     if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
     opts.onDelta(output);
     return output;
   }
+  const convertWorkersAIImages = opts.provider === "cloudflare"
+    && !WORKERS_AI_VISION_MODEL_IDS.includes(opts.model_id);
+  // Sequential resource hydration, so long histories cannot simultaneously
+  // allocate and convert many originals. Existing tools retain all references.
+  const modelMessages = [];
+  for (const {message: m, selected: attachments, deferred} of resourcePlan) {
+    opts.signal.throwIfAborted();
+    const unavailable: string[] = [];
+    const onUnavailableDeviceOriginal = m === latestUser ? undefined : (ref: ChatAttachmentReference) => {
+      unavailable.push(ref.name.replace(/[\r\n]/g, "_").slice(0, 180));
+    };
+    const originalFiles = await resolveChatFileContext(attachments, opts.accountId || '', {
+      convertImages: convertWorkersAIImages, onUnavailableDeviceOriginal,
+    });
+    const imageAttachments = convertWorkersAIImages
+      ? attachments.filter((attachment) => attachment.kind !== "image")
+      : attachments;
+    const images = await resolveChatImages(imageAttachments, opts.accountId || '', onUnavailableDeviceOriginal);
+    const missing = unavailable.length
+      ? "[Earlier device-local originals unavailable on this device: " + JSON.stringify(unavailable) + ". Request reattachment if needed; do not invent contents.]" : "";
+    const content=[m.content, m===latestUser?selectionContext:'', originalFiles, virtualizedResourceManifest(deferred), missing].filter(Boolean).join('\n\n');
+    if(content.length>MAX_CHAT_WIRE_CONTENT_CHARS)throw new Error('Selected skill instructions and file context exceed the message limit. Select fewer capabilities or files.');
+    modelMessages.push({ role: m.role,
+      content,
+      ...(images.length ? { images } : {}),
+    });
+  }
+
+  const cloudRepo = opts.cloudRepo ?? null;
   const requestBody = {
     messages: modelMessages,
     surface: opts.surface,
@@ -158,7 +204,8 @@ export async function streamChat(opts: {
 
   const desktop = isPackagedDesktop();
   const connectedMode = connectedToolsForRunMode(opts.runMode).length > 0 && providerSupportsUiTools(opts.provider);
-  const desktopAccountLoop = desktop && (connectedMode || Boolean(cloudRepo))
+  const attachmentContext = opts.messages.some(m => m.attachments?.length);
+  const desktopAccountLoop = desktop && (connectedMode || Boolean(cloudRepo) || (attachmentContext && providerSupportsUiTools(opts.provider)))
     && await identitySessionExists().catch(() => false);
   if (desktop && !desktopAccountLoop) {
     if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
@@ -274,7 +321,8 @@ export async function streamChat(opts: {
     ? { cloud_repo: { full_name: cloudRepo.fullName, base: cloudRepo.defaultBranch, branch: repoRuntime.branch } } : {};
   const githubRuntime = !cloudRepo && opts.messages.some(m => m.role === "user" && MENTIONS_GITHUB.test(m.content))
     ? createGithubToolRuntime(opts.chatId ?? "", opts.signal) : null;
-  const hasMachine = !cloudRepo && opts.runMode !== "ask" && await hasEnrolledMachine(opts.signal);
+  const hasMachine = (!cloudRepo || attachmentContext) && opts.runMode !== "ask" && providerSupportsUiTools(opts.provider) && await hasEnrolledMachine(opts.signal, opts.accountId);
+  const offeredMachineTools = new Set(hasMachine ? machineToolsForRunMode(opts.runMode, Boolean(cloudRepo)).map(tool => tool.name) : []);
   const hasConnectedTools = connectedMode && (!desktop || desktopAccountLoop);
   let combined = "";
   for (;;) {
@@ -357,7 +405,11 @@ export async function streamChat(opts: {
     wire = [...wire, { role: "assistant", content: roundText, tool_calls: calls }];
     for (const call of calls) {
       if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");
-      const onMachine = MACHINE_TOOL_NAMES.has(call.name);
+      if (MACHINE_TOOL_NAMES.has(call.name) && !offeredMachineTools.has(call.name)) {
+        wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult({ ok: false, error: "machine_tool_not_available_in_this_mode" }) });
+        continue;
+      }
+      const onMachine = offeredMachineTools.has(call.name);
       const onRepo = REPO_TOOL_NAMES.has(call.name) && (repoRuntime ?? githubRuntime);
       const onConnected = hasConnectedTools && CONNECTED_TOOL_NAMES.has(call.name);
       const kind = onConnected ? "connected" : onMachine ? "machine" : onRepo ? "repo" : "viewer";
@@ -365,7 +417,23 @@ export async function streamChat(opts: {
       emitActivity(`tool.${kind}.start`, label, onConnected ? undefined : call.arguments.slice(0, 200));
       const result = onConnected || onMachine ? await runApprovalBoundTool(
         call,
-        exactCall => onConnected ? runConnectedTool(exactCall, opts.signal, opts.chatId) : runMachineTool(exactCall, opts.signal),
+        async exactCall => {
+          if (onConnected) return runConnectedTool(exactCall, opts.signal, opts.chatId);
+          if (exactCall.name === "machine_attachment_materialize") {
+            let args: Record<string, unknown>;
+            try { args = JSON.parse(exactCall.arguments); } catch { return { ok: false, error: "arguments_invalid" }; }
+            if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, error: "arguments_invalid" };
+            const ref = viewerDeps.attachments.find(item => item.id === args.attachment_id);
+            if (!ref || (ref.source.accountId && ref.source.accountId !== opts.accountId))
+              return { ok: false, error: "attachment_not_available_in_account_registry" };
+            if (ref.source.type !== "remote")
+              return { ok: false, error: "attachment_device_local", message: "The original is on the user's device. Use Local Code, or ask the user to explicitly make this original available across devices before hosted materialization." };
+            if (ref.source.accountId !== opts.accountId)
+              return { ok: false, error: "attachment_not_available_in_account_registry" };
+            return runMachineTool({ ...exactCall, arguments: JSON.stringify({ ...args, attachment_id: ref.source.attachmentId }) }, opts.signal, opts.accountId);
+          }
+          return runMachineTool(exactCall, opts.signal, opts.accountId);
+        },
         { signal: opts.signal, accountId: opts.accountId, kind: onConnected ? "connected" : "machine",
           onWaiting: () => emitActivity("tool.approval.waiting", "Waiting for approval", "Review this action in Approvals.") },
       ) : onRepo ? await onRepo.execute(call) : await toolRuntime.execute(call);

@@ -1,3 +1,4 @@
+import { resolveOpenAIAccount } from '../providers/openai/account.js';
 import { AUTH_COOKIE_NAME, SESSION_POLICY } from '../core/constants.js';
 import { validateNewPassword } from '../core/password-policy.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
@@ -171,7 +172,12 @@ export function createIdentityService(config) {
       return { ok: true };
     },
 
-    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType, authContext = {} }) {
+    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType, authContext = {}, linkUserId }) {
+      if (provider === 'openai') {
+        const { user, accountId } = await resolveOpenAIAccount(adapter, { subject: providerSubject, email, name: displayName }, { linkUserId });
+        const session = await adapter.createSession({ userId: user.id, accountId, email: user.email, displayName: user.display_name, provider, providerSubject, type: sessionType, authContext });
+        return { ok: true, authUserId: user.id, accountId, sessionId: session.id, session };
+      }
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);

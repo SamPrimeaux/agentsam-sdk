@@ -9,4 +9,5 @@ export const IdentityProviders = Object.freeze([
   'inneranimalmedia',
   'cloudflare',
   'chatgpt',
+  'openai',
 ]);

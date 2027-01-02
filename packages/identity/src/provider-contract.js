@@ -39,7 +39,7 @@ import { normalizeExternalIdentity } from './contracts/external-identity.js';
 /**
  * @typedef {Object} IdentityProvider
  * @property {string} id
- * @property {(input: OAuthAuthorizeInput) => string} [authorizeUrl]
+ * @property {(input: OAuthAuthorizeInput) => string|Promise<string>} [authorizeUrl]
  * @property {(input: OAuthExchangeInput) => Promise<Record<string, unknown>|null>} [exchangeCode]
  * @property {(accessToken: string) => Promise<Record<string, unknown>|null>} [getProfile]
  * @property {(profile: Record<string, unknown>) => NormalizedExternalIdentity} normalizeIdentity

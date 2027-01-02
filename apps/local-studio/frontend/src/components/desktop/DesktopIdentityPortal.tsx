@@ -24,6 +24,7 @@ const PROVIDERS: Array<{ id: NativeIdentityProvider; label: string }> = [
   { id: "github", label: "Continue with GitHub" },
   { id: "cloudflare", label: "Continue with Cloudflare" },
   { id: "inneranimalmedia", label: "Continue with Inner Animal Media" },
+  { id: "openai", label: "Sign in with ChatGPT" },
 ];
 
 function userLabel(status: NativeIdentityStatus | null): string {
@@ -215,6 +216,7 @@ export function DesktopIdentityPortal({
                 {PROVIDERS.map((provider) => (
                   <Button
                     key={provider.id}
+                    data-oai-siwc-button={provider.id === "openai" ? "" : undefined}
                     variant="outline"
                     className="h-12 w-full justify-start gap-3 rounded-xl border border-white/20 bg-white text-slate-900 shadow-sm hover:bg-white/90 hover:text-slate-900 disabled:opacity-60"
                     disabled={busy !== null || checkingProviders || availability[provider.id] === "unavailable"}

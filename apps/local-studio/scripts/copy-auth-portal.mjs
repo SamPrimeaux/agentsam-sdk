@@ -32,7 +32,7 @@ for (const [src, dest] of pages) {
   console.log(`[copy-auth-portal] ${src} -> .output/public/${dest}`);
 }
 
-for (const shared of ["company-branding.js", "desktop-identity-bridge.js"]) {
+for (const shared of ["company-branding.js", "desktop-identity-bridge.js", "chatgpt-logo-white.svg", "chatgpt-sign-in.css"]) {
   cpSync(
     path.join(portalRoot, "shared", shared),
     path.join(outPublic, "shared", shared),

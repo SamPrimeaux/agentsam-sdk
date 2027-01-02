@@ -20,6 +20,7 @@ export function ProviderIcon({ provider }: { provider: NativeIdentityProvider })
       </svg>
     );
   }
+  if (provider === "openai") return null; // Use the approved text label, not a fabricated logo.
   if (provider === "inneranimalmedia") {
     return <span className={ICON + " inline-grid place-items-center rounded bg-slate-900 text-[9px] font-bold text-white"} aria-hidden="true">IAM</span>;
   }
@@ -35,6 +36,7 @@ const FRIENDLY: Record<string, string> = {
     "This build isn't connected to the AgentSam identity service. Update the app, or contact support if this persists.",
   identity_service_origin_invalid: "The identity service address is invalid. Update the app.",
   identity_service_origin_requires_https: "The identity service must use HTTPS. Update the app.",
+  openai_explicit_link_required: "Sign in with your existing method, then link ChatGPT at /api/oauth/openai/link in your browser.",
   userinfo_failed: "Could not read your profile from the provider.",
   token_exchange_failed: "Could not complete sign-in with the provider.",
   desktop_identity_session_missing: "The provider sign-in completed, but the desktop session could not be restored.",

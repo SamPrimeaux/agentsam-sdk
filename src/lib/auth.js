@@ -465,7 +465,7 @@ export async function createLoopbackCallbackListener(options = {}) {
   };
 }
 
-const LOCAL_STUDIO_LOGIN_PROVIDERS = Object.freeze(['google', 'github', 'inneranimalmedia']);
+const LOCAL_STUDIO_LOGIN_PROVIDERS = Object.freeze(['google', 'github', 'inneranimalmedia', 'openai']);
 
 function toIsoExpiry(value) {
   if (value == null || value === '') return null;
@@ -548,7 +548,7 @@ export async function authenticateViaLocalStudio(options = {}) {
     }
     start.searchParams.set('auth_method', 'oauth');
 
-    const label = { google: 'Google', github: 'GitHub', inneranimalmedia: 'Inner Animal Media' }[provider];
+    const label = { google: 'Google', github: 'GitHub', inneranimalmedia: 'Inner Animal Media', openai: 'ChatGPT' }[provider];
     const promptImpl = options.promptToOpenUrlImpl || promptToOpenUrl;
     await promptImpl(start.toString(), {
       heading: `Sign in with ${label} at:`,

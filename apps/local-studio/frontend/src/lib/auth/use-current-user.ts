@@ -202,3 +202,10 @@ export function useCurrentUserState(): CurrentUserState {
 export function useCurrentUser(): AppUser | null {
   return useCurrentUserState().user;
 }
+
+/** Current signed-in principal for non-React dispatch paths. */
+export function getCurrentUserSnapshot(): AppUser | null {
+  if (isPackagedDesktop()) return desktopCurrentUser().user;
+  if (!authEnabled) return DEV_USER;
+  return browserIdentity.getSnapshot().user;
+}

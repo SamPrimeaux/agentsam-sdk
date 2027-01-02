@@ -1,3 +1,4 @@
+import { validCapabilityReferences } from '@/lib/work/composer-capability-reference';
 import { IconAction } from "@/components/ui/icon-action";
 import { toast } from "sonner";
 import { useEffect, useState } from "react";
@@ -66,7 +67,7 @@ function ConversationImage({ refInfo, chatId }: { refInfo: ChatImageReference; c
   useEffect(() => {
     let mounted = true;
     let temporaryUrl: string | null = null;
-    void readChatAttachment(refInfo, user?.id ?? "").then((blob) => {
+    void readChatAttachment(refInfo, user?.accountId || user?.id || "").then((blob) => {
       if (!mounted) return;
       temporaryUrl = URL.createObjectURL(blob);
       setUrl(temporaryUrl);
@@ -75,7 +76,7 @@ function ConversationImage({ refInfo, chatId }: { refInfo: ChatImageReference; c
       mounted = false;
       if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
     };
-  }, [user?.id, refInfo.id, refInfo.source]);
+  }, [user?.accountId, user?.id, refInfo.id, refInfo.source]);
   return url ? (
     <ImageLightbox
       src={url}
@@ -103,7 +104,7 @@ function WorkOutputCards({ files, projectId }: {files: Artifact[]; projectId?: s
       if (!user?.id) throw new Error('Sign in to open this output in Files.');
       // A generated message output is a resource, not necessarily a saved project
       // file. View the original bytes without silently assigning it to a project.
-      const ref = await stageChatFile(new File([file.content],file.path.split('/').pop()||'output.txt',{type:artifactMimeType(file.path)}), user.id);
+      const ref = await stageChatFile(new File([file.content],file.path.split('/').pop()||'output.txt',{type:artifactMimeType(file.path)}), (user.accountId || user.id));
       openChatAttachment(ref, file.title || ref.name);
     }
     useWorkStore.getState().setSideOpen(true);
@@ -154,11 +155,13 @@ function MessageBubble({
   if (message.role === "user") {
     const refs = Array.isArray(message.metadata?.attachments)
       ? (message.metadata.attachments as ChatAttachmentReference[]).filter(ref =>
-          ref && (ref.kind === 'image' || ref.kind === 'file') && ref.source?.type === 'blob') : [];
+          ref && (ref.kind === 'image' || ref.kind === 'file') && ['blob', 'remote'].includes(ref.source?.type)) : [];
+    const capabilities = validCapabilityReferences(message.metadata?.capabilities);
     const annotations = Array.isArray(message.metadata?.annotations)
       ? (message.metadata.annotations as Array<{id:string;label:string;tag:string;object?:{id:string}}>).filter(a => a && typeof a.label === 'string').slice(0,8) : [];
     return (
       <div className="flex flex-col items-end gap-1.5">
+        {!!capabilities.length && <div className="as-composer-capability-list justify-end" aria-label="Referenced capabilities">{capabilities.map(ref=><span key={ref.id} className="as-composer-capability-chip" title={ref.id}>@ {ref.label}</span>)}</div>}
         {annotations.length > 0 && <div className="flex max-w-[min(100%,42rem)] flex-wrap justify-end gap-1.5" aria-label="Referenced annotations">
           {annotations.map(a => <span key={a.id} className="inline-flex max-w-56 items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground" title={a.object?.id || a.tag}>
             <span aria-hidden="true">⌖</span><span className="truncate">{a.label || 'Annotation'}</span>

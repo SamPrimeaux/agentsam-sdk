@@ -102,6 +102,7 @@ func Handler(checkAuth AuthChecker) http.Handler {
 			"workspace_required": false,
 			"symlink_policy":     "operating_system",
 			"permissions":        "daemon_process_user",
+			"binary_create":      streamCreateSupported,
 		})
 	})
 	mux.HandleFunc("/v1/fs/list", listHandler(checkAuth))
@@ -557,6 +558,10 @@ func writeHandler(checkAuth AuthChecker) http.HandlerFunc {
 func createHandler(checkAuth AuthChecker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, checkAuth, http.MethodPost) {
+			return
+		}
+		if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "application/octet-stream" {
+			createBinary(w, r)
 			return
 		}
 		var req writeRequest

@@ -97,7 +97,7 @@ function parsePendingNativeAuth(raw: string | null): PendingNativeAuth | null {
       !PKCE_VALUE.test(parsed.verifier) ||
       typeof parsed.challenge !== "string" ||
       !PKCE_VALUE.test(parsed.challenge) ||
-      !["google", "github", "cloudflare", "inneranimalmedia"].includes(String(parsed.provider)) ||
+      !["google", "github", "cloudflare", "inneranimalmedia", "openai"].includes(String(parsed.provider)) ||
       typeof parsed.created_at_ms !== "number"
     ) {
       return null;
@@ -129,7 +129,7 @@ export function buildNativeLoginUrl(
   if (provider === "google") {
     throw new Error("google_desktop_native_flow_required");
   }
-  if (!["github", "cloudflare", "inneranimalmedia"].includes(provider)) {
+  if (!["github", "cloudflare", "inneranimalmedia", "openai"].includes(provider)) {
     throw new Error("native_provider_invalid");
   }
   const url = new URL(`/api/oauth/${provider}/start`, validateIdentityServiceOrigin(serviceOrigin));

@@ -1,9 +1,9 @@
 import type { UiToolCall, UiToolResult } from "./ui-tools.ts";
 
-async function post(body: unknown, signal: AbortSignal): Promise<UiToolResult> {
+async function post(body: unknown, signal: AbortSignal, accountId?: string): Promise<UiToolResult> {
   const response = await fetch("/api/machines/tool", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/json", ...(accountId ? { "x-agentsam-account": accountId } : {}) },
     credentials: "same-origin",
     body: JSON.stringify(body),
     signal,
@@ -12,11 +12,11 @@ async function post(body: unknown, signal: AbortSignal): Promise<UiToolResult> {
   return result ?? { ok: false, error: `machine_tool_http_${response.status}` };
 }
 
-export async function runMachineTool(call: UiToolCall, signal: AbortSignal): Promise<UiToolResult> {
+export async function runMachineTool(call: UiToolCall, signal: AbortSignal, accountId?: string): Promise<UiToolResult> {
   let args: unknown;
   try { args = JSON.parse(call.arguments || "{}"); } catch { return { ok: false, error: "arguments_invalid" }; }
   try {
-    return await post({ tool: call.name, args }, signal);
+    return await post({ tool: call.name, args }, signal, accountId);
   } catch (error) {
     if (signal.aborted) throw error;
     return { ok: false, error: "machine_unreachable" };
@@ -24,9 +24,9 @@ export async function runMachineTool(call: UiToolCall, signal: AbortSignal): Pro
 }
 
 /** Accounts with no enrolled machine, or signed out, simply chat without machine tools. */
-export async function hasEnrolledMachine(signal: AbortSignal): Promise<boolean> {
+export async function hasEnrolledMachine(signal: AbortSignal, accountId?: string): Promise<boolean> {
   try {
-    const result = await post({ tool: "machine_list" }, signal);
+    const result = await post({ tool: "machine_list" }, signal, accountId);
     return result.ok === true && Array.isArray(result.machines) && result.machines.length > 0;
   } catch (error) {
     if (signal.aborted) throw error;

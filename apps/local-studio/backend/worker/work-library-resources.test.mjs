@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   listAccountLibraryResources,
   serveAccountLibraryFile,
+  serveAccountLibraryMediaFile,
   mutateAccountLibraryArtifact,
   mutateAccountLibraryMediaAsset,
 } from './work-library-resources.js';
@@ -27,6 +28,7 @@ function dbHarness({ rows = {}, fileRow = null, existingRow = null, mediaRow = n
             },
             async first() {
               if (sql.includes('SELECT r2_bucket')) return fileRow;
+              if (sql.includes('SELECT m.filename,m.content_type')) return mediaRow;
               if (sql.includes('SELECT id FROM agentsam_artifacts')) return existingRow;
               if (sql.includes('SELECT id,filename,metadata_json,status FROM media_assets')) return mediaRow;
               if (sql.includes('FROM projects')) return projectRow;
@@ -66,6 +68,7 @@ test('account Library aggregates only owner-scoped source records and preserves 
   assert.equal(items[0].id, 'artifact:art_1');
   assert.equal(items[0].kind, 'model');
   assert.equal(items[0].open, '/api/work/library/artifacts/art_1/file');
+  assert.equal(items[0].original, '/api/work/library/artifacts/art_1/file');
   assert.equal(items[0].preview, '/api/work/library/artifacts/art_1/file?preview=1');
   assert.equal(items[0].starred, true);
   assert.equal(items[0].projectKey, 'dreamhouse');
@@ -75,6 +78,7 @@ test('account Library aggregates only owner-scoped source records and preserves 
   assert.equal(items[1].open, 'https://cdn.example/logo.png');
   assert.equal(items[1].sourceLabel, 'CMS · InnerAnimalMedia');
   assert.equal(items[2].source, 'stream');
+  assert.equal(items[2].original, null);
   assert.equal(items[2].providerId, 'stream_uid_1');
   assert.equal(items[3].resourceType, 'cms-artifact');
   assert.equal(items[3].open, null);
@@ -383,4 +387,26 @@ test('provider media uses registered public preview URLs and keeps upload proven
   assert.equal(items[1].id, 'media:uploaded_image');
   assert.equal(items[1].sourceKind, 'uploaded');
   assert.equal(items[1].open, 'https://images.example/my-upload.png');
+});
+
+test('registered R2 original is not a preview, is owner-bound, and is fetched through OAuth', async () => {
+  const account = 'a'.repeat(32);
+  const gif = Uint8Array.of(71,73,70,56,57,97,0,1,2);
+  const mediaRow = { filename:'Geaux.gif', content_type:'image/gif', object_key:'originals/Geaux.gif',
+    provider_account_id:account, bucket_name:'user-media' };
+  const h = dbHarness({mediaRow, rows:{media:[{...mediaRow,id:'media_1',provider:'r2',metadata_json:'{"thumbnail_url":"https://example.com/preview.png"}'}]}});
+  const [entry] = await listAccountLibraryResources(h.DB,'owner_1');
+  assert.equal(entry.original,'/api/work/library/media/media_1/file');
+  assert.equal(entry.preview,'https://example.com/preview.png');
+  const options = {
+    listConnections:async()=>[{status:'connected',cloudflareAccountId:account}],
+    resolveCredential:async()=>({status:'ready',accountId:account,bearerToken:'test',grantedScopes:['workers-r2-bucket-item.read']}),
+    fetchImpl:async(url)=>{assert.match(url,/\/objects\/originals\/Geaux.gif$/);return new Response(gif,{headers:{'content-type':'image/gif'}});},
+  };
+  const response = await serveAccountLibraryMediaFile({DB:h.DB},'owner_1','media_1',options);
+  assert.equal(response.status,200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),gif);
+  assert.deepEqual(h.calls.at(-1).values,['media_1','owner_1']);
+  const denied = await serveAccountLibraryMediaFile({DB:dbHarness().DB},'owner_2','media_1',options);
+  assert.equal(denied.status,404);
 });

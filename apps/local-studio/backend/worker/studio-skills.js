@@ -7,9 +7,9 @@ const skillFields='id,name,slash_trigger,description,content_markdown,version,is
 // Skills are archived on delete and only active ones are listed, so there is no separate toggle.
 const ACCESS=Object.freeze({create:true,update:true,remove:true,toggle:false});
 const validTrigger=value=>typeof value==='string'&&/^\/[a-z0-9][a-z0-9-]{0,48}$/.test(value);
-const display=row=>({
+const display=(row,includeContent=true)=>({
   id:row.id,name:row.name,trigger:row.slash_trigger,
-  description:row.description,content:row.content_markdown,icon:row.icon||'',
+  description:row.description,...(includeContent?{content:row.content_markdown}:{}),icon:row.icon||'',
   version:row.version,updatedAt:row.updated_at,
   readOnly:false, // Account-owned records are editable; platform-wide templates live outside this account listing.
 });
@@ -21,10 +21,20 @@ export async function handleStudioSkills(request,env,accountId) {
   if(suffix&& !match)return reply({ok:false,error:'skill_path_invalid'},404);
   const id=match?.[1]||null;
   if(request.method==='GET'&&!id) {
-    const list=await env.DB.prepare(`SELECT ${skillFields} FROM agentsam_skill
-       WHERE account_id=? AND is_active=1 ORDER BY sort_order ASC,name COLLATE NOCASE ASC LIMIT 300`)
-      .bind(accountId).all();
-    return reply({ok:true,skills:(list.results||[]).map(display),access:ACCESS});
+    const limit = Math.max(1, Math.min(300, Number.parseInt(url.searchParams.get('limit') || '300',10) || 300));
+    const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0',10) || 0);
+    const includeContent=url.searchParams.get('include_content')!=='0';
+    const columns=includeContent?skillFields:skillFields.replace('content_markdown,','');
+    const list=await env.DB.prepare(`SELECT ${columns} FROM agentsam_skill
+       WHERE account_id=? AND is_active=1 ORDER BY sort_order ASC,name COLLATE NOCASE ASC,id ASC LIMIT ? OFFSET ?`)
+      .bind(accountId,limit+1,offset).all();
+    const rows=list.results||[];
+    return reply({ok:true,skills:rows.slice(0,limit).map(row=>display(row,includeContent)),hasMore:rows.length>limit,nextOffset:offset+Math.min(rows.length,limit),access:ACCESS});
+  }
+  if(request.method==='GET'&&id){
+    const row=await env.DB.prepare("SELECT "+skillFields+" FROM agentsam_skill WHERE account_id=? AND id=? AND is_active=1")
+      .bind(accountId,id).first();
+    return row?reply({ok:true,skill:display(row)}):reply({ok:false,error:'skill_not_found_or_forbidden'},404);
   }
   if(!['POST','PUT','DELETE'].includes(request.method)||
      (request.method==='POST'&&id)||(request.method!=='POST'&&!id))

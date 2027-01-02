@@ -11,6 +11,7 @@ export const LOGIN_PROVIDERS = Object.freeze([
   { id: 'github', label: 'GitHub', aliases: ['2', 'github', 'gh'] },
   { id: 'cloudflare', label: 'Cloudflare', aliases: ['3', 'cloudflare', 'cf'] },
   { id: 'inneranimalmedia', label: 'Inner Animal Media', aliases: ['4', 'inneranimalmedia', 'iam'] },
+  { id: 'openai', label: 'ChatGPT', aliases: ['5', 'openai', 'chatgpt'] },
 ]);
 
 export function resolveLoginProvider(value) {
@@ -22,7 +23,7 @@ export function resolveLoginProvider(value) {
  * Interactive provider picker for `agentsam login`. Provider-first: the user
  * signs in with an account they already have. Every choice ends in a session
  * issued by the selected AgentSam installation.
- * @returns {Promise<'google'|'github'|'cloudflare'|'inneranimalmedia'>}
+ * @returns {Promise<'google'|'github'|'cloudflare'|'inneranimalmedia'|'openai'>}
  */
 export async function promptLoginProvider(options = {}) {
   const input = options.input || process.stdin;
@@ -42,7 +43,7 @@ export async function promptLoginProvider(options = {}) {
 
   const rl = readline.createInterface({ input, output });
   try {
-    const answer = await new Promise((resolve) => rl.question('  Choose [1-4] (default 1): ', resolve));
+    const answer = await new Promise((resolve) => rl.question('  Choose [1-5] (default 1): ', resolve));
     const raw = String(answer || '').trim();
     if (!raw) return 'google';
     const chosen = resolveLoginProvider(raw);
@@ -55,7 +56,7 @@ export async function promptLoginProvider(options = {}) {
 }
 
 export async function runLogin(argv = [], options = {}) {
-  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--host']);
+  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--openai', '--chatgpt', '--host']);
   const unknown = argv.filter((arg) => {
     if (allowed.has(arg)) return false;
     if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
@@ -71,6 +72,7 @@ export async function runLogin(argv = [], options = {}) {
     if (arg === '--google') providerFlag = 'google';
     if (arg === '--github') providerFlag = 'github';
     if (arg === '--cloudflare') providerFlag = 'cloudflare';
+    if (arg === '--openai' || arg === '--chatgpt') providerFlag = 'openai';
     if (arg.startsWith('--provider=')) providerFlag = arg.slice('--provider='.length);
     if (arg.startsWith('--host=')) hostFlag = arg.slice('--host='.length);
   }

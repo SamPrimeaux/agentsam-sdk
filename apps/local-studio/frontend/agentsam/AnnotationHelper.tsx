@@ -1,3 +1,4 @@
+import { addCapabilityReference, MAX_COMPOSER_CAPABILITIES, type ComposerCapabilityReference } from '@/lib/work/composer-capability-reference';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MousePointer2, ArrowUp } from 'lucide-react';
 import { AgentComposer, MiniAgentSam, type AnnotationSelection } from '@inneranimalmedia/agentsam-workbench/agent';
@@ -37,6 +38,7 @@ export function AnnotationHelper() {
   const [selecting, setSelecting] = useState(false);
   const activeScopeId = useRef('side-stage');
   const annotationScope = useCallback(() => resolveAnnotationScope(document, activeScopeId.current), []);
+  const [miniCapabilities, setMiniCapabilities] = useState<ComposerCapabilityReference[]>([]);
   const [miniAttachments, setMiniAttachments] = useState<ComposerAttachment[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -44,8 +46,9 @@ export function AnnotationHelper() {
   const { user } = useCurrentUserState();
   async function attachMiniFiles(files: File[]) {
     setUploadError('');
+    let attached=0;
     const capacity = Math.max(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE - miniAttachments.length);
-    if (!capacity) { setUploadError(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`); return; }
+    if (!capacity) { setUploadError(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`); return 0; }
     if (files.length > capacity) setUploadError(`Only ${capacity} more attachments fit in this message.`);
     let imageCount = miniAttachments.filter(item => isChatImageFile({ name: item.name, type: item.mimeType })).length;
     for (const file of files.slice(0, capacity)) {
@@ -58,9 +61,10 @@ export function AnnotationHelper() {
       }
       try {
         const ref = isVisionChatImage(stagedFile)
-          ? await stageChatImage(stagedFile, user?.id || '')
-          : await stageChatFile(stagedFile, user?.id || '');
+          ? await stageChatImage(stagedFile, user?.accountId || user?.id || '')
+          : await stageChatFile(stagedFile, user?.accountId || user?.id || '');
         if (imageFile) imageCount += 1;
+        attached++;
         setMiniAttachments(items => [...items, {
           ...ref, ...(imageFile ? { previewUrl: URL.createObjectURL(stagedFile) } : {}),
         }]);
@@ -68,11 +72,13 @@ export function AnnotationHelper() {
         setUploadError(error instanceof Error ? error.message : 'Could not attach file');
       }
     }
+    return attached;
   }
   useEffect(() => {
     if (!selecting) return;
     setMiniAttachments(items => { items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); }); return []; });
     setUploadError('');
+    setMiniCapabilities([]);
   }, [selecting]);
   useEffect(() => {
     const toggle = (event: Event) => {
@@ -95,7 +101,7 @@ export function AnnotationHelper() {
     const store = useWorkStore.getState();
     // A specialist editor may claim this contextual prompt and execute it through
     // its own authenticated domain API. The shared MiniAgentSam remains the only UI.
-    if (selection.resource?.kind === 'design-canvas' && selection.resource.appId === 'agentsam-local-studio' && selection.resource.revision && !miniAttachments.length) {
+    if (selection.resource?.kind === 'design-canvas' && selection.resource.appId === 'agentsam-local-studio' && selection.resource.revision && !miniAttachments.length && !miniCapabilities.length) {
       const request: DesignWorkspacePromptRequest = {
         resourceId: selection.resource.id,
         revision: selection.resource.revision,
@@ -111,6 +117,10 @@ export function AnnotationHelper() {
     if (!id) throw new Error('Open a conversation first.');
     // Keep the selected resource structured: the user's visible draft stays clean.
     // Sending the main chat attaches this context to the message envelope.
+    if ((store.pendingComposerAttachments[id]?.length??0)+miniAttachments.length>MAX_CHAT_ATTACHMENTS_PER_MESSAGE) throw new Error('Remove some attachments from the main draft first.');
+    if (new Set([...(store.pendingComposerCapabilities[id]??[]),...miniCapabilities].map(item=>item.id)).size>MAX_COMPOSER_CAPABILITIES) throw new Error('Remove some capabilities from the main draft first.');
+    for(const reference of miniCapabilities) store.addComposerCapability(id, reference);
+    setMiniCapabilities([]);
     store.setPendingAnnotations(id, items => [...items, {
       id: crypto.randomUUID(), label: selection.label, page: selection.page,
       tag: selection.tag,
@@ -137,6 +147,7 @@ export function AnnotationHelper() {
     value={value} onChange={onChange}
     onAttach={() => fileInput.current?.click()}
     onLibrary={() => setLibraryOpen(true)}
+    onCapabilitySelect={reference=>setMiniCapabilities(items=>addCapabilityReference(items,reference))}
     onImage={() => {
       const store = useWorkStore.getState(); const targetId = store.activeChatId;
       if (!targetId) return;
@@ -149,6 +160,7 @@ export function AnnotationHelper() {
     onModeChange={mode => { const store = useWorkStore.getState(); if (store.activeChatId) store.setRunMode(store.activeChatId, mode); }}
     contextLabel="Selected annotation"
   >{({ trigger, onKeyDown, onSelect }) => <>
+    {!!miniCapabilities.length && <div className="as-composer-capability-list">{miniCapabilities.map(item=><span key={item.id} className="as-composer-capability-chip">{item.label}<button type="button" aria-label={"Remove "+item.label} onClick={()=>setMiniCapabilities(items=>items.filter(ref=>ref.id!==item.id))}>×</button></span>)}</div>}
     {!!miniAttachments.length && <div className="mini-agentsam-attachment-previews" aria-label="Annotation attachments">
       {miniAttachments.map(file => <div key={file.id} className="mini-agentsam-attachment-card">
         {file.previewUrl ? <img src={file.previewUrl} alt={file.name} /> : <span aria-hidden="true">▤</span>}
@@ -171,14 +183,14 @@ export function AnnotationHelper() {
     toolbarStart={trigger}
     toolbarEnd={<ModelSelect compact />}
     containerClassName={"mini-agentsam-composer" + (value.trim() ? " has-draft" : "")}
-    onFilesDrop={files => attachMiniFiles(files)}
+    onFilesDrop={async files => { await attachMiniFiles(files); }}
     dropHint="Drop files to attach"
     inputClassName="mini-agentsam-input"
     toolbarClassName="mini-agentsam-toolbar"
     sendControl={<button className="mini-agentsam-send" data-composer-send="" type="button" aria-label="Add annotation to conversation" disabled={busy || !value.trim()} onClick={onSend}><ArrowUp aria-hidden="true" size={18} strokeWidth={2.2} /></button>}
     textareaProps={{ onKeyDown, onInput: (event) => onSelect(event.currentTarget.selectionStart), onSelect: (event) => onSelect(event.currentTarget.selectionStart) }}
   /></>}</PluginPicker>} />
-    <ComposerLibraryPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} onAttach={async files => { await attachMiniFiles(files); }}/>
+    <ComposerLibraryPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} onAttach={attachMiniFiles}/>
   </>;
 }
 

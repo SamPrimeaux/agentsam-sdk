@@ -269,3 +269,32 @@
 .as-model-effort__input { height: 28px; inset: -7px 0; }
 .as-model-processing { font-size: 12px; }
 .as-model-processing select { max-width: 160px; min-height: 32px; font-size: 12px; }
+
+/* Native discrete slider, styled using the active AgentSam theme. */
+.as-model-controls { border-bottom: 0; }
+.as-model-controls__effort { font-size: 15px; }
+.as-model-controls__model { font-size: 12px; min-height: 24px; }
+.as-model-effort { padding: 8px 10px 3px; }
+.as-model-effort__rail {
+  height: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted-foreground) 24%, var(--popover));
+}
+.as-model-effort__progress { background: var(--primary); }
+.as-model-effort__tick { width: 4px; height: 4px; opacity: .8; }
+.as-model-effort__input { inset: -12px -10px; width: calc(100% + 20px); height: 34px; }
+.as-model-effort__input::-webkit-slider-thumb {
+  width: 20px; height: 20px; margin-top: -4px;
+  border: 2px solid var(--popover); background: var(--foreground);
+}
+.as-model-effort__input::-moz-range-thumb {
+  width: 20px; height: 20px; border: 2px solid var(--popover); background: var(--foreground);
+}
+.as-model-effort__labels {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding-top: 12px; font-size: 11px; color: var(--muted-foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-model-effort__progress { transition: none; }
+  .as-model-effort__rail.is-fast .as-model-effort__progress::after { animation: none; }
+}
