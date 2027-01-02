@@ -91,3 +91,17 @@ test('editor flow: unchanged text saves nothing; invalid JSON saves nothing', as
   assert.equal(await runWorkflows(['edit', 'nightly'], h.opts), 1);
   assert.match(h.out.join(''), /not valid JSON/);
 });
+
+test('built-in eval template imports the packaged graph and avoids duplicate workflow keys', async () => {
+  const h = harness([]);
+  assert.equal(await runWorkflows(['create','Agent trace and evaluation','--template','agent-trace-evaluation'], h.opts),0);
+  const created=h.calls.find(c=>c.method==='PUT').body;
+  assert.equal(created.entryNodeKey,'classify');
+  assert.equal(created.nodes.length,4);
+  assert.equal(created.nodes.filter(n=>n.kind==='approval').length,2);
+  const existing=harness([{...created,lifecycle:'draft'}]);
+  assert.equal(await runWorkflows(['create','Agent trace and evaluation','--template','agent-trace-evaluation'], existing.opts),1);
+  assert(!existing.calls.some(c=>c.method==='PUT'));
+  assert.equal(await runWorkflows(['create','X','--template','../../secret'], existing.opts),1);
+  assert.equal(await runWorkflows(['create','X','--template','agent-trace-evaluation','--from','file'], existing.opts),1);
+});

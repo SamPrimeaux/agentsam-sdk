@@ -32,3 +32,11 @@ export async function resolveHookPermission({ output = {}, kind, name, requestPe
   });
   return true;
 }
+
+// The host remains responsible for reporting side effects and idempotency.
+export function canRetryHookOperation(error) {
+  return error?.recoverable !== false
+    && error?.retryable !== false
+    && error?.approval?.status !== 'pending'
+    && !['confirmed_applied', 'partially_applied', 'unknown'].includes(error?.side_effect_state);
+}

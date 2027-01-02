@@ -2512,6 +2512,7 @@ export function SettingsProductPage({
   requestedView,
   onViewChange,
   renderCustomView,
+  renderViewIntro,
   renderPluginDetail,
   initialPluginKey,
 }: {
@@ -2522,6 +2523,8 @@ export function SettingsProductPage({
   onViewChange?: (view: string) => void;
   /** Optional host-owned extension surfaces for verified first-party settings views. */
   renderCustomView?: (unitId: SettingsUnitId, view: string) => ReactNode | null;
+  /** Host-owned introduction before the existing view, retaining its controls. */
+  renderViewIntro?: (unitId: SettingsUnitId, view: string) => ReactNode | null;
   /** Render the host's existing provider-specific management surface in its plugin detail. */
   renderPluginDetail?: ProviderPluginDetailRenderer;
   initialPluginKey?: string;
@@ -2603,6 +2606,7 @@ export function SettingsProductPage({
               <span>Settings</span>
             </button>
           ) : null}
+          {renderViewIntro?.(unit.id, validView)}
           {customView ?? (snapshot && renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
           }, changeView, unit.views?.some((candidate) => candidate.id === "security") ?? false, renderPluginDetail, initialPluginKey))}

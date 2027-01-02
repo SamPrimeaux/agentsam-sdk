@@ -53,7 +53,7 @@ export class AgentSamHooks implements HookRuntime {
 }
 export function ensureHookRuntime(value?: HookRuntime | Record<string, unknown>, options?: Record<string, unknown>): HookRuntime;
 export function isHookRuntime(value: unknown): value is HookRuntime;
-export class HookExecutionError extends Error { code: string; hook: HookEvent; hook_id: string; }
+export class HookExecutionError extends Error { code: string; reason: string; error_code: string; hook: HookEvent; hook_id: string; }
 export class HookPermissionError extends Error { code: string; kind: string; target: string; decision: string; }
 
 export function createCallbackHookAdapter(handler: (input: Record<string, unknown>, invocation: HookInvocation, envelope: HookEnvelope) => unknown): HookHandler;
@@ -110,8 +110,24 @@ export interface ProviderAdapter {
   continueWithToolOutputs(params?: Record<string, unknown>): Promise<Record<string, unknown>>;
   compact?(params?: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
-export function createHookedCapabilityAdapter(base: CapabilityAdapter, options?: Record<string, unknown>): CapabilityAdapter;
-export function createHookedProviderAdapter(base: ProviderAdapter, options?: Record<string, unknown>): ProviderAdapter;
+export interface HookPermissionRequest {
+  kind: 'tool' | 'model';
+  name: string;
+  reason: string | null;
+  envelope: HookDispatchResult;
+}
+export interface HookedAdapterOptions {
+  hooks?: unknown;
+  hookRuntime?: HookRuntime;
+  invocation?: HookInvocation;
+  cwd?: string;
+  /** Maximum additional attempts; each retry hook can further reduce this limit. */
+  maxRetries?: number;
+  requestPermission?: (request: HookPermissionRequest) => unknown | Promise<unknown>;
+}
+export function canRetryHookOperation(error: unknown): boolean;
+export function createHookedCapabilityAdapter(base: CapabilityAdapter, options?: HookedAdapterOptions): CapabilityAdapter;
+export function createHookedProviderAdapter(base: ProviderAdapter, options?: HookedAdapterOptions): ProviderAdapter;
 export function createCompositeCapabilityAdapter(adapters: CapabilityAdapter[]): CapabilityAdapter;
 export function createMcpCapabilityAdapter(options: Record<string, unknown>): Promise<CapabilityAdapter>;
 export function createLspCapabilityAdapter(options: Record<string, unknown>): CapabilityAdapter;

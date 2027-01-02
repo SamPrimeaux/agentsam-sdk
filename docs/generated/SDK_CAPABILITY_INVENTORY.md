@@ -73,7 +73,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam go` | — | Go product discover/build/deploy |
 | `agentsam rust` | wasm, rapid-rust | Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy |
 | `agentsam mcp` | — | Create MCP servers, connect remote servers, and inspect tools |
-| `agentsam eval` | — | Context fixtures and live eval telemetry |
+| `agentsam eval` | — | Context fixtures, trace grading and workflow evaluation |
 
 ### start (21)
 
@@ -353,7 +353,7 @@ Authority: `agentsam.app.json` via the shared APP inventory. Deployment and runt
 
 ## Reconciliation and proof gaps
 
-- Physical package manifests missing catalog registrations: `apps/agentsam-go-worker`, `apps/agentsam-sandbox-worker`, `packages/agentsam-architectural-intelligence`, `packages/agentsam-stripe`.
+- Physical package manifests missing catalog registrations: `apps/agentsam-go-worker`, `apps/agentsam-sandbox-worker`, `packages/agentsam-architectural-intelligence`, `packages/agentsam-payments`.
 - Catalog entries without an npm package.json (may use another distribution): `packages/agentsam-rapid-rust`.
 - Package entries needing classification: **52**.
 - Next gate: attach per-command and per-package install, authorization, runtime execution, and customer-consumer receipts before claiming `READY`.

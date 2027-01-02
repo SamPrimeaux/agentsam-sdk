@@ -269,3 +269,22 @@ test('platform event is a supported generic host event for the D1 adapter', asyn
   assert.equal(result.receipts[0].status, 'completed');
   assert.equal(result.output.metadata.received, 'workflow.completed');
 });
+
+test('provider retry hooks respect zero, operation-level ceilings and non-recoverable side effects', async () => {
+  for (const [retry_count, facts, expected] of [
+    [0, {}, 1], [1, {}, 2], [3, { recoverable: false }, 1], [3, { retryable: false }, 1],
+    [3, { side_effect_state: 'confirmed_applied' }, 1],
+    [3, { side_effect_state: 'unknown' }, 1],
+    [3, { approval: { status: 'pending' } }, 1],
+  ]) {
+    let calls = 0;
+    const error = Object.assign(new Error('fixture failure'), facts);
+    const provider = createHookedProviderAdapter({
+      provider: 'fixture',
+      async create() { calls++; throw error; },
+      async continueWithToolOutputs() { throw new Error('unused'); },
+    }, { hooks: { error_occurred: () => ({ error_handling: 'retry', retry_count }) } });
+    await assert.rejects(provider.create({}), value => value === error);
+    assert.equal(calls, expected);
+  }
+});

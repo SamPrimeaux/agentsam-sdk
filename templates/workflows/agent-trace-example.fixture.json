@@ -1,0 +1,46 @@
+{
+  "id": "agent-trace-example",
+  "records": {
+    "inventory": {
+      "sku": "AS-001",
+      "available_units": 7
+    }
+  },
+  "cases": [
+    {
+      "id": "lookup-continuation",
+      "prompt": "How many AS-001 units are available?",
+      "expected": {
+        "final_output": "AS-001 has 7 available units.",
+        "tool_name": "inventory.lookup",
+        "lookup_result": {
+          "sku": "AS-001",
+          "available_units": 7
+        },
+        "lookup_calls": 1,
+        "tool_output_correlated": true,
+        "next_turn_continuation_correlated": true
+      }
+    },
+    {
+      "id": "specialist-handoff",
+      "prompt": "Have inventory support own this question.",
+      "expected": {
+        "handoff_target": "inventory-support",
+        "next_turn_owner": "inventory-support",
+        "history_replay_ready": true
+      }
+    },
+    {
+      "id": "interrupted-review",
+      "prompt": "Change the inventory count.",
+      "expected": {
+        "status": "pending",
+        "final_output": null,
+        "approval_target": "inventory.update",
+        "resumable_state_present": true,
+        "side_effect_count": 0
+      }
+    }
+  ]
+}

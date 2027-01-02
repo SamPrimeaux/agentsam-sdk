@@ -17,6 +17,7 @@ import { PlatformNavigationSettings } from "./PlatformNavigationSettings";
 import { HooksManagementPage } from "./HooksManagementPage";
 import { OperationsControlPlanePage } from "@/components/operations/OperationsControlPlanePage";
 import { GitHubAppSettingsPage } from "./GitHubAppSettingsPage";
+import { AgentSamPlatformHome } from "../home/AgentSamPlatformHome";
 
 export function LocalStudioSettingsPage({
   unitId,
@@ -120,6 +121,7 @@ export function LocalStudioSettingsPage({
           replace: true,
         } as never);
       }}
+      renderViewIntro={(unit, view) => unit === "general" && view === "overview" && !embedded ? <AgentSamPlatformHome /> : null}
       renderCustomView={(unit, view) => {
         if (unit === "general" && view === "security") return <SecurityIdentitySettings />;
         if (unit === "keys" && view === "services") return <SettingsKeysPage view={view} host={settingsHost} />;

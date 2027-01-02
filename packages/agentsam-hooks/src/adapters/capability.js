@@ -1,5 +1,5 @@
 import { ensureHookRuntime } from '../runtime.js';
-import { resolveHookPermission } from '../policy.js';
+import { resolveHookPermission, canRetryHookOperation } from '../policy.js';
 
 const HOOKED_CAPABILITY_ADAPTER = Symbol.for('agentsam.hooks.capability-adapter');
 
@@ -43,7 +43,8 @@ export function createHookedCapabilityAdapter(baseAdapter, options = {}) {
       });
       const args = pre.input.tool_args;
       const hookContext = pre.output.additional_context;
-      let retriesRemaining = maxRetries;
+      let retryBudget = maxRetries;
+      let retriesUsed = 0;
 
       let value;
       while (true) {
@@ -54,6 +55,8 @@ export function createHookedCapabilityAdapter(baseAdapter, options = {}) {
           });
           break;
         } catch (error) {
+          // Pending review is a control boundary, not a failed attempt.
+          if (error?.approval?.status === 'pending') throw error;
           const failed = await hooks.dispatch('post_tool_use_failure', {
             tool_name: toolName,
             tool_args: args,
@@ -69,9 +72,9 @@ export function createHookedCapabilityAdapter(baseAdapter, options = {}) {
             cwd: cwd || context.cwd,
           }, invocation, { cwd: cwd || context.cwd });
           const handling = occurred.output.error_handling;
-          const requestedRetries = Math.min(Number(occurred.output.retry_count || 1), maxRetries);
-          if (handling === 'retry' && retriesRemaining > 0 && requestedRetries > 0) {
-            retriesRemaining -= 1;
+          retryBudget = Math.min(retryBudget, occurred.output.retry_count ?? 1);
+          if (handling === 'retry' && canRetryHookOperation(error) && retriesUsed < retryBudget) {
+            retriesUsed += 1;
             continue;
           }
           if (handling === 'skip') {

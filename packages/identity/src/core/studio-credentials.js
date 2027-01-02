@@ -241,14 +241,18 @@ export async function mintStudioCredential(env, input = {}) {
   const prefix = `${secret.slice(0, 10)}…`;
   const id = idFor(idPrefix);
   const now = Math.floor(Date.now() / 1000);
-  // null/undefined/0 = never expire — Number(null)===0 must not become expires_at_unix=0
+  // Only explicit legacy never-expire values are accepted. A malformed or past
+  // timestamp must never silently create a permanent credential.
   const rawExp = input.expiresAtUnix;
-  const expiresAt =
-    rawExp == null || rawExp === ''
-      ? null
-      : Number.isFinite(Number(rawExp)) && Number(rawExp) > 0
-        ? Math.floor(Number(rawExp))
-        : null;
+  let expiresAt = null;
+  if (rawExp != null && rawExp !== '' && rawExp !== 0 && rawExp !== '0') {
+    if ((typeof rawExp !== 'number' && typeof rawExp !== 'string') ||
+        (typeof rawExp === 'string' && !/^\d+$/.test(rawExp)) ||
+        !Number.isSafeInteger(Number(rawExp)) || Number(rawExp) <= now) {
+      throw new Error('credential_expiry_invalid');
+    }
+    expiresAt = Number(rawExp);
+  }
 
   const parentCredentialId = trim(input.parentCredentialId) || null;
   const delegationMaxTtl = input.delegationMaxTtlSeconds == null ? null : Math.floor(Number(input.delegationMaxTtlSeconds));

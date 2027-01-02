@@ -168,3 +168,18 @@ test('concurrent creator cannot overwrite the winning ciphertext', async () => {
   assert.equal(results[0].credentialId,results[1].credentialId);
   assert.equal(results.filter(x=>x.reused).length,1);
 });
+
+test('scoped resolution denies missing, empty, malformed and differently scoped grants before decrypting', async () => {
+  const masterKey = mintVaultMasterKeyV1();
+  const row = await rowFor({ accountId: 'acct_a', id: 'usec_scope', name: 'token', value: 'test_secret', masterKey });
+  const db = makeDb([row]);
+  const input = { env: { VAULT_MASTER_KEY: masterKey }, db, accountId: 'acct_a', provider: 'completeful', credentialId: row.id, scope: 'read' };
+  for (const invalid of [null, '[]', '{}', '"read"', '[1]', '[', '["write"]', '["read",null]']) {
+    row.scopes_json = invalid;
+    await assert.rejects(() => resolveAccountCredential(input), /credential_scope_not_granted/);
+  }
+  assert.equal(db.audits.length, 0);
+  row.scopes_json = '["read"]';
+  assert.equal((await resolveAccountCredential(input)).value, 'test_secret');
+  await assert.rejects(() => resolveAccountCredential({...input, connectionId: 'other'}), /credential_selector_conflict/);
+});

@@ -938,7 +938,8 @@ export const localStudioSettingsHost: SettingsHost = {
   },
   async listCredentials() {
     const result = await settingsRequest<{ok:boolean;credentials?:any[]}>("/api/vault/credentials");
-    return (result.credentials || []).map(mapSettingsCredential);
+    if (!result.ok || !Array.isArray(result.credentials)) throw new Error("Credential inventory unavailable");
+    return result.credentials.map(mapSettingsCredential);
   },
   async listPermissionOptions() {
     const result = await settingsRequest<{ok:boolean;capabilities?:any[]}>("/api/vault/credentials/capabilities");

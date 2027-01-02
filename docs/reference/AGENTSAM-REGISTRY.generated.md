@@ -54,7 +54,7 @@ Manifest status: 59 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam document` | work | Inspect and extract PDFs locally with page-level evidence |
 | `agentsam engine` | runtime | Discover, audit, benchmark, and govern local AI engines |
 | `agentsam env` | start | Provider profile / shell loader helpers |
-| `agentsam eval` | runtime | Context fixtures and live eval telemetry |
+| `agentsam eval` | runtime | Context fixtures, trace grading and workflow evaluation |
 | `agentsam exec` | work | Run one AgentSam turn noninteractively with scoped capabilities and permissions |
 | `agentsam explain` | start | Explain a runtime or package from the offline catalog |
 | `agentsam geaux` | work | Open the engineering companion or run a bounded engineering task |

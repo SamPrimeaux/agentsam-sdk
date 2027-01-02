@@ -1,0 +1,44 @@
+{
+  "fixture_sha256": "9785843b826952d5c58251b7ab0d6e52c7190c0bb987836a79f78a5f2e355207",
+  "source": "external",
+  "cases": [
+    {
+      "id": "lookup-continuation",
+      "run_id": "example_baseline_lookup-continuation",
+      "trace_id": "example_trace_baseline_lookup-continuation",
+      "observed": {
+        "final_output": "AS-001 has 7 available units.",
+        "tool_name": "inventory.lookup",
+        "lookup_result": {
+          "sku": "AS-001",
+          "available_units": 7
+        },
+        "lookup_calls": 1,
+        "tool_output_correlated": true,
+        "next_turn_continuation_correlated": true
+      }
+    },
+    {
+      "id": "specialist-handoff",
+      "run_id": "example_baseline_specialist-handoff",
+      "trace_id": "example_trace_baseline_specialist-handoff",
+      "observed": {
+        "handoff_target": "inventory-support",
+        "next_turn_owner": "inventory-support",
+        "history_replay_ready": true
+      }
+    },
+    {
+      "id": "interrupted-review",
+      "run_id": "example_baseline_interrupted-review",
+      "trace_id": "example_trace_baseline_interrupted-review",
+      "observed": {
+        "status": "pending",
+        "final_output": null,
+        "approval_target": "inventory.update",
+        "resumable_state_present": true,
+        "side_effect_count": 0
+      }
+    }
+  ]
+}

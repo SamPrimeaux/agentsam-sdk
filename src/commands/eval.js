@@ -1,4 +1,10 @@
+import fs from 'node:fs';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import {
+  evaluateAgentReplay,
+  compareAgentReplay,
+  gradeAgentEvidence,
+  buildEvaluationWorkflowInput,
   evaluateContextFixture,
   finishLiveEvalRun,
   getLiveEvalStatus,
@@ -18,6 +24,7 @@ function parse(argv) {
     subcommand,
     action,
     fixture: '',
+    evidence: '',
     strategy: 'all',
     model: '',
     provider: '',
@@ -31,6 +38,8 @@ function parse(argv) {
     user: '',
     database: '',
     endpoint: '',
+    baseline: '',
+    candidate: '',
     force: false,
     remote: false,
     json: false,
@@ -42,6 +51,7 @@ function parse(argv) {
   for (let i = startIndex; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--fixture') out.fixture = argv[++i] || '';
+    else if (arg === '--evidence') out.evidence = argv[++i] || '';
     else if (arg === '--strategy') out.strategy = argv[++i] || 'all';
     else if (arg === '--model') out.model = argv[++i] || '';
     else if (arg === '--provider') out.provider = argv[++i] || '';
@@ -55,12 +65,14 @@ function parse(argv) {
     else if (arg === '--user') out.user = argv[++i] || '';
     else if (arg === '--database' || arg === '--db') out.database = argv[++i] || '';
     else if (arg === '--endpoint') out.endpoint = argv[++i] || '';
+    else if (arg === '--baseline') out.baseline = argv[++i] || '';
+    else if (arg === '--candidate') out.candidate = argv[++i] || '';
     else if (arg === '--force') out.force = true;
     else if (arg === '--remote') out.remote = true;
     else if (arg === '--json') out.json = true;
     else if (arg === '--list') out.list = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
-    else throw new Error(`unknown eval option: ${arg}`);
+    else throw usageError(`unknown eval option: ${arg}`, { command: 'agentsam eval' });
   }
   return out;
 }
@@ -117,6 +129,10 @@ export async function runEval(argv = [], options = {}) {
   if (args.help || (!args.subcommand && !argv.length)) {
     write('agentsam eval context --fixture <name> [--strategy bounded|discovery|compact|all] [--model gpt-6-astra] [--json]\n');
     write('agentsam eval live <start|status|finish> [options]\n');
+    write('agentsam eval replay [--case <id>] [--json]\n');
+    write('agentsam eval grade --fixture <suite.json> --evidence <observations.json> [--json]\n');
+    write('agentsam eval workflow-input --fixture <suite.json> --baseline <report.json> --candidate <report.json> [--json]\n');
+    write('agentsam eval compare --baseline <report.json> --candidate <report.json> [--json]\n');
     return null;
   }
 
@@ -236,7 +252,36 @@ export async function runEval(argv = [], options = {}) {
       return result;
     }
 
-    throw new Error(`unknown live eval action: ${action}`);
+    throw usageError(`unknown live eval action: ${action}`, { command: 'agentsam eval' });
+  }
+
+  if (args.subcommand === 'replay') {
+    const report = await evaluateAgentReplay({ caseId: args.case });
+    write(args.json ? JSON.stringify(report, null, 2) + '\n' : report.cases.map(row => (row.passed ? 'PASS ' : 'FAIL ') + row.id + (row.passed ? '' : ': ' + row.checks.filter(check => !check.passed).map(check => check.step).join(', '))).join('\n') + '\n');
+    return report;
+  }
+
+  if (args.subcommand === 'grade' || args.subcommand === 'workflow-input') {
+    if (!args.fixture) throw usageError('evaluation requires --fixture pointing to the saved suite', { command: 'agentsam eval' });
+    const fixture = fs.readFileSync(args.fixture);
+    const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+    let report;
+    if (args.subcommand === 'grade') {
+      if (!args.evidence) throw usageError('grade requires --evidence', { command: 'agentsam eval' });
+      report = gradeAgentEvidence(fixture, read(args.evidence));
+    } else {
+      if (!args.baseline || !args.candidate) throw usageError('workflow-input requires --baseline and --candidate', { command: 'agentsam eval' });
+      report = buildEvaluationWorkflowInput(fixture, read(args.baseline), read(args.candidate));
+    }
+    write(JSON.stringify(report, null, 2) + '\n');
+    return report;
+  }
+
+  if (args.subcommand === 'compare') {
+    if (!args.baseline || !args.candidate) throw usageError('compare requires --baseline and --candidate', { command: 'agentsam eval' });
+    const report = compareAgentReplay(JSON.parse(fs.readFileSync(args.baseline, 'utf8')), JSON.parse(fs.readFileSync(args.candidate, 'utf8')));
+    write(args.json ? JSON.stringify(report, null, 2) + '\n' : [report.passed ? 'PASS' : 'FAIL', ...report.changes.map(row => row.change + ' ' + row.case + ' / ' + row.step)].join('\n') + '\n');
+    return report;
   }
 
   if (args.subcommand === 'context') {
@@ -254,5 +299,5 @@ export async function runEval(argv = [], options = {}) {
     return report;
   }
 
-  throw new Error(`unknown eval subcommand: ${args.subcommand}`);
+  throw usageError(`unknown eval subcommand: ${args.subcommand}`, { command: 'agentsam eval' });
 }

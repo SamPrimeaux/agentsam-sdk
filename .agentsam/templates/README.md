@@ -12,6 +12,7 @@ These are editable starter files, not active runtime configuration. The SDK does
 | `rules/project-rules.md.template` | Repository-root `.agentsamrules` | Supported project-guidance file today |
 | `rules/rule.md.template` | Future `.agentsam/rules/<id>.md` | Proposed scoped format; not loaded yet |
 | `hooks.json.template` | `.agentsam/hooks.json` | Supported hook config; this template is intentionally inert |
+| `../../templates/workflows/agent-trace-evaluation.json` | Account workflow draft via `agentsam workflows create --template agent-trace-evaluation` | Supported Canvas review graph; caller grades saved fixtures |
 | `subagents/profile.json.template` | Local Studio Settings → Agents | Matches the current profile API payload; no local directory loader |
 
 ## Important distinctions

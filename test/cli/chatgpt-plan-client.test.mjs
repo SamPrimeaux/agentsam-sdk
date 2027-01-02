@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createChatGPTPlanClient, createChatGPTPlanAuthorizeUrl, validateChatGPTPlanCallback, validatedResponseEvents } from '../../src/lib/chatgpt-plan-client.js';
+import { createChatGPTPlanClient, createChatGPTPlanAuthorizeUrl, validateChatGPTPlanCallback, validatedResponseEvents } from '../../src/providers/chatgpt-plan-client.js';
 const pending={redirectUri:'http://127.0.0.1:12345/auth/callback',state:'opaque-state'};
 const hostId='urn:uuid:9d4ef1c9-1a6c-4bfc-aad1-964786403000';
 test('local plan lane is not available in managed or unapproved runtimes',()=>{

@@ -151,7 +151,19 @@
     "./schemas/agentsam.hook.v1.schema.json": "./schemas/agentsam.hook.v1.schema.json",
     "./schemas/agentsam.hook.output.v1.schema.json": "./schemas/agentsam.hook.output.v1.schema.json",
     "./schemas/agentsam.hook.receipt.v1.schema.json": "./schemas/agentsam.hook.receipt.v1.schema.json",
-    "./schemas/agentsam.hooks.config.v1.schema.json": "./schemas/agentsam.hooks.config.v1.schema.json"
+    "./schemas/agentsam.hooks.config.v1.schema.json": "./schemas/agentsam.hooks.config.v1.schema.json",
+    "./runtime-vocabulary": {
+      "types": "./dist/runtime-vocabulary.d.ts",
+      "import": "./dist/runtime-vocabulary.js"
+    },
+    "./agent-environments": {
+      "types": "./dist/agent-environments.d.ts",
+      "import": "./dist/agent-environments.js"
+    },
+    "./managed-agents": {
+      "types": "./dist/managed-agents.d.ts",
+      "import": "./dist/managed-agents.js"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

@@ -642,7 +642,8 @@ if (command === 'ast') {
   }
 } else if (command === 'eval') {
   try {
-    await runEval(rest);
+    const result = await runEval(rest);
+    if (['replay', 'compare', 'grade', 'workflow-input'].includes(rest[0]) && result?.passed === false) process.exitCode = 1;
   } catch (e) {
     reportCliError(e);
     process.exit(1);

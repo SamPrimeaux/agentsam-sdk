@@ -917,10 +917,15 @@
     {
       "id": "eval",
       "aliases": [],
-      "summary": "Context fixtures and live eval telemetry",
+      "summary": "Context fixtures, trace grading and workflow evaluation",
       "topic": "runtime",
       "usage": [
-        "agentsam eval"
+        "agentsam eval context --fixture NAME [--json]",
+        "agentsam eval replay [--case ID] [--json]",
+        "agentsam eval compare --baseline BEFORE.json --candidate AFTER.json [--json]",
+        "agentsam eval grade --fixture SUITE.json --evidence OBSERVATIONS.json [--json]",
+        "agentsam eval workflow-input --fixture SUITE.json --baseline BEFORE.json --candidate AFTER.json [--json]",
+        "agentsam eval live <start|status|finish> [options]"
       ],
       "operation": null
     },
@@ -1060,7 +1065,7 @@
         "agentsam workflows list [--all]",
         "agentsam workflows review <name>",
         "agentsam workflows runs [name]",
-        "agentsam workflows create <name>",
+        "agentsam workflows create <name> [--from FILE | --template agent-trace-evaluation]",
         "agentsam workflows edit <name>",
         "agentsam workflows local list",
         "agentsam workflows local review <distribution-name>",
