@@ -31,6 +31,20 @@ test('repeated instance rows preserve all distinct routes and never merge differ
   assert.equal(records[0].connections.find(c => c.connectionId === 'conn_old').isActive, false);
 });
 
+test('grouping compatibility rows preserves the authoritative server device rollup', () => {
+  const paired = { ...connection, isActive: false, endpointUrl: null, health: 'unreachable', connectionStatus: { code: 'paired_local_only', label: 'Paired · local only' } };
+  const failed = { ...connection, connectionId: 'conn_remote', runtimeAdapter: 'execos_legacy', isDefault: false, health: 'degraded', connectionStatus: { code: 'probe_failed', label: 'Connection check failed' } };
+  const rollup = { bestConnectionId: failed.connectionId, deviceStatus: failed.connectionStatus };
+  const records = groupSettingsMachines([
+    { ...machine, ...paired, ...rollup, connections: [paired] },
+    { ...machine, ...failed, ...rollup, connections: [failed] },
+  ]);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].connections.length, 2);
+  assert.equal(records[0].bestConnectionId, failed.connectionId);
+  assert.equal(records[0].deviceStatus.code, 'probe_failed');
+});
+
 test('signed-in devices are named by what they are', () => {
   const session = { id: 's', type: 'browser', provider: 'google', createdAt: null, lastActiveAt: null, expiresAt: null, current: false };
   assert.equal(connectedDeviceName({ ...session, device: 'iPhone', browser: 'Safari' }), 'Safari on iPhone');

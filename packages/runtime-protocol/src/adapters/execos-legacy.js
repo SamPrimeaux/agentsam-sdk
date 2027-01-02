@@ -2,7 +2,7 @@
  * execos_legacy adapter: POST {base_url}/run with X-ExecOS-Key, body { command, cwd }.
  * ExecOS already runs commands through a shell, so no wrapping.
  */
-import { invalidExecResult, runtimeResponseError } from '../result.js';
+import { invalidExecResult, isExecFailureReceipt, runtimeResponseError } from '../result.js';
 import { EXECUTION_TIMEOUTS } from '../timeouts.js';
 
 export const ADAPTER_ID = 'execos_legacy';
@@ -61,7 +61,7 @@ export function buildRequest(connection, job) {
 }
 
 export function parseResponse(res, data) {
-  if (!res.ok || data?.ok === false) {
+  if (!res.ok || (data?.ok === false && !isExecFailureReceipt(data))) {
     return runtimeResponseError(res, data, 'execos');
   }
   const invalid = invalidExecResult(data);

@@ -976,7 +976,7 @@ test('Check connection on an ExecOS machine runs a real command and records heal
 });
 
 test('registered Superbash requires an explicit connection and retains failed script output without fabricating success', async () => {
-  const state = makeEnv({ fetchImpl: async () => Response.json({ exit_code: 7, stdout: 'partial', stderr: 'failed', duration_ms: 12 }) });
+  const state = makeEnv({ fetchImpl: async () => Response.json({ ok: false, exit_code: 7, stdout: 'partial', stderr: 'failed', timed_out: false, duration_ms: 12 }) });
   const handlers = createTerminalRuntimeHandlers(state.env);
   const tool = { tool_key: 'agentsam.sam.superbash', handler_config: { script_mode: 'superbash', connection_selection: 'explicit', operation: 'terminal.execute' } };
   const args = { connection_id: connection.id, cwd: '/tmp', script: 'exit 7', timeout_ms: 1000 };
@@ -985,6 +985,8 @@ test('registered Superbash requires an explicit connection and retains failed sc
   assert.equal(run.status, 'failed');
   assert.equal(run.exit_code, 7);
   assert.equal(run.output_available, true);
+  assert.equal(run.stdout, 'partial');
+  assert.equal(run.stderr, 'failed');
   assert.match(run.script_sha256, /^[a-f0-9]{64}$/);
   assert.equal(state.jobs.get(run.job_id).status, 'failed');
   assert.equal(state.jobs.get(run.job_id).exit_code, 7);

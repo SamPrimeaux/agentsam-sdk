@@ -241,7 +241,8 @@ export function deriveMachineConnectionStatus(connection, { instanceStatus = nul
   };
 }
 const STATUS_RANK = {
-  verified_online: 0, paired_not_verified: 1, paired_local_only: 2, probe_failed: 3,
+  // An active remote route with a failed probe must not be hidden by an inactive pairing-only route.
+  verified_online: 0, paired_not_verified: 1, probe_failed: 2, paired_local_only: 3,
   disabled: 4, waiting_for_pairing: 5, credential_expired: 6, not_paired: 7,
   revoked: 8, transport_retired: 9,
 };

@@ -543,6 +543,27 @@ test('device rollup is the best connection and credential counts are expiry-awar
   assert.ok(await authenticateMachine(env, paired.credential));
 });
 
+test('device rollup exposes a failed active route instead of hiding it behind pairing-only enrollment', async () => {
+  const { sqlite, env } = fixture();
+  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'VM' });
+  await redeemMachineEnrollment(env, { code: host.code, hostname: 'vm', platform: 'linux', arch: 'x86_64' });
+  const now = Math.floor(Date.now() / 1000);
+  // The original enrollment is paired but cannot be reached remotely.
+  sqlite.prepare(`UPDATE terminal_connections SET transport='pairing', endpoint_url=NULL, is_active=0 WHERE id=?`).run(host.connectionId);
+  sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,endpoint_url,auth_mode,is_default,is_active,priority,health_status,health_checked_at,provider_metadata_json)
+    VALUES ('conn_active_failed','acct-a',?,'Remote','execos_legacy','direct_https','https://vm.example.com','platform_bridge',0,1,90,'degraded',?,'{"execution_lane":"remote"}')`).run(host.instanceId, now);
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.connections.length, 2);
+  assert.equal(machine.connections.find(c => c.connectionId === host.connectionId).connectionStatus.code, 'paired_local_only');
+  assert.equal(machine.bestConnectionId, 'conn_active_failed');
+  assert.equal(machine.deviceStatus.code, 'probe_failed');
+  // A paired-local machine remains valid when there is no active remote route.
+  sqlite.prepare(`UPDATE terminal_connections SET is_active=0 WHERE id='conn_active_failed'`).run();
+  const [localOnly] = await listMachines(env, 'acct-a');
+  assert.equal(localOnly.bestConnectionId, host.connectionId);
+  assert.equal(localOnly.deviceStatus.code, 'paired_local_only');
+});
+
 test('owner-confirmed merge repoints connections, sessions, tokens and instance-bound credentials; pairing survives', async () => {
   const { sqlite, env } = fixture();
   sqlite.exec(readFileSync(new URL('../migrations/1462_terminal_execution_tables_backfill.sql', import.meta.url), 'utf8'));

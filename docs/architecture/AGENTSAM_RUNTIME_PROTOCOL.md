@@ -134,6 +134,12 @@ ports.list|expose
 system.inspect
 ```
 
+### Execution receipts and device status
+
+A terminal process that exits nonzero or times out has still produced an execution receipt. Agentsamd and ExecOS adapters preserve the exit code, timeout flag, and available stdout/stderr even when the daemon describes the process as `ok: false`. A typed runtime error, non-success HTTP response, or missing exit/timeout evidence is not a completed failed-process receipt. The adapter does not retry or select another machine for an observed process failure. Superbash and workflow consumers determine script success from that receipt, rather than from transport success alone.
+
+Machine enrollment and remote reachability are separate facts. An active remote route whose probe failed outranks an inactive pairing-only route in the device status rollup; a machine with only a local pairing remains paired-local, not remotely verified. Compatibility clients that combine connection rows preserve the server's `bestConnectionId` and `deviceStatus` instead of re-ranking the device using the narrower route available for a connection check.
+
 ---
 
 ## Migration priority
