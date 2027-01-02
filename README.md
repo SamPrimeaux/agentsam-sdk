@@ -296,6 +296,34 @@ agentsam mcp doctor inneranimalmedia
 agentsam mcp remove inneranimalmedia --client cursor
 ```
 
+## Repeatable agent runtime evaluation
+
+Run the same saved lookup records, scripted provider responses, and grading
+checks before and after a runtime change. This is an offline runtime
+conformance gate, not a benchmark of live model quality.
+
+```sh
+agentsam eval replay --json > before.json
+# Make the change, then run from that revision.
+agentsam eval replay --json > after.json
+agentsam eval compare --baseline before.json --candidate after.json --json
+```
+
+Add `--case <id>` to isolate one failing case. Both replay and compare return
+a failing exit code when a check fails; compare rejects different fixtures or
+grading criteria and names each changed step. See
+[Agent turn results and continuation](docs/architecture/PROVIDER-TOOLS-AND-COMPACTION.md#agent-turn-results-and-continuation).
+
+For applications using AgentSam or external providers, grade recorded observations
+with `agentsam eval grade`, then produce bounded review input with `agentsam eval workflow-input`.
+Import the built-in account workflow template with:
+
+    agentsam workflows create "Agent trace and evaluation" --template agent-trace-evaluation
+
+See [the workflow template and examples](templates/workflows/README.md).
+The hosted workflow requires review of caller-graded results; it does not automatically
+ingest provider traces or independently attest to them.
+
 ## Live agent evaluation telemetry
 
 Capture real live agent receipts (MCP tool telemetry, git diff, gate verification,

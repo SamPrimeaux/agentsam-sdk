@@ -600,3 +600,44 @@ test('ACP workflow timeout schemas accept and enforce finite numeric bounds', ()
   assert.equal(supportedSchema({ type: 'number', exclusiveMinimum: 1 }), false);
   assert.equal(matchesSchema(-0.5, { type: 'number', minimum: -0.5, maximum: 0.5 }), true);
 });
+
+test('agent trace evaluation template validates, routes both verdicts and requires durable review', async t => {
+  const template = JSON.parse(readFileSync(new URL('../../../../templates/workflows/agent-trace-evaluation.json', import.meta.url), 'utf8'));
+  for (const { passed, decision, expectedStatus } of [
+    { passed: true, decision: 'approved', expectedStatus: 'completed' },
+    { passed: false, decision: 'approved', expectedStatus: 'completed' },
+    { passed: true, decision: 'rejected', expectedStatus: 'cancelled' },
+  ]) {
+    const { DB, id, invoke, instances, env } = fixture(t);
+    const graph = { ...template, id, revision: 0 };
+    const summary = { source:'openai', mode:'application-observations', report_sha256:'a'.repeat(64), passed:true, cases:[{id:'lookup',failed_checks:[]}] };
+    const input = { suite:'fixture',fixture_sha256:'b'.repeat(64),passed,baseline:summary,
+      candidate:{...summary,passed,cases:[{id:'lookup',failed_checks:passed?[]:['tool_count']}]},
+      changes:passed?[]:[{case:'lookup',step:'tool_count',change:'regression'}] };
+    assert(supportedSchema(graph.inputSchema));
+    assert(matchesSchema(input,graph.inputSchema));
+    assert(!matchesSchema({...input,raw_trace:'private'},graph.inputSchema));
+    assert.equal((await invoke('', 'PUT', graph)).status, 200);
+    const analyzed = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
+    assert.equal(analyzed.runnable,true,JSON.stringify(analyzed.errors));
+    assert.equal((await invoke('/'+id+'/publish','POST',{revision:1})).status,200);
+    assert.equal((await invoke('/'+id+'/start','POST',{input:{...input,passed:'true'}},{key:'invalid-input'})).status,400);
+    const started = await (await invoke('/'+id+'/start','POST',{input},{key:'evaluation-review'})).json();
+    const runId = started.run.id;
+    await executeCanvasWorkflow(env,instances.get(runId).params,{
+      do:async (...args)=>args.at(-1)(),
+      waitForEvent:async ()=>{
+        const record=await DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(runId).first();
+        const pending=JSON.parse(record.metadata_json).pendingApproval;
+        assert.equal(pending.nodeKey,passed?'review_pass':'review_failure');
+        const response=await invoke('/'+id+'/runs/'+runId+'/approvals/'+pending.id,'POST',{decision,note:'Evidence reviewed'});
+        assert.equal(response.status,200);
+        return {payload:{approvalId:pending.id,decision,actorId:'user_a',accountId:'acct_a',decidedAt:Date.now()}};
+      },
+    },loadAccountWorkflow);
+    const result=await (await invoke('/'+id+'/runs/'+runId,'GET')).json();
+    assert.equal(result.run.status,expectedStatus);
+    if(decision==='approved') assert.deepEqual(result.run.output,input);
+    else assert.equal(result.run.output.status,'rejected');
+  }
+});

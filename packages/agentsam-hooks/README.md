@@ -77,6 +77,26 @@ Handlers receive one canonical envelope:
 
 Canonical wire fields use `snake_case`. JavaScript hook outputs also accept the common camel-case spellings, but command/HTTP integrations should emit the canonical form.
 
+## Retry, approval and lifecycle evidence
+
+A pending approval is a control outcome and is propagated without retrying
+or converting it into a tool result. Retry requests are limited by both host
+`maxRetries` and the smallest retry count requested during the operation.
+Zero means no retries. Explicit non-recoverable errors or reported applied,
+partially applied, or unknown side effects are not retried. Executors still
+own idempotency and must report side-effect state for unsafe operations.
+A completed tool/model call is not replayed if a post-hook fails.
+
+A subagent stop observer is called once for the actual completion or failure
+of its work. An observer failure can still propagate according to its own
+failure mode, but does not fabricate a second failed-work event.
+
+The SDK turn result's `hook_receipts` includes dispatched prompt, model, tool,
+and stop hook receipts in execution order for that turn, including bounded
+stop-triggered continuation. The original configured receipt observer is
+preserved. For aborted dispatches, use the runtime observer for failed
+receipts; no completed turn result is promised.
+
 ## Finish notices
 
 `agentsam.rules.v1` holds one kind of rule: an `agent_stop` rule with the `notify` effect. When an agent stops with uncommitted changes or a branch that is not merged to main, the owner gets a `user_notification` naming what is unfinished. A notice never blocks, denies or asks, and tools are never gated: agents keep full read/write, shell and database access.

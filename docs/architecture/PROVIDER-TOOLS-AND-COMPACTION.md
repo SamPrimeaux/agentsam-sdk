@@ -53,6 +53,51 @@ explicitly declares compaction and a canonical policy threshold. The same
 sends only new input; standalone compaction clears the old ID and uses the exact
 returned window. Server-side usage is accounted from the normal response.
 
+## Agent turn results and continuation
+
+Use the smallest result surface required by your application. AgentSam uses its
+own existing provider-neutral field names; the following equivalents are
+conceptual rather than a promise of identical OpenAI SDK APIs.
+
+| Application need | Existing AgentSam authority |
+| --- | --- |
+| Completed answer (`finalOutput` concept) | `runAgentSamTurn().output_text` |
+| Provider-managed chaining (`lastResponseId` concept) | `result.continuation.previous_response_id` and `result.provider_state`; pass the latter as `previousProviderState` with only new input |
+| Local history | Application-owned messages or the existing ProjectSession; the turn runner does not return a general replay-ready `history` list |
+| Specialist ownership (`lastAgent` concept) | Explicit orchestrator ownership; child-agent adapters are bounded tools, not an implicit handoff of future turns |
+| Pending approvals / resumable state | The host's existing approval queue and run/resume authority (`agentsam.run.v1`, `AgentApprovalV1`); pending approval errors propagate out of the turn runner |
+| Trace-level evidence | `tool_receipts`, ordered `hook_receipts` when hooks are enabled, streamed events, `run_budget`, and usage/cost snapshots |
+
+For a provider-backed next turn, do not replay the full old transcript and also
+pass a previous-response ID. Choose one continuation strategy. Never store raw
+provider state in generic telemetry; follow the
+[storage contract](STORAGE.md). The local runner does not yet expose a
+cross-provider serializable interruption snapshot or a universal handoff
+result. Do not manufacture those fields, treat pending review as a completed
+answer, or resume a side-effecting tool by blindly replaying its call.
+
+### Regressions and repeatable grading
+
+`agentsam eval replay --json` executes the real local turn runner and hook
+adapters with a scripted provider and immutable synthetic inventory records.
+The fixture lives in `src/eval/fixtures/agent-replay.json` and is hashed in each
+report. A comparison requires the same case set, fixture digest, and expected
+checks. Stable check names expose the exact changed stage instead of grading
+only final text. Existing `eval context` remains a context-budget evaluation;
+`eval live` remains live-run telemetry.
+
+The seven cases cover saved lookup and call-ID correlation, next-turn response-ID
+reuse, pending approval (without automatic retries), strict zero and one-retry
+limits, non-recoverable error handling, subagent stop lifecycle, and protection of
+host-owned provider request fields. Extend the fixture plus scenario executor
+when adding another workflow. For cross-language lifecycle assertions, the JS
+and Rust hooks tests read the same `runtime-conformance.json` records under the
+Rust crate's tests/fixtures directory.
+
+These tests prove deterministic execution behavior, not live provider responses,
+durable approval resumption, actual specialist transfers, or model quality.
+Use authorized live integration tests for those claims.
+
 Sources checked during implementation:
 - https://developers.openai.com/api/docs/guides/function-calling
 - https://ai.google.dev/api/generate-content#FunctionDeclaration

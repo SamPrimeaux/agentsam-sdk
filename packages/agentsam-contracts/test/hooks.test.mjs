@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import Ajv2020 from 'ajv/dist/2020.js';
 import * as contracts from '../dist/index.js';
 
 const readJson = async url => JSON.parse(await readFile(url, 'utf8'));
@@ -33,6 +34,7 @@ test('contracts own both domain hooks and lifecycle runtime hook vocabulary', as
   assert.deepEqual(output.properties.permission_decision.enum, contracts.AGENT_HOOK_RUNTIME_PERMISSION_DECISIONS);
   assert.deepEqual(output.properties.error_handling.enum, contracts.AGENT_HOOK_RUNTIME_ERROR_HANDLING_DECISIONS);
   assert.deepEqual(runtimeReceipt.properties.status.enum, ['completed', 'failed']);
+  assert.deepEqual(runtimeReceipt.properties.hook.enum, contracts.AGENT_HOOK_RUNTIME_EVENTS);
   assert.deepEqual(definition.properties.actions.items.properties.type.enum, ['tool', 'workflow', 'event']);
   assert.deepEqual(executionReceipt.properties.status.enum, ['queued', 'running', 'completed', 'failed', 'cancelled']);
   assert.deepEqual(orchestration.properties.source.properties.kind.enum, ['webhook', 'tool', 'workflow', 'provider', 'system', 'user']);
@@ -53,4 +55,16 @@ test('package-owned hook and orchestration schemas exactly mirror public protoco
     const mirror = await readJson(new URL(mirrorPath, import.meta.url));
     assert.deepEqual(mirror, canonical, `protocol mirror drift: ${mirrorPath}`);
   }
+});
+
+test('runtime receipt validates every registered lifecycle event and rejects unknown ones', async () => {
+  const schema = await readJson(new URL('../schemas/agentsam.hook.receipt.v1.schema.json', import.meta.url));
+  const validate = new Ajv2020({ strict: false }).compile(schema);
+  const receipt = { schema: 'agentsam.hook.receipt.v1', hook_id: 'fixture', status: 'completed',
+    started_at: 1, completed_at: 2, duration_ms: 1, input_keys: [], output_keys: [],
+    invocation: { run_id: 'fixture-run' } };
+  for (const hook of contracts.AGENT_HOOK_RUNTIME_EVENTS) {
+    assert.equal(validate({ ...receipt, hook }), true, hook + ': ' + JSON.stringify(validate.errors));
+  }
+  assert.equal(validate({ ...receipt, hook: 'unknown_event' }), false);
 });

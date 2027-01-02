@@ -124,6 +124,24 @@ impl Output {
         if let Some(decision) = &self.decision {
             if event != "agent_stop" || !["allow", "block"].contains(&decision.as_str()) { return Err(HookError::new(format!("invalid_stop_decision:{decision}"))); }
         }
+        if self.modified_args.is_some() && event != "pre_tool_use" {
+            return Err(HookError::new(format!("modified_args_not_supported:{event}")));
+        }
+        if self.modified_request.is_some() && event != "pre_model_use" {
+            return Err(HookError::new(format!("modified_request_not_supported:{event}")));
+        }
+        if self.modified_result.is_some() && !["post_tool_use", "post_model_use"].contains(&event) {
+            return Err(HookError::new(format!("modified_result_not_supported:{event}")));
+        }
+        if self.modified_prompt.is_some() && event != "user_prompt_submitted" {
+            return Err(HookError::new(format!("modified_prompt_not_supported:{event}")));
+        }
+        if self.modified_transformed_prompt.is_some() && event != "user_prompt_transformed" {
+            return Err(HookError::new(format!("modified_transformed_prompt_not_supported:{event}")));
+        }
+        if !self.cleanup_actions.is_empty() && event != "session_end" {
+            return Err(HookError::new("cleanup_actions_must_be_session_end_string_array"));
+        }
         if self.modified_config.is_some() && event != "session_start" {
             return Err(HookError::new(format!("modified_config_not_supported:{event}")));
         }
@@ -160,6 +178,8 @@ pub struct Receipt {
     pub schema: String,
     pub hook_id: String,
     pub hook: String,
+    #[serde(default)]
+    pub invocation: Invocation,
     pub status: String,
     pub started_at: u64,
     pub completed_at: u64,
@@ -194,6 +214,12 @@ impl Runtime {
         if definition.failure_mode.is_none() {
             definition.failure_mode = Some(if ["pre_tool_use", "pre_model_use"].contains(&event) { "closed" } else { "open" }.into());
         }
+        if !["open", "closed", "error"].contains(&definition.failure_mode.as_deref().unwrap_or("")) {
+            return Err(HookError::new("invalid_hook_failure_mode"));
+        }
+        if definition.timeout.as_millis() < 1 || definition.timeout.as_millis() > 600_000 {
+            return Err(HookError::new("invalid_hook_timeout_ms"));
+        }
         let rows = self.hooks.entry(event.into()).or_default();
         if rows.iter().any(|row| row.id == definition.id) { return Err(HookError::new(format!("duplicate_hook_id:{}", definition.id))); }
         rows.push(definition); rows.sort_by(|a, b| a.priority.cmp(&b.priority).then(a.id.cmp(&b.id)));
@@ -208,12 +234,12 @@ impl Runtime {
             match (definition.handler)(&envelope).and_then(|output| { if let Some(value) = &output { value.validate(event)?; } Ok(output) }) {
                 Ok(output) => {
                     let output = output.unwrap_or_default(); apply(event, &mut working, &output); merge(&mut combined, &output, &mut contexts);
-                    let completed = now_ms(); receipts.push(receipt(definition, event, started, completed, "completed", &envelope.input, &output, None));
+                    let completed = now_ms(); receipts.push(receipt(definition, event, started, completed, "completed", &envelope, &output, None));
                     if (["pre_tool_use", "pre_model_use"].contains(&event) && matches!(output.permission_decision.as_deref(), Some("deny" | "ask"))) || (event == "agent_stop" && output.decision.as_deref() == Some("block")) { break; }
                 }
                 Err(error) => {
                     let completed = now_ms();
-                    let failed_receipt = receipt(definition, event, started, completed, "failed", &envelope.input, &Output::default(), Some(&error));
+                    let failed_receipt = receipt(definition, event, started, completed, "failed", &envelope, &Output::default(), Some(&error));
                     let mut failure = failed_receipt.error.clone().unwrap_or_else(|| Value::Object(Map::new()));
                     if let Some(object) = failure.as_object_mut() {
                         object.insert("hook_id".into(), definition.id.clone().into());
@@ -247,7 +273,8 @@ fn apply(event: &str, input: &mut Map<String, Value>, output: &Output) {
 }
 
 fn merge(target: &mut Output, update: &Output, contexts: &mut Vec<String>) {
-    if update.permission_decision.is_some() { target.permission_decision = update.permission_decision.clone(); target.permission_decision_reason = update.permission_decision_reason.clone(); }
+    if update.permission_decision.is_some() { target.permission_decision = update.permission_decision.clone(); }
+    if update.permission_decision_reason.is_some() { target.permission_decision_reason = update.permission_decision_reason.clone(); }
     if update.modified_args.is_some() { target.modified_args = update.modified_args.clone(); } if update.modified_request.is_some() { target.modified_request = update.modified_request.clone(); }
     if update.modified_result.is_some() { target.modified_result = update.modified_result.clone(); } if update.modified_prompt.is_some() { target.modified_prompt = update.modified_prompt.clone(); }
     if update.modified_transformed_prompt.is_some() { target.modified_transformed_prompt = update.modified_transformed_prompt.clone(); }
@@ -255,10 +282,14 @@ fn merge(target: &mut Output, update: &Output, contexts: &mut Vec<String>) {
         target.modified_config.get_or_insert_with(Map::new).extend(value.clone());
     }
     if let Some(value) = &update.additional_context { contexts.push(value.clone()); }
-    target.suppress_output = Some(target.suppress_output.unwrap_or(false) || update.suppress_output.unwrap_or(false));
-    if update.error_handling.is_some() { target.error_handling = update.error_handling.clone(); } target.retry_count = Some(target.retry_count.unwrap_or(0).max(update.retry_count.unwrap_or(0)));
-    if update.user_notification.is_some() { target.user_notification = update.user_notification.clone(); } if update.decision.is_some() { target.decision = update.decision.clone(); target.reason = update.reason.clone(); }
+    if let Some(value) = update.suppress_output { target.suppress_output = Some(target.suppress_output.unwrap_or(false) || value); }
+    if update.error_handling.is_some() { target.error_handling = update.error_handling.clone(); }
+    if let Some(value) = update.retry_count { target.retry_count = Some(target.retry_count.unwrap_or(0).max(value)); }
+    if update.user_notification.is_some() { target.user_notification = update.user_notification.clone(); }
+    if update.decision.is_some() { target.decision = update.decision.clone(); }
+    if update.reason.is_some() { target.reason = update.reason.clone(); }
     target.cleanup_actions.extend(update.cleanup_actions.clone()); if update.session_summary.is_some() { target.session_summary = update.session_summary.clone(); }
+    if !update.metadata.is_empty() { target.metadata = update.metadata.clone(); }
 }
 
 fn safe_hook_error(error: &HookError) -> String {
@@ -295,7 +326,7 @@ fn canonical_hook_failure(definition: &Definition, event: &str, error: &HookErro
         Some("error") if is_post => "no_replay",
         _ => "abort",
     };
-    let side_effect = if is_post { "confirmed_applied" } else { "not_started" };
+    let side_effect = if is_post { "confirmed_applied" } else if event == "post_tool_use_failure" { "unknown" } else { "not_started" };
     let adapter = ["http", "mcp", "lsp", "command"].iter().find(|name| reason.starts_with(&format!("hook_{name}_"))).copied();
     let protocol = adapter.map(|value| if value == "command" { PROTOCOL_SCHEMA } else { value });
     let transport = adapter.and_then(|value| if value == "command" { Some("process") } else { None });
@@ -316,11 +347,11 @@ fn canonical_hook_failure(definition: &Definition, event: &str, error: &HookErro
     (canonical, native)
 }
 
-fn receipt(definition: &Definition, event: &str, started: u64, completed: u64, status: &str, input: &Map<String, Value>, output: &Output, error: Option<&HookError>) -> Receipt {
-    let mut input_keys: Vec<_> = input.keys().cloned().collect(); input_keys.sort();
+fn receipt(definition: &Definition, event: &str, started: u64, completed: u64, status: &str, envelope: &Envelope, output: &Output, error: Option<&HookError>) -> Receipt {
+    let mut input_keys: Vec<_> = envelope.input.keys().cloned().collect(); input_keys.sort();
     let object = serde_json::to_value(output).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default(); let mut output_keys: Vec<_> = object.keys().cloned().collect(); output_keys.sort();
     let (error, native_evidence) = error.map(|value| canonical_hook_failure(definition, event, value)).map_or((None, None), |(canonical, native)| (Some(canonical), Some(native)));
-    Receipt { schema: RECEIPT_SCHEMA.into(), hook_id: definition.id.clone(), hook: event.into(), status: status.into(), started_at: started, completed_at: completed, duration_ms: completed.saturating_sub(started), input_keys, output_keys, error, native_evidence }
+    Receipt { schema: RECEIPT_SCHEMA.into(), hook_id: definition.id.clone(), hook: event.into(), invocation: envelope.invocation.clone(), status: status.into(), started_at: started, completed_at: completed, duration_ms: completed.saturating_sub(started), input_keys, output_keys, error, native_evidence }
 }
 
 mod command;

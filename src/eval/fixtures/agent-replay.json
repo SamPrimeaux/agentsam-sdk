@@ -1,0 +1,97 @@
+{
+  "id": "agent-runtime-v1",
+  "records": {
+    "lookup": {
+      "sku": "AS-001",
+      "available_units": 7
+    }
+  },
+  "cases": [
+    {
+      "id": "lookup-continuation",
+      "scenario": "lookup",
+      "prompt": "How many AS-001 units are available?",
+      "expected": {
+        "final_output": "AS-001 has 7 available units.",
+        "response_id": "resp_final",
+        "previous_response_id": "resp_lookup",
+        "next_turn_response_id": "resp_final",
+        "call_id": "call_inventory",
+        "lookup_calls": 1,
+        "lookup_result": {
+          "sku": "AS-001",
+          "available_units": 7
+        },
+        "hook_events": [
+          "pre_model_use",
+          "post_model_use",
+          "pre_tool_use",
+          "post_tool_use",
+          "pre_model_use",
+          "post_model_use",
+          "agent_stop"
+        ]
+      }
+    },
+    {
+      "id": "pending-approval",
+      "scenario": "pending",
+      "prompt": "Update AS-001.",
+      "expected": {
+        "status": "pending",
+        "attempts": 1,
+        "model_continuations": 0,
+        "approval_target": "inventory.update"
+      }
+    },
+    {
+      "id": "zero-retry",
+      "scenario": "retry",
+      "retry_count": 0,
+      "recoverable": true,
+      "expected": {
+        "attempts": 1,
+        "status": "failed"
+      }
+    },
+    {
+      "id": "bounded-retry",
+      "scenario": "retry",
+      "retry_count": 1,
+      "recoverable": true,
+      "expected": {
+        "attempts": 2,
+        "status": "failed"
+      }
+    },
+    {
+      "id": "nonrecoverable",
+      "scenario": "retry",
+      "retry_count": 3,
+      "recoverable": false,
+      "expected": {
+        "attempts": 1,
+        "status": "failed"
+      }
+    },
+    {
+      "id": "subagent-stop-error",
+      "scenario": "subagent",
+      "expected": {
+        "runs": 1,
+        "stop_statuses": [
+          "completed"
+        ],
+        "status": "failed"
+      }
+    },
+    {
+      "id": "provider-protected-fields",
+      "scenario": "provider",
+      "expected": {
+        "protected_field_injected": false,
+        "final_output": "lookup completed"
+      }
+    }
+  ]
+}

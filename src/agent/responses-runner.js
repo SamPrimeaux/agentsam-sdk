@@ -710,7 +710,18 @@ export async function runAgentSamTurn(options = {}) {
   const hookSource = options.hookRuntime || options.hooks;
   if (!hookSource) return runAgentSamTurnCore(options);
 
-  const hooks = ensureHookRuntime(hookSource);
+  const hookRuntime = ensureHookRuntime(hookSource);
+  const hookReceipts = [];
+  // Use a per-turn forwarding port, not a global observer: concurrent runs
+  // cannot mix receipts, and existing runtime observers remain intact.
+  const hooks = {
+    register: (...args) => hookRuntime.register(...args),
+    async dispatch(...args) {
+      const dispatched = await hookRuntime.dispatch(...args);
+      hookReceipts.push(...dispatched.receipts);
+      return dispatched;
+    },
+  };
   const cwd = path.resolve(options.cwd || process.cwd());
   const invocation = hookInvocation(options);
   const submitted = await hooks.dispatch('user_prompt_submitted', {
@@ -761,7 +772,6 @@ export async function runAgentSamTurn(options = {}) {
   const maxContinuations = Number.isInteger(options.maxHookContinuations)
     ? Math.max(0, Math.min(options.maxHookContinuations, 8))
     : 4;
-  const continuationReceipts = [];
   let current = instrumented;
   let result;
   let totalCost = 0;
@@ -789,7 +799,6 @@ export async function runAgentSamTurn(options = {}) {
       continuation_index: continuationIndex,
       run_budget: result.run_budget,
     }, invocation, { cwd });
-    continuationReceipts.push(...stopped.receipts);
     if (stopped.output.decision !== 'block') break;
     if (continuationIndex >= maxContinuations) throw new Error(`hook_continuation_limit_exceeded:${maxContinuations}`);
     const reason = clean(stopped.output.reason);
@@ -820,7 +829,7 @@ export async function runAgentSamTurn(options = {}) {
       hook_continuations: hookContinuations,
       max_hook_continuations: maxContinuations,
     }),
-    hook_receipts: Object.freeze([...submitted.receipts, ...transformed.receipts, ...continuationReceipts]),
+    hook_receipts: Object.freeze(hookReceipts),
   });
 }
 

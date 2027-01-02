@@ -1,0 +1,528 @@
+{
+  "displayName": "Agent trace and evaluation",
+  "workflowKey": "agent-trace-and-evaluation",
+  "description": "Review a saved-fixture baseline and candidate comparison from internal or external agents. Reported results are not independently attested; both branches require human review. No release or external side effect.",
+  "entryNodeKey": "classify",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "suite": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "fixture_sha256": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64
+      },
+      "passed": {
+        "type": "boolean"
+      },
+      "baseline": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "agentsam",
+              "openai",
+              "external"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline-scripted-provider",
+              "application-observations"
+            ]
+          },
+          "report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "run_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "trace_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "failed_checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "minItems": 0,
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "id",
+                "failed_checks"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "source",
+          "mode",
+          "report_sha256",
+          "passed",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "agentsam",
+              "openai",
+              "external"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline-scripted-provider",
+              "application-observations"
+            ]
+          },
+          "report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "run_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "trace_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "failed_checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "minItems": 0,
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "id",
+                "failed_checks"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "source",
+          "mode",
+          "report_sha256",
+          "passed",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "regression",
+                "fixed",
+                "changed"
+              ]
+            }
+          },
+          "required": [
+            "case",
+            "step",
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 0,
+        "maxItems": 200
+      }
+    },
+    "required": [
+      "suite",
+      "fixture_sha256",
+      "passed",
+      "baseline",
+      "candidate",
+      "changes"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "suite": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "fixture_sha256": {
+        "type": "string",
+        "minLength": 64,
+        "maxLength": 64
+      },
+      "passed": {
+        "type": "boolean"
+      },
+      "baseline": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "agentsam",
+              "openai",
+              "external"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline-scripted-provider",
+              "application-observations"
+            ]
+          },
+          "report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "run_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "trace_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "failed_checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "minItems": 0,
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "id",
+                "failed_checks"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "source",
+          "mode",
+          "report_sha256",
+          "passed",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "candidate": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "agentsam",
+              "openai",
+              "external"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "offline-scripted-provider",
+              "application-observations"
+            ]
+          },
+          "report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "run_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "trace_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "failed_checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "minItems": 0,
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "id",
+                "failed_checks"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "source",
+          "mode",
+          "report_sha256",
+          "passed",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "regression",
+                "fixed",
+                "changed"
+              ]
+            }
+          },
+          "required": [
+            "case",
+            "step",
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        "minItems": 0,
+        "maxItems": 200
+      }
+    },
+    "required": [
+      "suite",
+      "fixture_sha256",
+      "passed",
+      "baseline",
+      "candidate",
+      "changes"
+    ],
+    "additionalProperties": false
+  },
+  "metadata": {
+    "template": "agent-trace-and-evaluation",
+    "evidence_origin": "caller_graded",
+    "review_required": true
+  },
+  "nodes": [
+    {
+      "nodeKey": "classify",
+      "kind": "branch",
+      "title": "Classify reported comparison",
+      "description": "Route the caller-graded comparison; it is not a hosted grading decision.",
+      "ui": {
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      }
+    },
+    {
+      "nodeKey": "review_pass",
+      "kind": "approval",
+      "title": "Review reported pass",
+      "config": {
+        "action_summary": "Verify the baseline and candidate report hashes, saved fixture, and linked tool/handoff/continuation evidence. Approval records evidence review only; it does not authorize a release.",
+        "ttl_sec": 86400
+      },
+      "ui": {
+        "position": {
+          "x": 300,
+          "y": -120
+        }
+      }
+    },
+    {
+      "nodeKey": "review_failure",
+      "kind": "approval",
+      "title": "Review reported failure",
+      "config": {
+        "action_summary": "Review the failed or regressed checks and linked traces. Approval acknowledges the findings, not a passing grade or permission to deploy.",
+        "ttl_sec": 86400
+      },
+      "ui": {
+        "position": {
+          "x": 300,
+          "y": 120
+        }
+      }
+    },
+    {
+      "nodeKey": "record",
+      "kind": "output",
+      "title": "Record reviewed comparison",
+      "ui": {
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "fromNodeKey": "classify",
+      "toNodeKey": "review_pass",
+      "conditionType": "field",
+      "condition": {
+        "path": "$.initial_input.passed",
+        "operator": "eq",
+        "value": true
+      },
+      "priority": 0
+    },
+    {
+      "fromNodeKey": "classify",
+      "toNodeKey": "review_failure",
+      "conditionType": "field",
+      "condition": {
+        "path": "$.initial_input.passed",
+        "operator": "eq",
+        "value": false
+      },
+      "priority": 1
+    },
+    {
+      "fromNodeKey": "review_pass",
+      "toNodeKey": "record",
+      "conditionType": "always",
+      "priority": 0
+    },
+    {
+      "fromNodeKey": "review_failure",
+      "toNodeKey": "record",
+      "conditionType": "always",
+      "priority": 0
+    }
+  ]
+}

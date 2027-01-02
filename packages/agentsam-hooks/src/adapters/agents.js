@@ -31,15 +31,9 @@ export async function runWithSubagentHooks(options = {}) {
     context,
   }, invocation, { cwd: options.cwd });
 
+  let result;
   try {
-    const result = await options.run({ task, context, invocation });
-    await hooks.dispatch('subagent_stop', {
-      agent_id: agentId,
-      task,
-      status: 'completed',
-      result,
-    }, invocation, { cwd: options.cwd });
-    return result;
+    result = await options.run({ task, context, invocation });
   } catch (error) {
     await hooks.dispatch('subagent_stop', {
       agent_id: agentId,
@@ -49,6 +43,14 @@ export async function runWithSubagentHooks(options = {}) {
     }, invocation, { cwd: options.cwd });
     throw error;
   }
+  // An observer failure cannot retroactively turn completed work into a second stop event.
+  await hooks.dispatch('subagent_stop', {
+    agent_id: agentId,
+    task,
+    status: 'completed',
+    result,
+  }, invocation, { cwd: options.cwd });
+  return result;
 }
 
 export function createAgentCapabilityAdapter(options = {}) {

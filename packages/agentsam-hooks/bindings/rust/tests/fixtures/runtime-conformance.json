@@ -1,0 +1,83 @@
+[
+  {
+    "id": "empty-output",
+    "event": "session_start",
+    "input": {
+      "config": {}
+    },
+    "invocation": {
+      "run_id": "run_fixture",
+      "turn_id": "turn_fixture"
+    },
+    "output": {},
+    "expected": {
+      "output": {},
+      "status": "completed",
+      "invocation": {
+        "run_id": "run_fixture",
+        "turn_id": "turn_fixture"
+      }
+    }
+  },
+  {
+    "id": "metadata",
+    "event": "platform_event",
+    "input": {},
+    "invocation": {
+      "session_id": "session_fixture"
+    },
+    "output": {
+      "metadata": {
+        "status": "ok"
+      }
+    },
+    "expected": {
+      "output": {
+        "metadata": {
+          "status": "ok"
+        }
+      },
+      "status": "completed",
+      "invocation": {
+        "session_id": "session_fixture"
+      }
+    }
+  },
+  {
+    "id": "wrong-stage-mutation",
+    "event": "session_start",
+    "input": {},
+    "invocation": {
+      "run_id": "run_fixture"
+    },
+    "output": {
+      "modified_args": {
+        "unsafe": true
+      }
+    },
+    "expected": {
+      "output": {},
+      "status": "failed",
+      "invocation": {
+        "run_id": "run_fixture"
+      }
+    }
+  },
+  {
+    "id": "unknown-side-effect",
+    "event": "post_tool_use_failure",
+    "input": {},
+    "invocation": {
+      "run_id": "run_fixture"
+    },
+    "error": "hook_mcp_timeout:fixture",
+    "expected": {
+      "output": {},
+      "status": "failed",
+      "invocation": {
+        "run_id": "run_fixture"
+      },
+      "side_effect_state": "unknown"
+    }
+  }
+]

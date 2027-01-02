@@ -1,5 +1,5 @@
 import { ensureHookRuntime } from '../runtime.js';
-import { resolveHookPermission } from '../policy.js';
+import { resolveHookPermission, canRetryHookOperation } from '../policy.js';
 
 const HOOKED_PROVIDER_ADAPTER = Symbol.for('agentsam.hooks.provider-adapter');
 const PROTECTED_REQUEST_KEYS = new Set(['emit', 'provider', 'hookRuntime', 'hooks']);
@@ -59,11 +59,15 @@ export function createHookedProviderAdapter(baseProvider, options = {}) {
     });
     const modified = pre.input.request || originalRequest;
     const request = { ...params, ...modified };
-    for (const key of PROTECTED_REQUEST_KEYS) if (params[key] !== undefined) request[key] = params[key];
+    for (const key of PROTECTED_REQUEST_KEYS) {
+      if (Object.hasOwn(params, key)) request[key] = params[key];
+      else delete request[key];
+    }
     if (pre.output.additional_context) {
       request.instructions = [request.instructions, pre.output.additional_context].filter(Boolean).join('\n\n');
     }
-    let retriesRemaining = maxRetries;
+    let retryBudget = maxRetries;
+    let retriesUsed = 0;
 
     let result;
     while (true) {
@@ -71,6 +75,7 @@ export function createHookedProviderAdapter(baseProvider, options = {}) {
         result = await baseProvider[operation](request);
         break;
       } catch (error) {
+        if (error?.approval?.status === 'pending') throw error;
         const occurred = await hooks.dispatch('error_occurred', {
           error: String(error?.message || error),
           error_detail: serializedError(error),
@@ -79,8 +84,9 @@ export function createHookedProviderAdapter(baseProvider, options = {}) {
           provider: providerName,
           operation,
         }, invocation, { cwd: options.cwd });
-        if (occurred.output.error_handling === 'retry' && retriesRemaining > 0 && Number(occurred.output.retry_count || 1) > 0) {
-          retriesRemaining -= 1;
+        retryBudget = Math.min(retryBudget, occurred.output.retry_count ?? 1);
+        if (occurred.output.error_handling === 'retry' && canRetryHookOperation(error) && retriesUsed < retryBudget) {
+          retriesUsed += 1;
           continue;
         }
         if (occurred.output.error_handling === 'skip') {

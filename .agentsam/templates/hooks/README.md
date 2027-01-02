@@ -24,6 +24,7 @@ The loader recognizes this file. The empty `hooks.json.template` is intentionall
 - `agent_stop`
 - `subagent_start`
 - `subagent_stop`
+- `platform_event` (trusted hosts only)
 
 ## Supported adapters
 
