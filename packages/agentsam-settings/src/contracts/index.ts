@@ -125,6 +125,7 @@ export type SettingsSecret = {
 };
 
 export type SettingsSecretInput = {
+  replaceId?: string;
   service: string;
   name: string;
   value: string;
@@ -750,6 +751,8 @@ export interface SettingsHost {
   readBilling?(): Promise<import("./billing").SettingsBillingSnapshot>;
   /** Host generates a fresh provider session after checking account ownership. */
   openBillingPortal?(): Promise<void>;
+  readSubscriptionCatalog?(): Promise<import("./billing").SettingsSubscriptionCatalog>;
+  startSubscriptionCheckout?(planId: string, quote: string): Promise<void>;
   /** Prepaid AI credit balance and the packs this host sells. */
   readCredits?(): Promise<import("./billing").SettingsCredits>;
   /** Host opens a hosted checkout for one of its own packs. */
@@ -860,3 +863,5 @@ export function defineSettingsManifest(manifest: SettingsManifest): SettingsMani
 
 
 export * from "./account";
+
+export { normalizeSubscriptionCatalog, type SettingsSubscriptionCatalog, type SettingsSubscriptionOffer } from "./billing";

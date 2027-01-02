@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SettingsBillingSnapshot, SettingsHost } from "../contracts/index";
-import type { SettingsCredits } from "../contracts/billing";
+import type { SettingsCredits, SettingsSubscriptionCatalog } from "../contracts/billing";
 import { safeBillingUrl } from "../contracts/billing";
 
 /** Do not invent USD when the billing provider omitted currency. */
@@ -103,29 +103,62 @@ export function SettingsBillingPanel({ host }: { host: SettingsHost }) {
 }
 
 import { useState as usePlanState } from "react";
-import { AGENTSAM_PLANS, AGENTSAM_TOKEN_TOPUPS, AGENTSAM_TRIAL, AI_USAGE_MARKUP_PERCENT, CHECKOUT_LIVE } from "../contracts/plans";
+import { AGENTSAM_TOKEN_TOPUPS } from "../contracts/plans";
 
-/** Remastered plan picker. Download/install/account free; upsell in-app only.
- * Checkout placeholder is truthful: disabled until Stripe checkout wiring lands. */
+/** Display only verified, current provider offers; the host creates Checkout. */
 export function SettingsPlansPanel({ host }: { host?: SettingsHost }) {
-  const [selected, setSelected] = usePlanState<string>("basic");
+  const [catalog, setCatalog] = useState<SettingsSubscriptionCatalog | null>(null);
+  const [selected, setSelected] = usePlanState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(host?.readSubscriptionCatalog));
+  const [refresh,setRefresh] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setCatalog(null); setLoading(Boolean(host?.readSubscriptionCatalog));
+    host?.readSubscriptionCatalog?.().then(value => {
+      if (!cancelled) {setCatalog(value);setSelected(value.plans[0]?.id || "");}
+    }).catch(() => {if (!cancelled) setCatalog(null);}).finally(() => {if (!cancelled) setLoading(false);});
+    return () => {cancelled = true;};
+  }, [host,refresh]);
+  const plan = catalog?.plans.find(p => p.id===selected);
+  const canBuy = Boolean(catalog?.checkoutEnabled && host?.startSubscriptionCheckout && plan);
+  async function start() {
+    if (busy || !plan || !canBuy) return;
+    setBusy(true);setError(null);
+    try {await host!.startSubscriptionCheckout!(plan.id,plan.quote);}
+    catch {setError("Checkout could not be opened. Refresh plans or manage an existing subscription.");setRefresh(v=>v+1);}
+    finally {setBusy(false);}
+  }
+  async function manage() {
+    if (busy || !host?.openBillingPortal) return;
+    setBusy(true);setError(null);
+    try {await host.openBillingPortal();}
+    catch {setError("Could not open billing management. Try again.");}
+    finally {setBusy(false);}
+  }
   return <section aria-label="AgentSam plans" className="space-y-4">
     <div><h2 className="text-sm font-semibold text-foreground">Plans</h2>
-      <p className="mt-1 text-xs text-muted-foreground">Download, install and account are free. {AGENTSAM_TRIAL.trialDays} days free, then ${AGENTSAM_TRIAL.introMonthlyUsd}/month for {AGENTSAM_TRIAL.introMonths} months, then your plan. AI usage billed at provider cost + {AI_USAGE_MARKUP_PERCENT}%.</p></div>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup" aria-label="Choose a plan">
-      {AGENTSAM_PLANS.map(plan => <button key={plan.id} type="button" role="radio" aria-checked={selected === plan.id}
-        onClick={() => setSelected(plan.id)}
-        className={`rounded-lg border p-4 text-left ${selected === plan.id ? "border-foreground" : "border-border"}`}>
-        <span className="flex items-baseline justify-between"><strong className="text-sm text-foreground">{plan.name}</strong>
-        <span className="text-sm text-foreground">${plan.monthlyUsd}<span className="text-xs text-muted-foreground">/month</span></span></span>
-        <span className="mt-2 block text-xs leading-5 text-muted-foreground">{plan.blurb}</span>
-      </button>)}
-    </div>
-    <SettingsCreditsPanel host={host} />
-    <button type="button" disabled={!CHECKOUT_LIVE} aria-disabled={!CHECKOUT_LIVE}
-      className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">
-      {CHECKOUT_LIVE ? "Continue to checkout" : "Checkout not live yet — no charge will be made"}
-    </button>
+      <p className="mt-1 text-xs text-muted-foreground">Platform subscriptions and AI usage are billed separately.</p></div>
+    {loading ? <p role="status" className="text-xs text-muted-foreground">Checking current offers…</p> :
+      !catalog ? <div className="rounded-lg border border-border p-4"><p className="text-sm">Subscription checkout is not available.</p>
+        {host?.readSubscriptionCatalog && <button type="button" onClick={()=>setRefresh(v=>v+1)} className="mt-2 text-xs underline">Refresh offers</button>}</div> :
+      <>
+        {catalog.mode==="test" && <p className="text-xs text-muted-foreground">Stripe sandbox — no real payment.</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup" aria-label="Choose a plan">
+          {catalog.plans.map(p => <button key={p.id} type="button" role="radio" aria-checked={selected===p.id} disabled={busy}
+            onClick={()=>setSelected(p.id)} className={`rounded-lg border p-4 text-left ${selected===p.id?"border-foreground":"border-border"}`}>
+            <span className="flex items-baseline justify-between gap-2"><strong className="text-sm">{p.name}</strong><span className="text-sm">{money(p.amountCents,p.currency)}/month</span></span>
+            {p.description && <span className="mt-2 block text-xs text-muted-foreground">{p.description}</span>}
+            {p.trialDays>0 && <span className="mt-2 block text-xs">{p.trialDays}-day trial</span>}
+            {p.intro && <span className="mt-1 block text-xs">{money(p.intro.amountCents,p.currency)}/month for {p.intro.months} months, then {money(p.amountCents,p.currency)}/month</span>}
+          </button>)}
+        </div>
+        {catalog.manageExisting ? <button type="button" disabled={busy || !host?.openBillingPortal} onClick={manage} className="min-h-11 rounded-md border border-border px-4 text-sm">Manage existing subscription</button> :
+          <button type="button" disabled={!canBuy || busy} onClick={start} className="min-h-11 rounded-md bg-foreground px-4 text-sm font-medium text-background disabled:opacity-50">{busy?"Opening…":"Continue to checkout"}</button>}
+      </>}
+    {error && <p role="alert" className="rounded-md border border-destructive/40 p-3 text-xs">{error}</p>}
+    <SettingsCreditsPanel host={host}/>
   </section>;
 }
 

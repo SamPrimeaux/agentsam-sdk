@@ -1,3 +1,4 @@
+import { writeVaultSecret } from "./vault-secret-write.js";
 import { handleBrowserRelay } from './browser-relay-host.js';
 import { BASIN_TOKEN_NAME, testBasinSqlCredential } from "./basin-runtime-probes.js";
 import { runDeviceAction } from './device-actions.js';
@@ -129,6 +130,9 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import * as agentsamPayments from "@inneranimalmedia/agentsam-payments";
 import { handlePaymentsRoutes } from "./payments-routes.js";
+import { handleLinkConnectPage } from "./agentic-commerce-connect-page.js";
+import { handleAgenticCommerceRoutes } from "./agentic-commerce-routes.js";
+import { authorizeLinkAgentTool, createAgenticCommerceToolHandlers } from "./agentic-commerce-tools.js";
 import { handleStripeAppRoutes } from "./stripe-app-routes.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -534,121 +538,7 @@ async function handleList(env, accountId) {
 }
 
 async function handleCreate(env, accountId, body, confirm) {
-  const rawService = String(body.service_name || body.service || "").trim().toLowerCase();
-  // Canonical service_name for AAD — aliases only, no silent remaps to unrelated ids.
-  const service =
-    rawService === "cloudflare_r2" || rawService === "cf"
-      ? "cloudflare"
-      : rawService === "google_ai" || rawService === "google"
-        ? "gemini"
-        : rawService === "grok"
-          ? "xai"
-          : rawService;
-  const name = String(body.secret_name || body.name || service || "default").trim();
-  const value = String(body.value || body.secret || "").trim();
-  const secretType = String(body.secret_type || "api_key").trim();
-  const description = body.description ? String(body.description).slice(0, 500) : null;
-  const kind =
-    String(body.kind || "").trim() === "credential_bundle" || secretType === "credential"
-      ? "credential_bundle"
-      : "provider_key";
-
-  if (!service) return json({ ok: false, error: "service_name required" }, 400);
-  if (!value || value.length < 8) return json({ ok: false, error: "value too short" }, 400);
-  const known = await env.DB.prepare(
-    "SELECT kind, metadata_json FROM agentsam_service_registry WHERE service_name = ?",
-  ).bind(service).first();
-  if (!known) return json({ ok: false, error: "provider_not_available" }, 400);
-  let serviceMetadata = {};
-  try { serviceMetadata = JSON.parse(String(known.metadata_json || "{}")); } catch { serviceMetadata = {}; }
-  if (serviceMetadata.credential_storage === "agentsam_api_credentials" || serviceMetadata.credential_kind === "agentsam_api_credential") {
-    return json({ ok: false, error: "use_agentsam_api_credential_manager" }, 409);
-  }
-  // Internal infrastructure registry rows (tunnels, VPC, ExecOS, sandbox,
-  // go-worker) are inventory, not key providers: never mint user secrets
-  // against them just because a registry row exists.
-  if (serviceMetadata.internal === true || serviceMetadata.credential_storage === "none") {
-    return json({ ok: false, error: "service_not_a_credential_provider" }, 409);
-  }
-
-  // Adding a key is free; overwriting one that is in use needs the owner.
-  const replaced = await env.DB.prepare(
-    "SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ? AND is_active = 1",
-  ).bind(accountId, name, service).first();
-  if (replaced) {
-    const refused = await confirm(vaultAction.replace(service, name), body.passkey);
-    if (refused) return json(refused.body, refused.status);
-  }
-
-  // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
-  const sealed = await sealVaultRow(env, {accountId, service, name, value});
-  const ciphertext = sealed.ciphertext;
-  const id = `usec_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
-  const now = Math.floor(Date.now() / 1000);
-
-  const stored = await env.DB.prepare(
-    `INSERT INTO user_secrets (
-       id, account_id, secret_name, secret_value_encrypted, secret_type, kind,
-       description, service_name, is_active, created_at, updated_at, metadata_json
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-     ON CONFLICT(account_id, secret_name, service_name) DO UPDATE SET
-       secret_value_encrypted = excluded.secret_value_encrypted,
-       secret_type = excluded.secret_type,
-       kind = excluded.kind,
-       description = excluded.description,
-       is_active = 1,
-       updated_at = excluded.updated_at,
-       metadata_json = excluded.metadata_json
-       WHERE user_secrets.secret_value_encrypted NOT LIKE 'asrust:%'
-          OR excluded.secret_value_encrypted LIKE 'asrust:v1:%' `,
-  )
-    .bind(
-      id,
-      accountId,
-      name,
-      ciphertext,
-      secretType === "credential" ? "credential" : secretType,
-      kind,
-      description,
-      service,
-      now,
-      now,
-      JSON.stringify({
-        key_version: sealed.keyVersion,
-        crypto_format: sealed.format,
-        aad_bound: true,
-        source: STUDIO_VAULT_ACTOR,
-        kind,
-        last4: last4(value),
-      }),
-    )
-    .run();
-  if (stored?.meta?.changes === 0) throw Object.assign(new Error('vault_kms_downgrade_refused'), {code:'vault_kms_downgrade_refused'});
-
-
-  const row = await env.DB.prepare(
-    `SELECT id FROM user_secrets WHERE account_id = ? AND secret_name = ? AND service_name = ?`,
-  )
-    .bind(accountId, name, service)
-    .first();
-
-  await audit(env, {
-    secret_id: row?.id || id,
-    account_id: accountId,
-    event_type: "created",
-    new_last4: last4(value),
-    notes: `service=${service}`,
-  });
-
-  return json({
-    ok: true,
-    id: row?.id || id,
-    vault_item_id: row?.id || id,
-    service,
-    name,
-    crypto_format: sealed.format,
-    last4: last4(value),
-  });
+  return writeVaultSecret(env, accountId, body, confirm, {json, sealVaultRow, audit, last4, vaultAction, STUDIO_VAULT_ACTOR});
 }
 
 async function handleDelete(env, accountId, secretId) {
@@ -850,13 +740,19 @@ async function handleUnwrap(env, accountId, body) {
   if (!secretId) return json({ ok: false, error: "id required" }, 400);
 
   const row = await env.DB.prepare(
-    `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json, is_active
+    `SELECT id, account_id, secret_name, service_name, secret_value_encrypted, metadata_json, kind, secret_type, is_active
      FROM user_secrets WHERE id = ? AND account_id = ?`,
   )
     .bind(secretId, accountId)
     .first();
 
   if (!row || !row.is_active) return json({ ok: false, error: "not found" }, 404);
+
+  if ((body.expected_service && body.expected_service !== row.service_name)
+      || (body.expected_kind && body.expected_kind !== row.kind)
+      || (body.expected_type && body.expected_type !== row.secret_type)) {
+    return json({ok:false,error:"vault_secret_identity_conflict"},409);
+  }
 
   const aad = `${accountId}:${row.service_name}:${row.secret_name}`;
   let plaintext;
@@ -892,6 +788,8 @@ async function handleUnwrap(env, accountId, body) {
     ok: true,
     id: secretId,
     service: row.service_name,
+    kind: row.kind,
+    type: row.secret_type,
     name: row.secret_name,
     value: plaintext,
     last4: last4(plaintext),
@@ -1470,6 +1368,16 @@ export default {
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);
+    }
+
+    if (url.pathname.startsWith("/api/payments/agentic/") || url.pathname === "/api/connections/stripe-link/start") {
+      const handler = url.pathname === "/api/connections/stripe-link/start" ? handleLinkConnectPage : handleAgenticCommerceRoutes;
+      return handler(request, env, {
+        resolvePrincipal: async () => {
+          const userId = await resolveSessionUserId(request, env);
+          return userId ? { userId, accountId: await resolveStudioAccountIdForUser(env.DB, userId) } : null;
+        },
+      });
     }
 
     // Billing, prepaid credits, the Stripe webhook and the Stripe app backend.
@@ -2920,7 +2828,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (action === "discover" && (typeof body.query !== "string" || body.query.length > 300 || (body.plugin_key!==undefined && (typeof body.plugin_key!=="string" || !body.plugin_key || body.plugin_key.length>200))))
         return json({ ok: false, error: "plugin_tool_query_invalid" }, 400);
       const authorize = async tool => (tool.account_id == null || tool.account_id === accountId)
-        && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool));
+        && Boolean(tool.plugin_key) && (!credential || await accountCredentialAllowsTool(env.DB, credential, tool))
+        && (tool.plugin_key !== "stripe-link" || await authorizeLinkAgentTool(env, { userId: sid, accountId }, tool));
       try {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey: toolKey || undefined,
@@ -2931,6 +2840,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           handlers: {
             ...createNotifyHost(env, { origin: url.origin }).handlers,
             ...createWorkflowToolHandlers(env, { actorId: sid || "" }),
+            ...createAgenticCommerceToolHandlers(env, { principal: { userId: sid, accountId }, origin: url.origin }),
           },
           authorizeTool: async ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
@@ -2939,7 +2849,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             allowed: await authorize(tool),
           }),
           requireApproval: async ({tool,args}) => {
-            if(action==="execute" && sid && body?.approved===true) return true; // existing explicit manual Studio action
+            if(action==="execute" && sid && body?.approved===true && tool.plugin_key!=="stripe-link") return true; // existing explicit manual Studio action
             const sessionId=sid?(await sessionContext())?.session?.id:null;
             return authorizeConnectedToolAction(env.DB,{
               accountId,sessionId,authority:credential?.id?'credential:'+credential.id:sessionId?'session:'+sessionId:null,
