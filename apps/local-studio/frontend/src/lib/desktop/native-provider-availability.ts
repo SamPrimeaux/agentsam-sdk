@@ -1,9 +1,9 @@
-export type NativeIdentityProvider = "google" | "github" | "cloudflare" | "inneranimalmedia";
+export type NativeIdentityProvider = "google" | "github" | "cloudflare" | "inneranimalmedia" | "openai";
 export type ProviderReadiness = "configured" | "unavailable" | "unknown";
 export type NativeProviderAvailability = Record<NativeIdentityProvider, ProviderReadiness>;
 
 export function unknownNativeProviderAvailability(): NativeProviderAvailability {
-  return { google: "unknown", github: "unknown", cloudflare: "unknown", inneranimalmedia: "unknown" };
+  return { google: "unknown", github: "unknown", cloudflare: "unknown", inneranimalmedia: "unknown", openai: "unknown" };
 }
 
 /** Readiness is credential configuration, not provider health or a successful login.
@@ -21,7 +21,7 @@ export function nativeProviderAvailability(config: unknown): NativeProviderAvail
     availability.google = "configured";
   }
   if (Array.isArray(value.native_oauth_providers)) {
-    for (const provider of ["github", "cloudflare", "inneranimalmedia"] as const) {
+    for (const provider of ["github", "cloudflare", "inneranimalmedia", "openai"] as const) {
       const rows = value.native_oauth_providers.filter((row) => row && typeof row === "object" && row.id === provider);
       if (rows.length === 1 && typeof rows[0].available === "boolean") {
         availability[provider] = rows[0].available ? "configured" : "unavailable";
