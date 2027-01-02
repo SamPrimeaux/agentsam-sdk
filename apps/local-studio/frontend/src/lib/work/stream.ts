@@ -161,14 +161,20 @@ export async function streamChat(opts: {
     && !WORKERS_AI_VISION_MODEL_IDS.includes(opts.model_id);
   const modelMessages = await Promise.all(opts.messages.map(async (m) => {
     const attachments = m.attachments ?? [];
+    const unavailable: string[] = [];
+    const onUnavailableDeviceOriginal = m === latestUser ? undefined : (ref: ChatAttachmentReference) => {
+      unavailable.push(ref.name.replace(/[\r\n]/g, "_").slice(0, 180));
+    };
     const originalFiles = await resolveChatFileContext(attachments, opts.accountId || '', {
-      convertImages: convertWorkersAIImages,
+      convertImages: convertWorkersAIImages, onUnavailableDeviceOriginal,
     });
     const imageAttachments = convertWorkersAIImages
       ? attachments.filter((attachment) => attachment.kind !== "image")
       : attachments;
-    const images = await resolveChatImages(imageAttachments, opts.accountId || '');
-    const content=[m.content, m===latestUser?selectionContext:'', originalFiles].filter(Boolean).join('\n\n');
+    const images = await resolveChatImages(imageAttachments, opts.accountId || '', onUnavailableDeviceOriginal);
+    const missing = unavailable.length
+      ? "[Earlier device-local originals unavailable on this device: " + JSON.stringify(unavailable) + ". Request reattachment if needed; do not invent contents.]" : "";
+    const content=[m.content, m===latestUser?selectionContext:'', originalFiles, missing].filter(Boolean).join('\n\n');
     if(content.length>MAX_CHAT_WIRE_CONTENT_CHARS)throw new Error('Selected skill instructions and file context exceed the message limit. Select fewer capabilities or files.');
     return { role: m.role,
       content,
@@ -413,7 +419,11 @@ export async function streamChat(opts: {
             try { args = JSON.parse(exactCall.arguments); } catch { return { ok: false, error: "arguments_invalid" }; }
             if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, error: "arguments_invalid" };
             const ref = viewerDeps.attachments.find(item => item.id === args.attachment_id);
-            if (!ref || ref.source.type !== "remote" || ref.source.accountId !== opts.accountId)
+            if (!ref || (ref.source.accountId && ref.source.accountId !== opts.accountId))
+              return { ok: false, error: "attachment_not_available_in_account_registry" };
+            if (ref.source.type !== "remote")
+              return { ok: false, error: "attachment_device_local", message: "The original is on the user's device. Use Local Code, or ask the user to explicitly make this original available across devices before hosted materialization." };
+            if (ref.source.accountId !== opts.accountId)
               return { ok: false, error: "attachment_not_available_in_account_registry" };
             return runMachineTool({ ...exactCall, arguments: JSON.stringify({ ...args, attachment_id: ref.source.attachmentId }) }, opts.signal, opts.accountId);
           }

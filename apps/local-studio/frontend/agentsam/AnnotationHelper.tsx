@@ -61,8 +61,8 @@ export function AnnotationHelper() {
       }
       try {
         const ref = isVisionChatImage(stagedFile)
-          ? await stageChatImage(stagedFile, user?.id || '')
-          : await stageChatFile(stagedFile, user?.id || '');
+          ? await stageChatImage(stagedFile, user?.accountId || user?.id || '')
+          : await stageChatFile(stagedFile, user?.accountId || user?.id || '');
         if (imageFile) imageCount += 1;
         attached++;
         setMiniAttachments(items => [...items, {

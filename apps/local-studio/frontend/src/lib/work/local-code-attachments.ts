@@ -1,4 +1,5 @@
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
+import { isDeviceOriginalUnavailable } from '../content/chat-attachment-custody.ts';
 
 // Compatibility fallback for older daemons that only accept JSON writes.
 // Binary-capable daemons enforce destination capacity independently.
@@ -20,11 +21,13 @@ export function safeAttachmentFilename(name: string): string {
 export async function materializeLocalCodeAttachments(
   refs: ChatAttachmentReference[], accountId: string, token: string, signal: AbortSignal,
   deps?: { request: FileRequest; read: AttachmentReader; binaryCreate?: BinaryCreate },
+  options?: { optionalMissing?: ReadonlySet<string> },
 ) {
   const unique = [...new Map(refs.map(ref=>[ref.id,ref])).values()];
-  if (unique.some(ref=>ref.source.type==='remote'&&ref.source.accountId!==accountId)) throw new Error('Attachment belongs to a different account.');
+  if (unique.length && !accountId) throw new Error('Select an account before staging attachments.');
+  if (unique.some(ref=>ref.source.accountId&&ref.source.accountId!==accountId)) throw new Error('Attachment belongs to a different account.');
   if (unique.some(ref=>!Number.isSafeInteger(ref.size)||ref.size<=0)) throw new Error('Invalid original attachment size.');
-  if (!unique.length) return {files:new Map<string,{name:string;path:string;mimeType:string;size:number}>(),cleanup:async()=>{}};
+  if (!unique.length) return {files:new Map<string,{name:string;path:string;mimeType:string;size:number}>(),missing:new Set<string>(),cleanup:async()=>{}};
   // Discover the negotiated capability before staging anything. A failed or
   // interrupted binary write is never retried via a different transport.
   let binaryCreate=deps?.binaryCreate;
@@ -58,6 +61,7 @@ export async function materializeLocalCodeAttachments(
   const folder='~/.agentsam/attachment-runs/'+crypto.randomUUID();
   const written: Array<{path:string;sha256:string}>=[];
   const files=new Map<string,{name:string;path:string;mimeType:string;size:number}>();
+  const missing=new Set<string>();
   await request('mkdir','POST',{path:folder,recursive:true,mode:0o700},signal);
   const cleanup=async()=>{
     // Never recursively remove files or overwrite agent-modified attachments.
@@ -67,7 +71,13 @@ export async function materializeLocalCodeAttachments(
   try{
     for(const [index,ref] of unique.entries()){
       if(signal.aborted)throw new DOMException('Aborted','AbortError');
-      const blob=await read(ref,accountId,signal);
+      let blob: Blob;
+      try { blob=await read(ref,accountId,signal); }
+      catch (error) {
+        if (!options?.optionalMissing?.has(ref.id) || !isDeviceOriginalUnavailable(error)) throw error;
+        missing.add(ref.id);
+        continue;
+      }
       if(blob.size!==ref.size)throw new Error('Original attachment size changed: '+ref.name);
       // Remote refs already carry the original digest. Let the native data
       // plane verify it while streaming, without another full JS byte buffer.
@@ -91,6 +101,6 @@ export async function materializeLocalCodeAttachments(
       if(receipt.sha256!==hash||receipt.bytes!==ref.size||typeof receipt.path!=='string')throw new Error('Local attachment integrity verification failed: '+ref.name);
       files.set(ref.id,{path:receipt.path,name:ref.name,mimeType:ref.mimeType,size:ref.size});
     }
-    return {files,cleanup};
+    return {files,missing,cleanup};
   }catch(error){await cleanup();throw error;}
 }

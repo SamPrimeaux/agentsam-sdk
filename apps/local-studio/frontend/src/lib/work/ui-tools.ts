@@ -51,7 +51,7 @@ function machineTool(name: string, description: string, properties: Record<strin
 
 /** Tools that act on the account's own enrolled machines. Executed by /api/machines/tool. */
 export const MACHINE_TOOLS: readonly UiToolDef[] = [
-  machineTool('machine_attachment_materialize', 'Copy the actual original attachment to a new file on an authorized enrolled machine (local, remote or sandbox). Use an attachment ID from attachment_list and an explicit destination path. The write is approval-controlled and never overwrites an existing file.', {
+  machineTool('machine_attachment_materialize', 'Copy an explicitly durable original attachment to a new file on an authorized enrolled machine (local, remote or sandbox). Use an attachment ID with original_availability durable from attachment_list and an explicit destination path. Device-local originals require Local Code or explicit user promotion; never upload or reconstruct them automatically. The write is approval-controlled and never overwrites an existing file.', {
     connection_id: { type: 'string', description: 'Explicit authorized connection ID from machine_list; never assume the local machine.' }, attachment_id: { type: 'string' }, path: PATH, approval_id: { type: 'string' },
   }, ['attachment_id', 'path', 'connection_id']),
   machineTool('machine_list', 'List the computers enrolled to this account.', {}),

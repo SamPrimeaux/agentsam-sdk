@@ -1,7 +1,7 @@
 import { isOffline } from '@/lib/connectivity';
 import { ASK_AGENTSAM_LAUNCH_EVENT } from '@inneranimalmedia/agentsam-workbench/widgets';
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, Workflow, X } from "lucide-react";
+import { AudioLines, ArrowUp, CloudUpload, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, Workflow, X } from "lucide-react";
 import { AgentComposer, GoalStatusStrip } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
@@ -15,7 +15,7 @@ import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
-import { resolveChatImages, stageChatImage, stageChatFile, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, stageChatImage, stageChatFile, makeChatAttachmentDurable, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
@@ -152,8 +152,8 @@ export function Composer({
           if (imageFile) { imageCount += 1; countedImage = true; }
           const visionImage = isVisionChatImage(stagedFile);
           if (visionImage) {
+            if (imageBytes + stagedFile.size > MEDIA_LIMITS.image.bytesTotal) throw new Error(`Images in one message can total up to ${Math.round(MEDIA_LIMITS.image.bytesTotal / (1024 * 1024))} MB.`);
             const image = await stageChatImage(stagedFile, user?.accountId || user?.id || '');
-            if (imageBytes + image.size > MEDIA_LIMITS.image.bytesTotal) throw new Error(`Images in one message can total up to ${Math.round(MEDIA_LIMITS.image.bytesTotal / (1024 * 1024))} MB.`);
             imageBytes += image.size;
             next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
             continue;
@@ -206,6 +206,28 @@ export function Composer({
     const hit = (useWorkStore.getState().pendingComposerAttachments[targetId] ?? []).find((a) => a.id === id);
     if (hit?.previewUrl) URL.revokeObjectURL(hit.previewUrl);
     setPendingAttachments((previous) => previous.filter((a) => a.id !== id));
+  }
+
+  async function makeOriginalAvailable(attachment: ComposerAttachment) {
+    if (attachment.source.type !== "blob" || stagingRef.current || submitting || streaming) return;
+    if (isOffline()) { toast.message("Connect to make this original available across devices."); return; }
+    const accountId = user?.accountId || user?.id || "";
+    const originalBlobId = attachment.source.blobId;
+    stagingRef.current = true;
+    setStaging(true);
+    try {
+      const durable = await makeChatAttachmentDurable(attachment, accountId);
+      // Keep the logical attachment, its local preview, and the draft.
+      setPendingAttachments(current => current.map(item =>
+        item.id === attachment.id && item.source.type === "blob" && item.source.blobId === originalBlobId
+          ? {...item, ...durable, previewUrl: item.previewUrl} : item));
+      toast.success("Original is now available across devices.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not upload the original. The local copy is retained.");
+    } finally {
+      stagingRef.current = false;
+      setStaging(false);
+    }
   }
 
   async function submitWithAttachments() {
@@ -351,7 +373,7 @@ export function Composer({
       {!!pendingCapabilities.length && <div className="as-composer-capability-list" aria-label="Selected capabilities">
         {pendingCapabilities.map(reference=><span key={reference.id} className="as-composer-capability-chip">
           <Plug size={14} aria-hidden="true"/><span title={reference.label}>{reference.label}</span>
-          <button type="button" aria-label={'Remove '+reference.label} onClick={()=>removeCapability(targetId,reference.id)}><X size={13}/></button>
+          <IconAction type="button" variant="ghost" size="icon-sm" label={'Remove '+reference.label} onClick={()=>removeCapability(targetId,reference.id)}><X size={13}/></IconAction>
         </span>)}
       </div>}
       <div className="as-composer-attachment-grid">
@@ -416,8 +438,14 @@ export function Composer({
                 className="grid size-12 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText size={27}/></a>
             ) : codePreview ? <FileCode className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <div className="min-w-0"><span className="block truncate text-xs font-medium">{attachment.name}</span>
-              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB</span></div>
-            <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
+              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB · {attachment.source.type === "remote" ? "Across devices" : "On this device"}</span></div>
+            {attachment.source.type === "blob" && <IconAction type="button" size="icon-sm" variant="ghost"
+              className="absolute bottom-1 right-1 size-6 rounded-md" disabled={staging || submitting || streaming}
+              label={`Upload a private copy of ${attachment.name} for access across devices`}
+              onClick={() => void makeOriginalAvailable(attachment)}>
+              <CloudUpload className="size-3.5" />
+            </IconAction>}
+            <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" disabled={staging || submitting} label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
               <X className="size-3.5" />
             </IconAction>
           </div>;

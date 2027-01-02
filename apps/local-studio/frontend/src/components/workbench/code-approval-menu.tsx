@@ -1,3 +1,4 @@
+import { IconAction } from '@/components/ui/icon-action';
 import { Hand, Settings2, ShieldCheck, Check, RefreshCw, X, Terminal, AlertCircle, ChevronDown, Clock, Github, Cloud, Mail, Globe, Database, CreditCard, Folder } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -268,9 +269,9 @@ export function CodeApprovalMenu({ sessionId, inline = false, resourceFilter }: 
       {inline && <>
       <div className="code-approval-section-header">
         <strong>{resourceFilter === "mail" ? "Mail approvals" : "Approvals history"}</strong>
-        <button type="button" className="code-approval-refresh" aria-label="Refresh approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
+        <IconAction type="button" variant="ghost" size="icon-sm" className="code-approval-refresh" label="Refresh approvals" disabled={busy} onClick={() => setRevision(value => value + 1)}>
           <RefreshCw size={16} />
-        </button>
+        </IconAction>
       </div>
       <div className="code-approval-view" role="group" aria-label="Approval history filter">
         <button type="button" aria-pressed={!history} disabled={busy} onClick={() => setHistory(false)}>Pending</button>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleCheck, GitBranch, LoaderCircle, MessageSquare, X, Clock } from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { IconAction } from '@/components/ui/icon-action';
 import { ConversationAttachmentCard } from '@/components/workbench/thread';
 import type { Chat, ChatMessage } from '@inneranimalmedia/agentsam-local-shared';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
@@ -98,7 +99,7 @@ export function CompanionActivity({ chat, working }: { chat: Chat; working: bool
     return [...attachments.values()];
   };
   return <section className="companion-log companion-activity" aria-label="Conversation activity">
-    <div className="companion-panel-heading"><h3>Activity</h3><button type="button" onClick={() => setRevision(n => n + 1)} title="Refresh run history" aria-label="Refresh run history"><Clock size={15}/></button></div>
+    <div className="companion-panel-heading"><h3>Activity</h3><IconAction type="button" variant="ghost" size="icon-sm" onClick={() => setRevision(n => n + 1)} label="Refresh run history"><Clock size={15}/></IconAction></div>
     {!entries.length && <p>No activity in this conversation yet.</p>}
     {runs === null && !runsError && <p role="status">Loading recent runs…</p>}
     {runsError && <p role="status">Run history unavailable. Conversation messages are still available. <button onClick={() => setRevision(n => n + 1)} className="underline">Retry</button></p>}
@@ -122,7 +123,7 @@ export function CompanionActivity({ chat, working }: { chat: Chat; working: bool
     {runs !== null && !runsError && !runs.length && entries.length > 0 && <p className="companion-activity-note">No matching execution records in recent run history.</p>}
     <Dialog open={Boolean(turn || run)} onOpenChange={open => { if (!open) setSelection(null); }}>
       {(turn || run) && <DialogContent className="companion-inspector">
-        <div className="companion-mail-dialog-head"><div><DialogTitle>{turn ? turnTitle(turn) : 'Agent run'}</DialogTitle><DialogDescription>{turn ? 'Conversation record' : statusLabel(run!.status) + (run!.modelKey ? ' · ' + run!.modelKey : '')}</DialogDescription></div><DialogClose asChild><button type="button" className="companion-mail-close" aria-label="Close activity"><X size={18}/></button></DialogClose></div>
+        <div className="companion-mail-dialog-head"><div><DialogTitle>{turn ? turnTitle(turn) : 'Agent run'}</DialogTitle><DialogDescription>{turn ? 'Conversation record' : statusLabel(run!.status) + (run!.modelKey ? ' · ' + run!.modelKey : '')}</DialogDescription></div><IconAction type="button" variant="ghost" size="icon-sm" className="companion-mail-close" label="Close activity" onClick={() => setSelection(null)}><X size={18}/></IconAction></div>
         {turn && <div className="companion-inspector-layout">
           <aside className="companion-timeline" aria-label="Recorded conversation steps">
             <div><span className="companion-activity-icon"><MessageSquare size={15}/></span><span>Request received<small>{time(turn.request.createdAt)}</small></span></div>

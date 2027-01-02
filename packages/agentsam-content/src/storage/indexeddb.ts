@@ -56,11 +56,17 @@ const remove = (table: string, key: IDBValidKey) => query<undefined>(table, 'rea
 export function createIndexedDbContentStorage(accountId: string): {
   store: ContentStore;
   provider: ContentProvider;
+  /** Read exactly one account-owned original, with no object URL or bulk hydration. */
+  readBlob(ref: string): Promise<Blob | null>;
 } {
   if (!accountId?.trim()) throw new Error('content_storage_account_required');
   const bytes = new Map<string, StoredObject>();
   const urls = new Map<string, string>();
   const objectKey = (ref: string) => accountId + ':' + ref;
+  const readObject = async (ref: string) => {
+    const object = await read<StoredObject | undefined>('objects', objectKey(ref));
+    return object?.accountId === accountId && object.ref === ref ? object : null;
+  };
   let warming: Promise<void> | undefined;
   const ready = () => warming ||= readAll<StoredObject>('objects').then((objects) => {
     for (const object of objects.filter((o) => o.accountId === accountId)) bytes.set(object.ref, object);
@@ -125,12 +131,12 @@ export function createIndexedDbContentStorage(accountId: string): {
       })), cursor: start + limit < all.length ? String(start + limit) : undefined };
     },
     async head(ref) {
-      await ready();
-      const object = bytes.get(ref);
+      const object = await readObject(ref);
+      if (object) bytes.set(ref, object);
+      else bytes.delete(ref);
       return object ? { ref, name: object.name, mime: object.mime, bytes: object.bytes.byteLength, meta: object.meta, createdAt: object.createdAt } : null;
     },
     async upload(input) {
-      await ready();
       if (!input.bytes) throw new Error('content_local_upload_requires_bytes');
       const ref = 'loc_' + crypto.randomUUID();
       const object: StoredObject = {
@@ -142,7 +148,6 @@ export function createIndexedDbContentStorage(accountId: string): {
       return { provider: 'local', ref, role: 'original', mime: object.mime, bytes: object.bytes.byteLength };
     },
     async delete(ref) {
-      await ready();
       const url = urls.get(ref);
       if (url) { URL.revokeObjectURL(url); urls.delete(ref); }
       await remove('objects', objectKey(ref));
@@ -158,5 +163,11 @@ export function createIndexedDbContentStorage(accountId: string): {
       return url;
     },
   };
-  return { store, provider };
+  return {
+    store, provider,
+    async readBlob(ref) {
+      const object = await readObject(ref);
+      return object ? new Blob([object.bytes as BlobPart], {type: object.mime || 'application/octet-stream'}) : null;
+    },
+  };
 }

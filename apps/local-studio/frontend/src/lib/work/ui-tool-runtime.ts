@@ -2,7 +2,7 @@
 import { isArchiveFile, listArchive } from "./archive.ts";
 import { UI_TOOL_NAMES, type UiToolCall, type UiToolResult } from "./ui-tools.ts";
 
-export type RuntimeAttachment = { id?: string; name: string; mimeType: string; size: number; kind: "image" | "file" };
+export type RuntimeAttachment = { id?: string; name: string; mimeType: string; size: number; kind: "image" | "file"; source?: {type: "blob" | "remote"} };
 export type UiToolDeps<A extends RuntimeAttachment = RuntimeAttachment> = {
   attachments: A[];
   readAttachment(ref: A): Promise<Uint8Array>;
@@ -46,7 +46,7 @@ export function createUiToolRuntime<A extends RuntimeAttachment>(deps: UiToolDep
         if (call.name === "attachment_list") {
           const offset = args.offset === undefined ? 0 : Number(args.offset);
           if (!Number.isSafeInteger(offset) || offset < 0) return { ok: false, error: "offset_invalid" };
-          const page = originals.slice(offset, offset + 10).map(ref => ({ id: ref.id, name: ref.name, mime_type: ref.mimeType, bytes: ref.size }));
+          const page = originals.slice(offset, offset + 10).map(ref => ({ id: ref.id, name: ref.name, mime_type: ref.mimeType, bytes: ref.size, ...(ref.source ? { original_availability: ref.source.type === "remote" ? "durable" : "device_local" } : {}) }));
           return { ok: true, attachments: page, total: originals.length,
             ...(offset + page.length < originals.length ? { next_offset: offset + page.length } : {}) };
         }

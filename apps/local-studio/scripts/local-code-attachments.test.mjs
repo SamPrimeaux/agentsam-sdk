@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { DeviceOriginalUnavailableError } from '../frontend/src/lib/content/chat-attachment-custody.ts';
 import { materializeLocalCodeAttachments,safeAttachmentFilename } from '../frontend/src/lib/work/local-code-attachments.ts';
 
 const bytes=Buffer.from([71,73,70,56,57,97,0,255,0]);
@@ -13,7 +14,7 @@ function fixture({badHash=false}={}){
       const original=Buffer.from(body.content,'base64');
       assert.deepEqual(original,bytes);
       assert.equal(body.mode,0o600);
-      return {path:'/home/user/'+body.path.slice(2),bytes:original.length,sha256:badHash?'bad':createHash('sha256').update(original).digest('hex')};
+      return {path:'/workspace/fixture/'+body.path.slice(2),bytes:original.length,sha256:badHash?'bad':createHash('sha256').update(original).digest('hex')};
     }
     return {};
   }};
@@ -38,6 +39,7 @@ test('rejects oversized and cross-account attachments before creating runtime fi
   const signal=new AbortController().signal;
   await assert.rejects(materializeLocalCodeAttachments([{...makeRef('a'),size:40*1024*1024}],'acct_a','test',signal,deps),/limit/);
   await assert.rejects(materializeLocalCodeAttachments([{...makeRef('a'),source:{type:'remote',attachmentId:'x',accountId:'acct_b'}}],'acct_a','test',signal,deps),/different account/);
+  await assert.rejects(materializeLocalCodeAttachments([{...makeRef('a'),source:{type:'blob',blobId:'x',accountId:'acct_b'}}],'acct_a','test',signal,deps),/different account/);
   assert.equal(deps.calls.length,0);
 });
 test('refuses a corrupt transfer receipt before making an attachment path available',async()=>{
@@ -72,4 +74,23 @@ test('binary failure does not fall back and cleans only the exact original candi
   await assert.rejects(materializeLocalCodeAttachments([makeRef('a')],'acct_a','test',new AbortController().signal,deps),/receipt lost/);
   assert.ok(!deps.calls.some(call=>call.route==='create'));
   assert.equal(deps.calls.find(call=>call.route==='remove').body.expected_sha256,createHash('sha256').update(bytes).digest('hex'));
+});
+
+test('unavailable historical device originals do not block current native execution',async()=>{
+  const deps=fixture();
+  deps.read=async(ref)=>{if(ref.id==='old')throw new DeviceOriginalUnavailableError();return new Blob([bytes]);};
+  const staged=await materializeLocalCodeAttachments([makeRef('old'),makeRef('current')],'acct_a','test',new AbortController().signal,deps,{optionalMissing:new Set(['old'])});
+  assert.deepEqual([...staged.missing],['old']);
+  assert.ok(staged.files.has('current'));
+  assert.equal(deps.calls.filter(call=>call.route==='create').length,1);
+  await staged.cleanup();
+});
+
+test('missing current originals and historical integrity errors fail explicitly',async()=>{
+  const deps=fixture();
+  deps.read=async()=>{throw new DeviceOriginalUnavailableError();};
+  await assert.rejects(materializeLocalCodeAttachments([makeRef('current')],'acct_a','test',new AbortController().signal,deps,{optionalMissing:new Set()}),{name:'DeviceOriginalUnavailableError'});
+  assert.ok(!deps.calls.some(call=>call.route==='create'));
+  deps.read=async()=>{throw new Error('integrity verification failed');};
+  await assert.rejects(materializeLocalCodeAttachments([makeRef('old')],'acct_a','test',new AbortController().signal,deps,{optionalMissing:new Set(['old'])}),/integrity verification failed/);
 });

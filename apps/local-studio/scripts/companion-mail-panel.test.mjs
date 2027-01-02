@@ -71,7 +71,10 @@ test('companion Mail modal replies and forwards through the real send endpoint, 
 test('mail reader has real message selection and settings, with separate existing mail approval queue',()=>{
   const panel = read('apps/local-studio/frontend/agentsam/CompanionMail.tsx');
   assert.match(panel,/companion-mail-reader-list/);
-  assert.match(panel,/aria-label="Agent mail settings"/);
+  assert.match(panel,/<IconAction\b[^>]*label="Agent mail settings"/);
+  const iconAction = read('apps/local-studio/frontend/src/components/ui/icon-action.tsx');
+  assert.match(iconAction,/aria-label=\{label\}/);
+  assert.match(iconAction,/<TooltipContent/);
   assert.match(panel,/Dialog open=\{settingsOpen\}/);
   assert.match(panel,/CodeApprovalMenu inline resourceFilter="mail"/);
   assert.match(panel,/hasAttachments &&/);

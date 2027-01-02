@@ -129,3 +129,59 @@ node --test apps/local-studio/backend/worker/conversation-attachments.test.mjs  
 
 This branch is a first reversible integration wave, not a completed universal
 resource plane. Continue from verified code and evidence, not from a fresh audit.
+
+
+## Follow-up: local-first custody and explicit promotion
+
+The founder clarified that selecting or pasting a resource must not automatically
+create R2 objects and D1 attachment rows. Resource identity, physical location,
+execution accessibility and durability are independent. The previous composer
+repair's unconditional upload during file selection has been replaced.
+
+* The existing account-scoped IndexedDB content provider stages byte-identical
+  device originals for Chat/Work/Code draft selection. A local storage/quota
+  failure is surfaced, never converted into a cloud upload. New references carry
+  their account scope and SHA-256; legacy unscoped device references retain the
+  narrowly guarded compatibility read path.
+* A draft card displays its custody and exposes an explicit upload action for a
+  private durable original. Promotion verifies the original hash, size and
+  returned owner, preserves logical attachment identity and retains the local
+  draft if the upload fails. Existing durable references do not re-upload.
+* Local Code still stages task files via the existing native binary path where
+  negotiated. Hosted machine materialization requires a durable reference and
+  refuses device-local sources with a recovery instruction; it does not
+  silently upload files in a model tool call. Project-context attachment upload
+  remains a separate explicit durable action. Model/provider conversion on send
+  may still send necessary content to the selected service; that is not a
+  durable R2 registration.
+* Device-original read/upload/delete and head use individual IndexedDB records,
+  not whole-library byte hydration. A direct Blob reader avoids temporary
+  delivery-object URL creation for every original read. Existing general
+  content-library list/warm behavior is unchanged and should be reviewed
+  separately. A missing device-local original in earlier conversation history
+  is represented accurately rather than blocking a new turn; required current
+  inputs and integrity/authorization errors remain strict.
+* Both browser and packaged WebView selection currently use this same local
+  IndexedDB adapter. The native daemon provides verified execution staging,
+  not a finished native-persistent resource cache. Still required: a shared
+  native storage adapter with actual disk/volume selection, reservation and
+  cache leases, bounded eviction and startup reconciliation; browser quota
+  awareness; explicit cache-vs-durable retention tracking; direct file-handle
+  references where supported; removal of the hosted 20 MiB transfer ceiling;
+  native and remote parity, and actual UI/device verification. Do not delete
+  originals based on age until custody and reference/lease evidence prove
+  they are disposable.
+
+Follow-up checks (source-only test doubles for browser storage and network;
+no full app dependency reinstall on the critically low-space Mac):
+
+```sh
+node --test apps/local-studio/scripts/{attachment-custody,indexeddb-original-custody,local-code-attachments,composer-capabilities}.test.mjs   apps/local-studio/backend/worker/conversation-attachments.test.mjs
+tsc --noEmit --strict --lib es2023,dom --target es2022 --module nodenext   apps/local-studio/frontend/src/lib/content/chat-attachment-custody.ts
+```
+
+The first cumulative CI run also found the inherited nonportable home-directory
+fixture and nine icon-only controls lacking the shared accessible action helper.
+Those are corrected using a portable fixture and the existing IconAction
+primitive; the mail presentation test now verifies its actual accessible-label
+and tooltip contract rather than requiring raw button markup.

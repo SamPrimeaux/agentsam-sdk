@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Forward, Inbox, LoaderCircle, Mail, Paperclip, RefreshCw, Reply, Send, Settings, ShieldCheck, X } from 'lucide-react';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { IconAction } from '@/components/ui/icon-action';
 import { CodeApprovalMenu } from '@/components/workbench/code-approval-menu';
 
 /**
@@ -316,7 +317,7 @@ export function CompanionMail() {
   return <section className="companion-log companion-mail" aria-label="Agent mail">
     <div className="companion-panel-heading">
       <h3>{approvalFolder ? 'Mail approvals' : folder === 'sent' ? 'Sent' : 'Inbox'}</h3>
-      <div className="companion-mail-tools"><button type="button" aria-label="Refresh mail" title="Refresh mail" onClick={() => setRevision(value => value + 1)}><RefreshCw size={16}/></button><button type="button" aria-label="Agent mail settings" title="Agent mail settings" onClick={() => setSettingsOpen(true)}><Settings size={18}/></button></div>
+      <div className="companion-mail-tools"><IconAction type="button" variant="ghost" size="icon-sm" label="Refresh mail" onClick={() => setRevision(value => value + 1)}><RefreshCw size={16}/></IconAction><IconAction type="button" variant="ghost" size="icon-sm" label="Agent mail settings" onClick={() => setSettingsOpen(true)}><Settings size={18}/></IconAction></div>
     </div>
     {error && <p role="alert">{error} <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Retry</button></p>}
     {addresses === null && !error && <p role="status">Loading agent mailboxes…</p>}
@@ -361,7 +362,7 @@ export function CompanionMail() {
 
     <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
       <DialogContent className="companion-mail-settings">
-        <div className="companion-mail-dialog-head"><div><DialogTitle>Agent email settings</DialogTitle><DialogDescription>Manage the selected agent mailbox.</DialogDescription></div><DialogClose asChild><button type="button" className="companion-mail-close" aria-label="Close email settings"><X size={18}/></button></DialogClose></div>
+        <div className="companion-mail-dialog-head"><div><DialogTitle>Agent email settings</DialogTitle><DialogDescription>Manage the selected agent mailbox.</DialogDescription></div><IconAction type="button" variant="ghost" size="icon-sm" className="companion-mail-close" label="Close email settings" onClick={() => setSettingsOpen(false)}><X size={18}/></IconAction></div>
         {mailbox ? <><div className="companion-settings-item"><Mail size={24}/><div><strong>{mailbox.address}</strong><small>{mailbox.display_name || 'Agent mailbox'}</small></div><span className="companion-settings-status">{mailbox.status}</span></div>
           <dl className="companion-inspector-fields"><dt>Incoming mail</dt><dd>{truthy(mailbox.can_receive) ? 'Enabled' : 'Not enabled'}</dd><dt>Outgoing mail</dt><dd>{sendable ? 'Enabled' : 'Not verified'}</dd>{mailbox.verification_status && <><dt>Verification</dt><dd>{mailbox.verification_status}</dd></>}</dl>
         </> : <p>No email address is connected.</p>}
@@ -372,13 +373,11 @@ export function CompanionMail() {
 
     <Dialog open={!!openPreview} onOpenChange={open => { if (!open && !compose?.sending) closeMessage(); }}>
       {openPreview && <DialogContent className="companion-mail-dialog companion-mail-reader">
-        <aside className="companion-mail-reader-list"><div className="companion-panel-heading"><div><strong>{folder === 'sent' ? 'Sent' : 'Inbox'}</strong><small>{mailbox?.address}</small></div><button type="button" aria-label="Agent mail settings" disabled={!!compose} onClick={() => { closeMessage(); setSettingsOpen(true); }}><Settings size={17}/></button></div><ul className="companion-mail-list">{items?.map(item => mailRow(item, true))}</ul></aside>
+        <aside className="companion-mail-reader-list"><div className="companion-panel-heading"><div><strong>{folder === 'sent' ? 'Sent' : 'Inbox'}</strong><small>{mailbox?.address}</small></div><IconAction type="button" variant="ghost" size="icon-sm" label="Agent mail settings" disabled={!!compose} onClick={() => { closeMessage(); setSettingsOpen(true); }}><Settings size={17}/></IconAction></div><ul className="companion-mail-list">{items?.map(item => mailRow(item, true))}</ul></aside>
         <div className="companion-mail-reader-main">
         <div className="companion-mail-dialog-head">
           <DialogTitle>{openPreview.subject || '(no subject)'}</DialogTitle>
-          <DialogClose asChild>
-            <button type="button" className="companion-mail-close" aria-label="Close message" disabled={!!compose?.sending}><X size={18} /></button>
-          </DialogClose>
+          <IconAction type="button" variant="ghost" size="icon-sm" className="companion-mail-close" label="Close message" disabled={!!compose?.sending} onClick={closeMessage}><X size={18}/></IconAction>
         </div>
         <DialogDescription>
           {folder === 'sent' ? 'To ' + (openPreview.to || '') : 'From ' + (openPreview.from || '')}
