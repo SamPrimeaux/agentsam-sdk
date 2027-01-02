@@ -44,6 +44,8 @@
   },
   "vars": {
     "IDENTITY_CHROME_EXTENSION_REDIRECT": "https://mphocnmbcojpcjolbohcedffdobodiml.chromiumapp.org/oauth",
+    "AGENTSAM_OPENAI_OAUTH_CLIENT_ID": "oaiapp_WwYzsxhP6tteFN44ezhATKX69",
+    "AGENTSAM_OPENAI_OAUTH_REDIRECT_URI": "https://agentsam.inneranimalmedia.com/api/oauth/openai/callback",
     "GOOGLE_CLIENT_ID": "246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com",
     "GOOGLE_AGENT_DESKTOP_CLIENT_ID": "246811022042-eh2s6fnuj9tn1m52stv7656kftipo6f4.apps.googleusercontent.com",
     "GOOGLE_DESKTOP_CLIENT_ID": "246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com",

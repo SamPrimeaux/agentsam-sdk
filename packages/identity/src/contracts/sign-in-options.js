@@ -71,6 +71,12 @@ export const STOCK_SIGN_IN_OPTIONS = Object.freeze([
     cmsDefault: true,
   },
   {
+    id: 'openai', label: 'Sign in with ChatGPT', shortLabel: 'ChatGPT', kind: 'oidc', status: 'ready',
+    description: 'Confidential, identity-only Sign in with ChatGPT (OIDC + PKCE).',
+    requiredEnv: ['AGENTSAM_OPENAI_OAUTH_CLIENT_ID', 'AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET', 'AGENTSAM_OPENAI_OAUTH_REDIRECT_URI'],
+    implementation: 'src/providers/openai',
+  },
+  {
     id: 'chatgpt',
     label: 'ChatGPT',
     shortLabel: 'ChatGPT',
@@ -78,7 +84,7 @@ export const STOCK_SIGN_IN_OPTIONS = Object.freeze([
     status: 'ready',
     description:
       'Sign in via ChatGPT / OpenAI Apps SDK hosted identity (oai-authenticated headers → NormalizedExternalIdentity).',
-    aliases: ['openai', 'chatgpt-hosted'],
+    aliases: ['chatgpt-hosted'],
     requiredEnv: [],
     implementation: 'src/providers/chatgpt',
   },
@@ -102,7 +108,7 @@ export function getStockSignInOption(id) {
   if (key === 'iam') {
     return STOCK_SIGN_IN_OPTIONS.find((row) => row.id === 'inneranimalmedia') || null;
   }
-  if (key === 'openai' || key === 'chatgpt_hosted') {
+  if (key === 'chatgpt_hosted') {
     return STOCK_SIGN_IN_OPTIONS.find((row) => row.id === 'chatgpt') || null;
   }
   return (

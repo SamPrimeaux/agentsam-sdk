@@ -5,6 +5,7 @@ import { GcpProvider } from './gcp/index.js';
 import { EmailProvider } from './email/index.js';
 import { IamProvider } from './iam/index.js';
 import { CloudflareProvider } from './cloudflare/index.js';
+import { OpenAIProvider } from './openai/index.js';
 import { ChatGptProvider } from './chatgpt/index.js';
 
 /**
@@ -22,6 +23,7 @@ export const identityProviders = Object.freeze({
   iam: IamProvider,
   cloudflare: CloudflareProvider,
   chatgpt: ChatGptProvider,
+  openai: OpenAIProvider,
 });
 
 /** @param {string} id */
@@ -30,7 +32,7 @@ export function getIdentityProvider(id) {
   if (key === 'iam' || key === 'inneranimal') {
     return identityProviders.inneranimalmedia || identityProviders.iam || null;
   }
-  if (key === 'openai' || key === 'chatgpt-hosted' || key === 'chatgpt_hosted') {
+  if (key === 'chatgpt-hosted' || key === 'chatgpt_hosted') {
     return identityProviders.chatgpt || null;
   }
   return identityProviders[key] || null;
@@ -48,4 +50,5 @@ export {
   IamProvider,
   CloudflareProvider,
   ChatGptProvider,
+  OpenAIProvider,
 };

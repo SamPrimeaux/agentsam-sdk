@@ -22,6 +22,7 @@ import {
   EmailProvider,
   CloudflareProvider,
   ChatGptProvider,
+  OpenAIProvider,
 } from './providers/index.js';
 import {
   STOCK_SIGN_IN_OPTIONS,
@@ -55,6 +56,7 @@ export {
   EmailProvider,
   CloudflareProvider,
   ChatGptProvider,
+  OpenAIProvider,
   STOCK_SIGN_IN_OPTIONS,
   CMS_STOCK_SIGN_IN_IDS,
   listStockSignInOptions,
@@ -208,3 +210,6 @@ export function createIdentityClient(config = {}) {
     _runtime: runtime,
   });
 }
+
+export * from './providers/openai/oauth.js';
+export { resolveOpenAIAccount } from './providers/openai/account.js';

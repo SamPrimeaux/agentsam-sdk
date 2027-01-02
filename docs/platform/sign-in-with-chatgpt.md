@@ -1,0 +1,14 @@
+# Sign in with ChatGPT — hosted identity
+AgentSam uses the registered confidential client and identity-only scopes. Configure the public client ID and exact callback in Wrangler vars; install AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET via Wrangler secrets. Never use the API key as this secret.
+
+- GET /api/oauth/openai/availability — only public configuration.
+- GET /api/oauth/openai/start — browser sign-in and existing native handoff.
+- GET /api/oauth/openai/link — authenticated confirmation page for adding this sign-in method.
+- POST /api/oauth/openai/start — explicit linking from an authenticated same-origin browser form (never email-only linking).
+- GET /api/oauth/openai/callback — verify and consume state, then exchange and validate ID token.
+
+Both branded clients use the same D1 database. Registration-specific subject keys are hashes of issuer, client ID, subject; account identity records are immutable. To connect both registrations to an existing account, authenticate with an existing method and explicitly link each client. Existing hosted-header ChatGPT identity remains a separate trusted-host path.
+
+Persistence uses identity_oauth_states, auth_users, auth_user_emails, accounts, account_memberships, account_identities and auth_sessions. No new tables, no provider access/refresh tokens stored during website sign-in. Native direct ChatGPT plan usage is a distinct public dynamic client authorization and is not enabled by this identity registration. Paid or remote hosted plan usage requires eligibility; do not use this client secret in a distributed binary.
+
+Production rollout: test existing and new users, explicit linking, cross-site callback, expiration, replay, different client audience, missing secret, and native handoff; confirm both callback hosts and IAM session interoperability before enabling either app publicly.
