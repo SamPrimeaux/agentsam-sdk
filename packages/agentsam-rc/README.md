@@ -48,10 +48,19 @@ Tests exercise actual local MCP stdio, filesystem, terminal output, native inter
 
 ### Superbash (POSIX script composition)
 
-`sam.superbash` accepts an explicit `connection_id`, absolute `cwd`, inline `script`, optional `timeout_ms`, and optional `approval_id` for the same pending action. It composes installed executables (Bash, Git, jq, Python, Node, Rust, Go, Swift, etc.) in one authorized request. The script runs with profile-free Bash, `-e` and `pipefail`, a restricted inherited environment, and the canonical terminal job/output path. The response includes `script_sha256`, `status`, `ok`, and the actual job/connection receipt. Nonzero exit or timeout is a failed result. This is trusted user-space shell access, not filesystem or network isolation. Missing Bash or a wrong target fails; no implicit fallback. The RC transport supports inline scripts bounded by the existing 20 KB encoded terminal command limit; the SDK's separately authorized immutable artifact store is unchanged.
+`sam.superbash` accepts an explicit `connection_id`, absolute `cwd`, inline `script`, optional `timeout_ms`, and optional `approval_id` for the same pending action. It composes installed executables (Bash, Git, jq, Python, Node, Rust, Go, Swift, etc.) in one authorized request. The script runs with profile-free Bash, `-e` and `pipefail`, a restricted inherited environment, and the canonical terminal job/output path. The hosted registry key is `agentsam.sam.superbash`; it uses the existing `terminal.execute` capability. The response includes `script_sha256`, `status`, `ok`, and the actual job/connection receipt. Nonzero exit or timeout is a failed result. This is trusted user-space shell access, not filesystem or network isolation. Missing Bash or a wrong target fails; no implicit fallback. The RC transport supports inline scripts bounded by the existing 20 KB encoded terminal command limit; the SDK's separately authorized immutable artifact store is unchanged.
 
 Example MCP arguments (select the real account-owned connection and project directory first):
 
 ```json
 {"connection_id":"<from rc.machines.list>","cwd":"/absolute/project","script":"git status --short; git diff --stat; command -v jq"}
 ```
+
+Hosted activation: the canonical D1 entry is staged by
+`1511_superbash_registry.sql` with `is_active=0`. After the compatible main
+revision is deployed and the RC plugin and workflow runner are verified,
+activate only that exact row through the existing registry management
+path. Do not enable it on an older deployment. Existing OAuth grants use
+`terminal.execute` and no new scope. The workflow template uses the exact
+registered operation and always binds approval to a digest of connection,
+cwd, script and effective timeout.

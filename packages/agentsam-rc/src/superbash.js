@@ -32,3 +32,26 @@ export async function hashSuperbash(script) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+
+export const SUPERBASH_TOOL_KEY = 'agentsam.sam.superbash';
+export function assertSuperbashTarget(target) {
+  if (/^(win|windows)/i.test(String(target?.platform || target?.os || '')))
+    throw fault('superbash_posix_runtime_required');
+}
+export function superbashReceipt(receipt, script_sha256) {
+  const status = receipt.timed_out ? 'timed_out'
+    : receipt.exit_code === 0 && !receipt.signal ? 'completed' : 'failed';
+  return { ...receipt, operation: 'sam.superbash', script_sha256, status, ok: status === 'completed' };
+}
+
+/** The public shell-composition operation has no implicit target or job override. */
+export function validateSuperbashInput(args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)
+    || Object.keys(args).some(key => !['connection_id', 'cwd', 'script', 'timeout_ms'].includes(key)))
+    throw fault('superbash_input_invalid');
+  if (typeof args.connection_id !== 'string' || !args.connection_id.trim() || args.connection_id !== args.connection_id.trim())
+    throw fault('machine_connection_id_required');
+  if (args.timeout_ms !== undefined && (!Number.isSafeInteger(args.timeout_ms) || args.timeout_ms < 1 || args.timeout_ms > 7200000))
+    throw fault('superbash_timeout_invalid');
+  return compileSuperbash(args);
+}

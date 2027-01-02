@@ -7,7 +7,7 @@ import { emitStudioNotifyEvent } from './notify-host.js';
 import { assertApprovalStepUp } from './passkeys.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 import { selectWorkflowEdge, validateWorkflowEdge, validateWorkflowOutgoingEdges } from './workflow-edge-routing.js';
-import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction } from './workflow-action-runtime.js';
+import { resolveWorkflowAction, validateWorkflowActionGraph, executeWorkflowAction, workflowActionApprovalBinding, approvalMatchesWorkflowAction, workflowActionInput } from './workflow-action-runtime.js';
 import { planParallel, runBranches } from './workflow-parallel.js';
 // Local Studio adapter. D1 owns the published graph and run receipt;
 // Cloudflare owns execution, timing and pause/resume/terminate.
@@ -240,7 +240,7 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
       report.runnable = false;
     }
     if (report.runnable && graph.nodes.some(node => node.kind === 'action')) {
-      const actions = await validateWorkflowActionGraph(env, accountId, graph, { ...workflowActionOptions, supportedSchema });
+      const actions = await validateWorkflowActionGraph(env, accountId, graph, { ...workflowActionOptions, supportedSchema, matchesSchema });
       if (!actions.runnable) report.errors.push(...actions.errors);
       report.runnable = report.errors.length === 0;
     }
@@ -413,7 +413,7 @@ export async function startWorkflowFromHook(env, args, loadGraph) {
     throw new Error('hook_workflow_published_revision_unavailable');
   const report = analyzeWorkflow(graph, env);
   if (report.runnable && graph.nodes.some(node => node.kind === 'action')) {
-    const actions = await validateWorkflowActionGraph(env, target.account_id, graph, { supportedSchema });
+    const actions = await validateWorkflowActionGraph(env, target.account_id, graph, { supportedSchema, matchesSchema, hookStart: true });
     if (!actions.runnable) report.errors.push(...actions.errors);
     report.runnable = report.errors.length === 0;
   }
@@ -510,6 +510,7 @@ async function savePendingApproval(db, runId, accountId, pending, executionStepI
     resourceType: pending.resourceType || null,
     resourceId: pending.resourceId || null,
     resourceRevision: pending.resourceRevision || null,
+    ...(pending.inputDigest ? { inputDigest: pending.inputDigest } : {}),
     riskLevel: pending.riskLevel || 'medium',
     revision: pending.revision ?? null,
     createdAt: pending.createdAt,
@@ -647,6 +648,7 @@ async function saveApprovalDecision(db, runId, accountId, pending, decision) {
     resourceType: pending.resourceType || null,
     resourceId: pending.resourceId || null,
     resourceRevision: pending.resourceRevision || null,
+    ...(pending.inputDigest ? { inputDigest: pending.inputDigest } : {}),
     riskLevel: pending.riskLevel || null,
     revision: pending.revision ?? null,
     decidedAt,
@@ -786,7 +788,7 @@ async function approvedActionReceipt(db, accountId, runId, node, resolved, args,
       approvalId: row.id, decision: 'approved', actorId: row.approved_by || response.actorId || null,
       decidedAt: Number(row.decided_at || 0) * 1000 || response.decidedAt || null,
     };
-    if (approvalMatchesWorkflowAction(receipt, node, resolved, args, revision)) return receipt;
+    if (await approvalMatchesWorkflowAction(receipt, node, resolved, args, revision)) return receipt;
   }
   return null;
 }
@@ -901,6 +903,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
         const ttlSec = Math.min(31536000, Math.max(1, Math.floor(Number(node.config?.ttl_sec) || 86400)));
         let binding = null;
         let targetAction = null;
+        let approvalInput = result;
         let actionSummary = String(node.config?.action_summary || node.config?.action_summary_template || node.title || 'Review this workflow step').slice(0, 2000);
         let riskLevel = String(node.config?.risk_level || '') || null;
         const targetNodeKey = String(node.config?.target_node_key || '');
@@ -908,11 +911,13 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
           const targetNode = nodes.get(targetNodeKey);
           targetAction = await step.do('Resolve reviewed action ' + targetNodeKey,
             () => resolveAction(env, accountId, targetNode));
+          const reviewedInput = workflowActionInput(targetNode, targetAction, result);
+          approvalInput = reviewedInput;
           const inputSchema = typeof targetAction.tool.input_schema === 'string' ? read(targetAction.tool.input_schema) : targetAction.tool.input_schema || {};
-          if (!supportedSchema(inputSchema) || !matchesSchema(result, targetNode.inputSchema || {}) || !matchesSchema(result, inputSchema)) {
+          if (!supportedSchema(inputSchema) || !matchesSchema(reviewedInput, targetNode.inputSchema || {}) || !matchesSchema(reviewedInput, inputSchema)) {
             throw new Error('The reviewed action input does not match its registered tool schema.');
           }
-          binding = workflowActionApprovalBinding(targetNode, targetAction, result, revision);
+          binding = await workflowActionApprovalBinding(targetNode, targetAction, reviewedInput, revision);
           riskLevel = binding.riskLevel;
           await step.do('Bind reviewed action to approval receipt ' + node.nodeKey, () =>
             updateWorkflowExecutionStep(db, accountId, id, executionStep.id, {
@@ -947,13 +952,14 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
             resourceType: binding?.resourceType || null,
             resourceId: binding?.resourceId || null,
             resourceRevision: binding?.resourceRevision || null,
+            ...(binding?.inputDigest ? { inputDigest: binding.inputDigest } : {}),
             riskLevel,
             revision,
             createdAt,
             expiresAt: createdAt + ttlSec * 1000,
             stepType: 'approval',
             approvalType: 'workflow',
-            sanitizedInput: result,
+            sanitizedInput: approvalInput,
             toolName: targetAction?.tool?.display_name || targetAction?.tool?.tool_key || null,
             handlerKey: targetAction?.tool?.handler_key || null,
             routeKey: targetAction?.tool?.route_key || null,
@@ -987,6 +993,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
         try {
           const action = await step.do('Resolve registered action ' + node.nodeKey,
             () => resolveAction(env, accountId, node));
+          result = workflowActionInput(node, action, result);
           const inputSchema = typeof action.tool.input_schema === 'string' ? read(action.tool.input_schema) : action.tool.input_schema || {};
           const outputSchema = typeof action.tool.output_schema === 'string' ? read(action.tool.output_schema) : action.tool.output_schema || {};
           if (!supportedSchema(inputSchema) || !supportedSchema(outputSchema)) throw new Error('The registered tool schema uses unsupported constraints.');
@@ -994,7 +1001,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
             throw new Error('Action input does not match the registered tool schema.');
           }
           if (!bounded(result)) throw new Error('Action input exceeds the workflow payload limit.');
-          const binding = workflowActionApprovalBinding(node, action, result, revision);
+          const binding = await workflowActionApprovalBinding(node, action, result, revision);
           const resource = binding.resourceType ? {
             type: binding.resourceType, id: binding.resourceId, revision: binding.resourceRevision,
           } : null;
@@ -1094,6 +1101,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
               await step.do('Save action failure ' + node.nodeKey, () =>
                 updateWorkflowExecutionStep(db, accountId, id, executionStep.id, {
                   status: 'failed', error: { code: errorCode, message: 'Registered tool execution failed.' },
+                  ...(error.executionReceipt ? { output: error.executionReceipt } : {}),
                 }));
               priorOutputs[node.nodeKey] = { status: 'failed', error_code: errorCode };
               status = 'failed';

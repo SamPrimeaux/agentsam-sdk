@@ -6,6 +6,8 @@ import {
   listWorkflowActionCatalog,
   resolveWorkflowAction,
   workflowActionApprovalBinding,
+  approvalMatchesWorkflowAction,
+  workflowActionInput,
 } from './workflow-action-runtime.js';
 import { matchesSchema } from './work-workflow-runtime.js';
 
@@ -190,7 +192,7 @@ test('workflow action uses one account-wide approval and an exact approval bindi
   const f = fixture(t);
   const node = actionNode({ config: { ...actionNode().config, requires_approval: true } });
   const resolved = await resolveWorkflowAction(f.env, accountId, node, { loadPluginRegistry: f.loadPluginRegistry });
-  const binding = workflowActionApprovalBinding(node, resolved, args, 3);
+  const binding = await workflowActionApprovalBinding(node, resolved, args, 3);
   const approval = { approvalId: 'appr_0123456789abcdef0123456789abcdef', decision: 'approved', ...binding };
   let runtimeOptions;
   let execution;
@@ -237,7 +239,7 @@ test('a decision for a different resource cannot authorize a workflow action', a
   const f = fixture(t);
   const node = actionNode({ config: { ...actionNode().config, requires_approval: true } });
   const resolved = await resolveWorkflowAction(f.env, accountId, node, { loadPluginRegistry: f.loadPluginRegistry });
-  const binding = workflowActionApprovalBinding(node, resolved, args, 3);
+  const binding = await workflowActionApprovalBinding(node, resolved, args, 3);
   let runtimeCreated = false;
   await assert.rejects(
     executeWorkflowAction(f.env, {
@@ -285,4 +287,21 @@ test('Completeful native actions can use the account Vault selector without embe
   const resolved = await resolveWorkflowAction(f.env, accountId, actionNode(), { loadPluginRegistry: f.loadPluginRegistry });
   assert.equal(resolved.tool.plugin_key, 'completeful');
   assert.equal(resolved.plugin.secret_ref, 'completeful');
+});
+
+test('Superbash approval binds exact source, connection, cwd, and timeout; hook payload cannot replace graph script', async () => {
+  const args = { connection_id: 'conn_test', cwd: '/repo', script: 'git status --short', timeout_ms: 1000 };
+  const node = { kind: 'action', nodeKey: 'bash', config: { action_input: args }, timeoutMs: 2000 };
+  const resolved = { tool: { id: 'ast_sam_superbash', tool_key: 'agentsam.sam.superbash' }, mapping: { capability_key: 'terminal.execute' }, operation: 'sam.superbash', effectiveTool: { risk_level: 'high' } };
+  const selected = workflowActionInput(node, resolved, { script: 'untrusted webhook payload' });
+  assert.deepEqual(selected, args);
+  const binding = await workflowActionApprovalBinding(node, resolved, selected, 3);
+  const approval = { decision: 'approved', ...binding };
+  assert.match(binding.inputDigest, /^[0-9a-f]{64}$/);
+  assert.equal(await approvalMatchesWorkflowAction(approval, node, resolved, args, 3), true);
+  for (const change of [{ script: 'echo different' }, { cwd: '/other' }, { connection_id: 'conn_other' }, { timeout_ms: 1001 }]) {
+    assert.equal(await approvalMatchesWorkflowAction(approval, node, resolved, { ...args, ...change }, 3), false);
+  }
+  assert.equal(await approvalMatchesWorkflowAction({ ...approval, inputDigest: null }, node, resolved, args, 3), false);
+  await assert.rejects(workflowActionApprovalBinding(node, resolved, { ...args, timeout_ms: 3000 }, 3), /exceeds the workflow step budget/);
 });

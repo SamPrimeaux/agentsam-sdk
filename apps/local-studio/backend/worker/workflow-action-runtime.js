@@ -3,6 +3,9 @@ import { createLocalStudioPluginRuntime, loadPluginRegistry } from './plugin-reg
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { resolvePluginDispatchTarget } from '@inneranimalmedia/agentsam-sdk/plugins';
+import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash } from '../../../../packages/agentsam-rc/src/superbash.js';
+import { boundedTimeoutMs, EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
 const RISK_RANK = Object.freeze({ low: 0, medium: 1, high: 2, critical: 3 });
 const BLOCKED_HEALTH = new Set(['degraded', 'unhealthy', 'unreachable', 'auth_error', 'disabled']);
@@ -59,7 +62,8 @@ function supportsLocalStudioDispatch(tool, plugin) {
     return plugin.plugin_key === 'cloudflare-api-runtime';
   }
   if (target === 'native' || target === 'internal') {
-    return tool.handler_key === 'completeful'
+    return (tool.tool_key === SUPERBASH_TOOL_KEY && tool.plugin_key === 'agentsam-rc' && tool.handler_key === 'terminal.execute')
+      || tool.handler_key === 'completeful'
       || tool.handler_key === 'primetech_procedure'
       || tool.handler_key === 'vectorize'
       || tool.handler_config?.executor === 'vectorize';
@@ -223,7 +227,7 @@ export async function listWorkflowActionCatalog(env, accountId, options = {}) {
       handlerType: tool.handler_type || null,
       dispatchTarget: state.plugin ? resolvePluginDispatchTarget({ ...tool, plugin_transport: state.plugin.transport, plugin_kind: state.plugin.plugin_kind }) : tool.dispatch_target || null,
       riskLevel: effective.risk_level,
-      requiresApproval: Boolean(state.decision?.needsApproval),
+      requiresApproval: tool.tool_key === SUPERBASH_TOOL_KEY || Boolean(state.decision?.needsApproval),
     };
   });
   const byCapability = new Map();
@@ -301,11 +305,11 @@ export async function resolveWorkflowAction(env, accountId, node, options = {}) 
     // Single authorization removes the plugin/account second approval layer,
     // but a workflow author explicitly gating this node is a distinct,
     // deliberate approval requirement and remains binding.
-    requiresApproval: Boolean(auth.requiresApproval) || node.config?.requires_approval === true,
+    requiresApproval: tool.tool_key === SUPERBASH_TOOL_KEY || Boolean(auth.requiresApproval) || node.config?.requires_approval === true,
   };
 }
 
-export function workflowActionApprovalBinding(node, resolved, args, revision) {
+export async function workflowActionApprovalBinding(node, resolved, args, revision) {
   const resource = workflowActionResourceContext(node, args);
   return {
     targetNodeKey: node.nodeKey,
@@ -318,14 +322,32 @@ export function workflowActionApprovalBinding(node, resolved, args, revision) {
     resourceRevision: resource?.revision || null,
     riskLevel: resolved.effectiveTool.risk_level || 'medium',
     revision: Number(revision),
+    ...(resolved.tool.tool_key === SUPERBASH_TOOL_KEY ? { inputDigest: await superbashActionDigest(args, node) } : {}),
   };
 }
 
-export function approvalMatchesWorkflowAction(approval, node, resolved, args, revision) {
+export function workflowActionInput(node, resolved, prior) {
+  if (!Object.hasOwn(node.config || {}, 'action_input')) return prior;
+  if (resolved.tool.tool_key !== SUPERBASH_TOOL_KEY) throw new Error('Literal action input is only supported for Superbash.');
+  // Hook payloads remain event evidence, never executable source. The literal
+  // script is part of the immutable published graph revision.
+  return structuredClone(node.config.action_input);
+}
+
+async function superbashActionDigest(args, node) {
+  validateSuperbashInput(args);
+  const timeout = boundedTimeoutMs(args.timeout_ms);
+  const max = Math.min(node.timeoutMs || EXECUTION_TIMEOUTS.workflowStepMs, EXECUTION_TIMEOUTS.workflowStepMs);
+  if (timeout > max) throw new Error('Superbash timeout exceeds the workflow step budget.');
+  return hashSuperbash(JSON.stringify([args.connection_id, args.cwd, args.script, timeout]));
+}
+
+export async function approvalMatchesWorkflowAction(approval, node, resolved, args, revision) {
   if (!approval || approval.decision !== 'approved' || approval.targetNodeKey !== node.nodeKey
       || Number(approval.revision) !== Number(revision) || approval.toolId !== resolved.tool.id
       || approval.capabilityKey !== resolved.mapping.capability_key
       || (approval.authorizedOperation || null) !== (resolved.operation || null)) return false;
+  if (resolved.tool.tool_key === SUPERBASH_TOOL_KEY && approval.inputDigest !== await superbashActionDigest(args, node)) return false;
   const resource = workflowActionResourceContext(node, args);
   return (approval.resourceType || null) === (resource?.type || null)
     && (approval.resourceId || null) === (resource?.id || null)
@@ -350,6 +372,12 @@ export async function validateWorkflowActionGraph(env, accountId, graph, options
         errors.push(node.title + ': the registered tool output schema uses unsupported constraints.');
       }
       const config = node.config || {};
+      if (options.hookStart && action.tool.tool_key === SUPERBASH_TOOL_KEY && !Object.hasOwn(config, 'action_input')) throw new Error('Hook-triggered Superbash requires literal input in the published action.');
+      if (Object.hasOwn(config, 'action_input')) {
+        const literal = workflowActionInput(node, action, null);
+        await superbashActionDigest(literal, node);
+        if (options.matchesSchema && !options.matchesSchema(literal, action.inputSchema)) throw new Error('Literal action input does not match registered schema.');
+      }
       const resourceType = clean(config.resource_type);
       const idPath = clean(config.resource_id_path);
       const revisionPath = clean(config.resource_revision_path);
@@ -374,8 +402,9 @@ export async function executeWorkflowAction(env, input = {}, options = {}) {
   const membership = await workflowMembership(env.DB, actorId, accountId);
   if (!membership || !canRunWorkflow(membership.role)) throw new Error('The initiating user can no longer run workflows for this account.');
   const resource = workflowActionResourceContext(node, args);
+  if (resolved.tool.tool_key === SUPERBASH_TOOL_KEY) await superbashActionDigest(args, node);
   const needsApproval = resolved.requiresApproval;
-  if (needsApproval && !approvalMatchesWorkflowAction(approval, node, resolved, args, revision)) {
+  if (needsApproval && !await approvalMatchesWorkflowAction(approval, node, resolved, args, revision)) {
     throw new Error('This action requires an approved decision for the exact tool, operation, resource and workflow revision.');
   }
   if (typeof options.matchesSchema === 'function' && !options.matchesSchema(args, resolved.inputSchema || {})) {
@@ -387,6 +416,7 @@ export async function executeWorkflowAction(env, input = {}, options = {}) {
     toolKey: resolved.tool.tool_key,
     enforceAccountPolicy: true,
     materializeCloudflare: false,
+    ...(resolved.tool.tool_key === SUPERBASH_TOOL_KEY ? { handlers: createTerminalRuntimeHandlers(env, { accountId, sourceClient: 'workflow-canvas', remoteControl: true }) } : {}),
     needsApproval: async entry => {
       const current = await authorizeToolRecord(env.DB, accountId, entry.tool, resolved.mapping.capability_key, resolved.operation);
       return needsApproval || current.requiresApproval;
@@ -395,7 +425,9 @@ export async function executeWorkflowAction(env, input = {}, options = {}) {
       if (entry.tool?.id !== resolved.tool.id) return false;
       const currentMembership = await workflowMembership(env.DB, actorId, accountId);
       if (!currentMembership || !canRunWorkflow(currentMembership.role)) return false;
-      const owner = pluginOwner(runtime?.registry?.plugins || [], entry.tool);
+      const fresh = await (options.loadPluginRegistry || loadPluginRegistry)(env, accountId);
+      if (!fresh?.toolsVerified || !fresh.tools?.some(tool => tool.id === entry.tool.id && tool.tool_key === entry.tool.tool_key && Number(tool.is_active) === 1 && !Number(tool.is_degraded))) return false;
+      const owner = pluginOwner(fresh.plugins, entry.tool);
       if (!pluginReady(owner) || !supportsLocalStudioDispatch(entry.tool, owner)) return false;
       try {
         await authorizeToolRecord(env.DB, accountId, entry.tool, resolved.mapping.capability_key, resolved.operation);
@@ -427,7 +459,8 @@ export async function executeWorkflowAction(env, input = {}, options = {}) {
   });
   if (result && typeof result === 'object' && result.ok === false) {
     const error = new Error(String(result.error || result.message || 'The registered tool returned an unsuccessful result.'));
-    error.code = String(result.code || 'AGENTSAM_TOOL_EXECUTION_FAILED');
+    error.code = String(result.code || (resolved.tool.tool_key === SUPERBASH_TOOL_KEY ? 'superbash_' + (result.status || 'failed') : 'AGENTSAM_TOOL_EXECUTION_FAILED'));
+    if (resolved.tool.tool_key === SUPERBASH_TOOL_KEY) error.executionReceipt = { job_id: result.job_id, connection_id: result.connection_id, script_sha256: result.script_sha256, status: result.status, exit_code: result.exit_code ?? null, timed_out: result.timed_out, output_available: result.output_available };
     throw error;
   }
   return {

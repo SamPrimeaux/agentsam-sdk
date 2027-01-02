@@ -9,6 +9,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { RC_TOOLS } from './manifest.js';
 import { createRcToolRegistrar } from './tools.js';
 import { createFileAdapter, localPath, fault } from './files.js';
+import { validateSuperbashInput, hashSuperbash, superbashReceipt } from './superbash.js';
 
 const exec = promisify(execFile);
 const CONNECTION_ID = 'local';
@@ -158,6 +159,11 @@ export function createLocalAdapter({ cwd = process.cwd() } = {}) {
           break;
         case 'agentsam_terminal_local':
           result = await runCommand(a); break;
+        case 'sam.superbash': {
+          const compiled = validateSuperbashInput(a);
+          result = superbashReceipt({ ...await runCommand({ ...compiled, timeout_ms: a.timeout_ms }), connection_id: CONNECTION_ID }, await hashSuperbash(a.script));
+          break;
+        }
         case 'agentsam_terminal_output_get': {
           const job = jobs.get(a.job_id);
           if (!job) throw fault('terminal_job_not_found');

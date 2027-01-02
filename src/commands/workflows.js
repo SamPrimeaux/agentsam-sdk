@@ -30,7 +30,7 @@ export const WORKFLOWS_HELP = `
     agentsam workflows local verify <footprint-evidence-directory>
 
   Change them
-    agentsam workflows create <name>      Start a new draft  (--from steps.json or --template agent-trace-evaluation)
+    agentsam workflows create <name>      Start a new draft  (--from steps.json or --template agent-trace-evaluation|superbash-job)
     agentsam workflows edit <name>        Open it in your editor; saving updates the draft
     agentsam workflows edit <name> --rename "New name" --describe "What it is for"
 
@@ -188,8 +188,8 @@ export async function runWorkflows(argv = [], options = {}) {
       let start = {};
       if (f.template && f.from) { line(write, '  Choose either --template or --from.'); return 1; }
       if (f.template) {
-        if (f.template !== 'agent-trace-evaluation') { line(write, '  Unknown template. Available: agent-trace-evaluation'); return 1; }
-        start = JSON.parse(fs.readFileSync(new URL('../../templates/workflows/agent-trace-evaluation.json', import.meta.url), 'utf8'));
+        if (!['agent-trace-evaluation', 'superbash-job'].includes(f.template)) { line(write, '  Unknown template. Available: agent-trace-evaluation, superbash-job'); return 1; }
+        start = JSON.parse(fs.readFileSync(new URL('../../templates/workflows/' + f.template + '.json', import.meta.url), 'utf8'));
         const existing = await request(BASE + '?lifecycle=all');
         if (existing.some(w => w.workflowKey === slug(name))) {
           line(write, '  A workflow with this key already exists. Review that workflow or use another name.');

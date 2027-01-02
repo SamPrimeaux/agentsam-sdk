@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { applyPortableIdentityMigrations } from '../../packages/identity/migrations/apply-portable.js';
+import { compileSuperbash, SUPERBASH_TOOL_KEY } from '../../packages/agentsam-rc/src/superbash.js';
 import { createAgentSamRcServer, generateRcSigningKey, RC_TOOLS } from '../../src/mcp/server/rc/index.js';
 
 const ORIGIN = 'https://rc.example.test';
@@ -81,6 +82,10 @@ async function build({ cimd = false, daemon, now, machineTools, identityResource
             health: c.health_status,
           }],
         }));
+      } else if (toolKey === SUPERBASH_TOOL_KEY) {
+        const selected = (await runtime.list({ accountId })).find(c => c.id === args.connection_id);
+        if (!selected) return { ok: false, error: 'runtime_connection_not_found' };
+        result = unwrapRuntimeResult(await runtime.execute({ accountId, lane: selected.lane || selected.execution_lane, connectionId: selected.id, job: { ...compileSuperbash(args), timeout_ms: args.timeout_ms } }));
       } else if (['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey)) {
         const lane = ({
           agentsam_terminal_local: 'local',
@@ -566,7 +571,7 @@ test('legacy terminal calls reach the canonical registered lane and exact author
   assert.equal(calls.length, 1);
 });
 
-test('Superbash is a scoped alias with explicit cwd, immutable command and normalized receipt', async () => {
+test('Superbash is a registered scoped tool with explicit cwd, immutable command and normalized receipt', async () => {
   const { rc, calls } = await build();
   const token = await tokens(rc, 'openid terminal.read terminal.execute');
   const script = "printf '%s\\n' \"quoted 'script'\"";
@@ -574,7 +579,7 @@ test('Superbash is a scoped alias with explicit cwd, immutable command and norma
   const result = await tool(rc, token.access_token, 'sam.superbash', args);
   assert.equal(result.structuredContent.operation, 'sam.superbash');
   assert.equal(result.structuredContent.status, 'completed');
-  assert.equal(result.structuredContent.tool_key, 'agentsam_terminal_local');
+  assert.equal(result.structuredContent.tool_key, SUPERBASH_TOOL_KEY);
   assert.equal(result.structuredContent.connection_id, 'conn_native');
   assert.match(result.structuredContent.script_sha256, /^[0-9a-f]{64}$/);
   assert.equal(calls.length, 1);
@@ -595,7 +600,7 @@ test('Superbash preserves canonical approval resume with the exact compiled scri
   const machineTools = () => ({
     execute: async ({ principal, toolKey, mcpName, args, approvalId }) => {
       assertScopesGranted(principal, mcpName);
-      assert.equal(toolKey, 'agentsam_terminal_local');
+      assert.equal(toolKey, SUPERBASH_TOOL_KEY);
       if (!approvalId) {
         pending = structuredClone(args);
         return { ok: false, error: 'approval_required', approval_id: 'appr_superbash', job_id: 'tjob_superbash' };

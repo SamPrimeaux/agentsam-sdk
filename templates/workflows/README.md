@@ -76,3 +76,34 @@ workflow are opaque caller-provided references and are not automatically joined 
 tenant-scoped eval tables. The current template does not ingest OTLP, mirror
 provider traces, or create eval-run rows: a registered evaluation execution capability
 and authorized ingestion/identity mapping are needed for that hosted automation.
+
+## Superbash jobs
+
+`agentsam workflows create "Superbash job" --template superbash-job` creates a
+draft action routed by capability `terminal.execute` and exact operation
+`sam.superbash`. The account-owned RC registry row must be active and the RC
+plugin connected. Supply `connection_id`, absolute `cwd`, `script`, and an
+explicit `timeout_ms` shorter than the workflow-step timeout. Review the exact
+source and destination before approving. The execution receipt links the
+terminal job and retained output; a nonzero exit or timeout fails the action.
+
+For a hook-triggered job, configure the action's `config.action_input` with
+the same four literal fields in the published workflow revision, and change
+the graph input schema to accept the existing event envelope
+(`event`, `payload`, `hook`). Select that published workflow in the existing
+account hook editor. Hook event data is **never** substituted into script
+source. A hook may start a workflow but cannot authorize a shell run; the
+exact input and revision must still be approved. Do not use a lifecycle hook
+that points back to the same workflow. Never place credentials in a script
+or workflow input; they can be retained in the graph and review evidence.
+
+For repeatable evals, use `src/eval/fixtures/superbash-receipts.json` with the
+existing eval grade/compare/workflow-input commands. Capture actual
+`operation`, `status`, `ok`, `exit_code` and whether the returned source hash
+matches the script bytes. Capture run/trace references when available.
+The CLI grades observations, not manually supplied verdicts. The example
+test runs real local Bash; hosted receipt provenance still requires an
+authorized run. The inline RC transport is bounded to 20 KB after shell
+encoding; for larger jobs compose existing reviewed versioned scripts on
+the selected machine. The local SAM artifact operations remain separate
+until an explicit remote artifact binding is verified.

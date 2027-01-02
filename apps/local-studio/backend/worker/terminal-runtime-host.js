@@ -16,6 +16,7 @@ import { emitRuntimeProbeFact } from './analytics-service.js';
 import { canonicalCodeFromHttpStatus, grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
+import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash, assertSuperbashTarget, superbashReceipt } from '../../../../packages/agentsam-rc/src/superbash.js';
 import { daemonQualification, isProtocolDaemon } from '../../../../packages/runtime-protocol/src/daemon.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -437,11 +438,14 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   const accountId = accountFrom(entry);
   const { tool, args = {}, context = {} } = entry;
   const config = parseObject(tool?.handler_config);
-  const lane = clean(config.execution_lane || config.lane).toLowerCase();
-  if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('terminal_execution_lane_not_configured');
-  const command = clean(args.command);
+  const isSuperbash = tool?.tool_key === SUPERBASH_TOOL_KEY;
+  if (isSuperbash && (config.script_mode !== 'superbash' || config.connection_selection !== 'explicit' || config.operation !== 'terminal.execute')) throw fail('superbash_registry_contract_mismatch');
+  let lane = clean(config.execution_lane || config.lane).toLowerCase();
+  if (!isSuperbash && !['local', 'remote', 'sandbox'].includes(lane)) throw fail('terminal_execution_lane_not_configured');
+  const command = isSuperbash ? validateSuperbashInput(args).command : clean(args.command);
   if (!command) throw fail('terminal_command_required');
   const connectionId = clean(args.connection_id || args.connectionId) || null;
+  if (isSuperbash && !connectionId) throw fail('machine_connection_id_required');
   const cwd = clean(args.cwd) || null;
   const timeoutMs = boundedTimeoutMs(args.timeout_ms);
   // Durable output persistence is optional; ordinary execution never depends on it.
@@ -454,13 +458,19 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   const requiredRuntimeAdapter = clean(context.require_runtime_adapter || context.requireRuntimeAdapter).toLowerCase();
   const selected = await client.select({
     accountId,
-    lane,
+    lane: isSuperbash ? null : lane,
     connectionId,
     operation: 'terminal.execute',
     runtimeAdapter: requiredRuntimeAdapter || null,
   });
+  if (isSuperbash) {
+    assertSuperbashTarget(selected);
+    lane = runtimeLane(selected);
+    if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_lane_unresolved');
+  }
+  const scriptHash = isSuperbash ? await hashSuperbash(args.script) : null;
   const instanceId = selected?.instance_id || null;
-  const requestedJobId = clean(context.terminalJobId || context.terminal_job_id || args.job_id || args.jobId);
+  const requestedJobId = clean(context.terminalJobId || context.terminal_job_id || (!isSuperbash ? args.job_id || args.jobId : null));
   const jobId = requestedJobId || `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
   const idempotencyKey = clean(context.idempotencyKey || context.idempotency_key) || null;
@@ -507,15 +517,16 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
         outputPersistError = clean(error?.code || error?.message || 'output_persist_failed').slice(0, 160);
       }
     }
+    const scriptResult = isSuperbash ? superbashReceipt(result, scriptHash) : null;
     const finishedAt = Math.floor(Date.now() / 1000);
     await env.DB.prepare(`
       UPDATE terminal_jobs
-         SET status = 'completed', exit_code = ?, failure_code = ?, output_artifact_ref = ?,
+         SET status = ${scriptResult && !scriptResult.ok ? "'failed'" : "'completed'"}, exit_code = ?, failure_code = ?, output_artifact_ref = ?,
              runtime_run_id = ?, finished_at = ?, updated_at = ?
        WHERE id = ? AND account_id = ?
     `).bind(
       Number.isInteger(result.exit_code) ? result.exit_code : null,
-      outputPersistError,
+      scriptResult && !scriptResult.ok ? 'superbash_' + scriptResult.status : outputPersistError,
       outputRef,
       clean(result.runtime_run_id || result.run_id) || null,
       finishedAt,
@@ -533,11 +544,12 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
       exit_code: result.exit_code,
       stdout: stdout.slice(0, MAX_INLINE_OUTPUT_CHARS),
       stderr: stderr.slice(0, MAX_INLINE_OUTPUT_CHARS),
-      stdout_truncated: stdout.length > MAX_INLINE_OUTPUT_CHARS,
-      stderr_truncated: stderr.length > MAX_INLINE_OUTPUT_CHARS,
+      stdout_truncated: Boolean(result.stdout_truncated) || stdout.length > MAX_INLINE_OUTPUT_CHARS,
+      stderr_truncated: Boolean(result.stderr_truncated) || stderr.length > MAX_INLINE_OUTPUT_CHARS,
       output_available: Boolean(outputRef),
       output_retention_days: outputRetentionDays,
       timed_out: Boolean(result.timed_out),
+      ...(isSuperbash ? { operation: 'sam.superbash', script_sha256: scriptHash, status: scriptResult.status, ok: scriptResult.ok, signal: result.signal || null } : {}),
       duration_ms: result.duration_ms ?? null,
       ...(outputPersistError ? { output_warning: outputPersistError } : {}),
     };

@@ -1,0 +1,25 @@
+{
+  "id": "superbash-receipts",
+  "cases": [
+    {
+      "id": "success",
+      "expected": {
+        "operation": "sam.superbash",
+        "status": "completed",
+        "ok": true,
+        "exit_code": 0,
+        "script_hash_matches": true
+      }
+    },
+    {
+      "id": "nonzero",
+      "expected": {
+        "operation": "sam.superbash",
+        "status": "failed",
+        "ok": false,
+        "exit_code": 7,
+        "script_hash_matches": true
+      }
+    }
+  ]
+}

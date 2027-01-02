@@ -16,6 +16,7 @@ import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 import { emitStudioNotifyEvent } from './notify-host.js';
 import { waitForApprovalDecision, reviewableTerminalCommand } from './rc-approval-review.js';
+import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash, assertSuperbashTarget } from '../../../../packages/agentsam-rc/src/superbash.js';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -471,6 +472,12 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const config = parseObject(tool.handler_config);
     const handler = clean(tool.handler_key);
     const isTerminal = handler === 'terminal.execute';
+    const isSuperbash = tool.tool_key === SUPERBASH_TOOL_KEY;
+    if (isSuperbash && (!isTerminal || mcpName !== 'sam.superbash' || config.script_mode !== 'superbash' || config.connection_selection !== 'explicit')) throw fail('superbash_registry_contract_mismatch');
+    if (isSuperbash) {
+      validateSuperbashInput(args);
+      if (connectionId !== args.connection_id) throw fail('runtime_connection_mismatch');
+    }
     const isFilesystem = FILESYSTEM_HANDLERS.has(handler);
     const isControl = CONTROL_HANDLERS.has(handler);
     // Internal hosted attachment source. Its descriptor is included in fullArgs
@@ -495,11 +502,11 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
 
     const needsRuntimeConnection = isTerminal || isFilesystem;
     const needsManagedConnection = MACHINE_MANAGEMENT_HANDLERS.has(handler);
-    if ((isFilesystem || needsManagedConnection) && !connectionId) throw fail('machine_connection_id_required');
+    if ((isFilesystem || needsManagedConnection || isSuperbash) && !connectionId) throw fail('machine_connection_id_required');
     const connection = needsRuntimeConnection
       ? await selectedConnection(accountId, connectionId, {
-        lane: isTerminal ? clean(config.execution_lane || config.lane).toLowerCase() : null,
-        requireExplicit: !isTerminal,
+        lane: isTerminal && !isSuperbash ? clean(config.execution_lane || config.lane).toLowerCase() : null,
+        requireExplicit: !isTerminal || isSuperbash,
         operation: handler,
       })
       : needsManagedConnection ? { id: connectionId, lane: null, runtime_adapter: 'agentsamd' } : null;
@@ -512,7 +519,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || !['explicit', 'account_default'].includes(config.connection_selection)) {
         throw fail('rc_tool_runtime_contract_mismatch');
       }
-      if (isTerminal) {
+      if (isSuperbash) {
+        assertSuperbashTarget(connection);
+      } else if (isTerminal) {
         if (tool.tool_key !== terminalToolKey(connection.lane)
           || config.execution_lane !== connection.lane) throw fail('rc_terminal_lane_tool_mismatch');
       } else if (config.connection_selection !== 'explicit'
@@ -543,6 +552,13 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       old_text_sha256: args.old_text === undefined ? undefined : await sha256(String(args.old_text)),
       new_text_sha256: args.new_text === undefined ? undefined : await sha256(String(args.new_text)),
     }, connection);
+    if (isSuperbash) {
+      inputReceipt.operation = 'sam.superbash';
+      inputReceipt.script_sha256 = await hashSuperbash(args.script);
+      inputReceipt.script_bytes = new TextEncoder().encode(args.script).byteLength;
+      const review = reviewableTerminalCommand(args.script);
+      if (review) inputReceipt.command = review;
+    }
     if (originalSource) {
       const descriptor = parseObject(originalSource.descriptor);
       // The request hash still seals the complete descriptor. Show the real
@@ -553,7 +569,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       inputReceipt.original_etag = descriptor.etag;
     }
     const summary = isTerminal
-      ? 'Run a command on ' + (connection.name || connection.id) + ' (' + connection.lane + ')' + (clean(args.cwd) ? ' in ' + clean(args.cwd) : '')
+      ? (isSuperbash ? 'Run a Bash script on ' : 'Run a command on ') + (connection.name || connection.id) + ' (' + connection.lane + ')' + (clean(args.cwd) ? ' in ' + clean(args.cwd) : '')
       : isFilesystem
         ? (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/')
         : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
@@ -893,19 +909,21 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         }
       }
       const receipt = outputReceipt(result, tool, jobId, executionId);
+      const scriptFailed = isSuperbash && result?.ok !== true;
+      if (isSuperbash) Object.assign(receipt, { operation: 'sam.superbash', script_sha256: result.script_sha256, status: result.status, ok: result.ok });
       const finishedAt = Math.floor(Date.now() / 1000);
       await env.DB.prepare(
-        "UPDATE agentsam_execution_steps SET status='success', output_json=?, completed_at=?, latency_ms=?, updated_at=? " +
+        "UPDATE agentsam_execution_steps SET status=" + (scriptFailed ? "'failed'" : "'success'") + ", output_json=?, completed_at=?, latency_ms=?, updated_at=? " +
         "WHERE id=? AND account_id=? AND status='running'"
       ).bind(JSON.stringify(receipt), finishedAt, Math.max(0, Date.now() - startedAt), finishedAt, stepId, accountId).run();
       if (jobId) {
         await env.DB.prepare(
-          "UPDATE terminal_jobs SET status='completed', exit_code=COALESCE(exit_code, 0), " +
+          "UPDATE terminal_jobs SET status=" + (scriptFailed ? "'failed'" : "'completed'") + ", " +
           "finished_at=COALESCE(finished_at, ?), updated_at=? WHERE id=? AND account_id=? AND status='running'"
         ).bind(finishedAt, finishedAt, jobId, accountId).run();
       }
       await env.DB.prepare(
-        "UPDATE agentsam_executions SET status='completed', completed_at_unix=?, duration_ms=? WHERE id=? AND account_id=? AND status='running'"
+        "UPDATE agentsam_executions SET status=" + (scriptFailed ? "'failed'" : "'completed'") + ", completed_at_unix=?, duration_ms=? WHERE id=? AND account_id=? AND status='running'"
       ).bind(finishedAt, Math.max(0, Date.now() - startedAt), executionId, accountId).run();
       // Arrays must stay arrays: spreading one yields a numeric-keyed object and breaks
       // consumers (rc.machines.list health probe, MCP structuredContent.machines).

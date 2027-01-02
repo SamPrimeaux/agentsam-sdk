@@ -43,7 +43,7 @@ test('one source projection keeps Python subcommands under the Node-owned agents
   assert.ok(snapshot.tools.every(t=>t.activation===false&&t.authorization_state==='not_evaluated'));
   assert.ok(snapshot.tools.some(t=>t.id==='agentsam.rc.fs.read'&&t.database_key===t.id));
   assert.ok(snapshot.tools.some(t=>t.mcp_name==='rc.terminal.run'&&t.database_key===null));
-  assert.ok(snapshot.tools.some(t=>t.mcp_name==='sam.superbash'&&t.database_key===null));
+  assert.ok(snapshot.tools.some(t=>t.mcp_name==='sam.superbash'&&t.database_key==='agentsam.sam.superbash'));
   const packageJson=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   assert.equal(snapshot.scripts.filter(s=>s.kind==='npm_script').length,Object.keys(packageJson.scripts).length);
   assert.equal(snapshot.scripts.filter(s=>s.kind==='console_entrypoint').length,Object.keys(packageJson.bin).length);

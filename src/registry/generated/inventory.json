@@ -1065,7 +1065,7 @@
         "agentsam workflows list [--all]",
         "agentsam workflows review <name>",
         "agentsam workflows runs [name]",
-        "agentsam workflows create <name> [--from FILE | --template agent-trace-evaluation]",
+        "agentsam workflows create <name> [--from FILE | --template agent-trace-evaluation|superbash-job]",
         "agentsam workflows edit <name>",
         "agentsam workflows local list",
         "agentsam workflows local review <distribution-name>",

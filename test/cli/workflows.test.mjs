@@ -105,3 +105,13 @@ test('built-in eval template imports the packaged graph and avoids duplicate wor
   assert.equal(await runWorkflows(['create','X','--template','../../secret'], existing.opts),1);
   assert.equal(await runWorkflows(['create','X','--template','agent-trace-evaluation','--from','file'], existing.opts),1);
 });
+
+test('Superbash template routes the registered terminal operation and cannot auto-approve', async () => {
+  const h = harness([]);
+  assert.equal(await runWorkflows(['create','Superbash job','--template','superbash-job'], h.opts), 0);
+  const graph = h.calls.find(c => c.method === 'PUT').body;
+  assert.equal(graph.nodes[0].capabilityKey, 'terminal.execute');
+  assert.equal(graph.nodes[0].config.authorized_operation, 'sam.superbash');
+  assert.equal(graph.nodes[0].config.requires_approval, true);
+  assert.deepEqual(graph.inputSchema.required, ['connection_id','cwd','script','timeout_ms']);
+});

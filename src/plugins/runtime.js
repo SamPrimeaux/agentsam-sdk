@@ -103,6 +103,11 @@ export async function executeAgentSamTool(options = {}) {
       throw error;
     }
     const result = await dispatcher({ tool, args, context });
+    if (result?.operation === 'sam.superbash' && result.ok === false) {
+      status = 'error';
+      errorCode = 'superbash_' + (result.status === 'timed_out' ? 'timed_out' : 'failed');
+      failureOrigin = 'tool';
+    }
     await resolveCost({ result });
     return result;
   } catch (error) {
