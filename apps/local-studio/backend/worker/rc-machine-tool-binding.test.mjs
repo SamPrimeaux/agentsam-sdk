@@ -845,3 +845,21 @@ test('resource approval seals the original version and destination before dispat
   assert.equal(typeof operation.binarySource.open,'function');
   assert.equal(opens,0,'binding passes an opener, not contents; the daemon adapter opens after capability negotiation');
 });
+
+test('registered Superbash uses the existing terminal approval and refuses a modified script before dispatch', async () => {
+  const tool = registeredTool('agentsam.sam.superbash', {
+    handler_key: 'terminal.execute', capability_key: 'terminal.execute',
+    handler_config: { connection_selection: 'explicit', script_mode: 'superbash', mcp_name: 'sam.superbash' },
+  });
+  const h = harness({ tool, decision: { allowed: true, needsApproval: true } });
+  const args = { connection_id: connection.id, cwd: '/tmp', script: 'git status --short', timeout_ms: 1000 };
+  const input = { accountId, principal: { ...principal, kind: 'oauth' }, mcpName: 'sam.superbash', toolKey: tool.tool_key, args };
+  const pending = await h.binding.execute(input);
+  assert.equal(pending.error, 'approval_required');
+  assert.match(h.approvalInput.sanitized_input.script_sha256, /^[a-f0-9]{64}$/);
+  assert.equal(h.approvalInput.sanitized_input.operation, 'sam.superbash');
+  assert.equal(h.approvalInput.sanitized_input.command, args.script);
+  h.approvalStatus = 'approved';
+  await assert.rejects(h.binding.execute({ ...input, args: { ...args, script: 'echo changed' }, approvalId: pending.approval_id }), /approval_request_mismatch/);
+  assert.equal(h.executeCount, 0);
+});

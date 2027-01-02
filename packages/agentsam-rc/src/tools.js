@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compileSuperbash, hashSuperbash } from './superbash.js';
+import { validateSuperbashInput, hashSuperbash, SUPERBASH_TOOL_KEY, superbashReceipt } from './superbash.js';
 
 const fail = (error, details = {}) => ({
   isError: true,
@@ -126,7 +126,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
           args,
           approvalId: approval_id || null,
         });
-        return resultToMcp(result, result?.connection_id || target?.id || args.connection_id || null);
+        return resultToMcp(result, target?.id || args.connection_id || result?.connection_id || null);
       } catch (error) {
         return fail(error?.code || 'machine_execution_failed', { message: String(error?.message || error) });
       }
@@ -195,7 +195,7 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
     }));
 
     // Explicit-target aliases use the same registered lane, scope, approval
-    // request hash and ledger. Neither alias owns a separate D1 registration.
+    // request hash and ledger. The legacy alias has no separate D1 registration.
     async function executeExplicitTerminal({ connection_id, command, cwd, timeout_ms, approval_id, posixOnly = false }) {
       if (!authorized()) return fail('account_required');
       try {
@@ -235,22 +235,24 @@ export function createRcToolRegistrar({ runtime, machineTools = null, registerAu
       timeout_ms: z.number().int().positive().optional(),
       approval_id: approvalId,
     }, async ({ connection_id, script, cwd, timeout_ms, approval_id }) => {
-      let compiled, script_sha256;
+      let script_sha256;
       try {
-        compiled = compileSuperbash({ script, cwd });
+        validateSuperbashInput({ connection_id, script, cwd, timeout_ms });
         script_sha256 = await hashSuperbash(script);
       } catch (error) {
         return fail(error?.code || 'superbash_script_invalid');
       }
-      const response = await executeExplicitTerminal({
-        connection_id, ...compiled, timeout_ms, approval_id, posixOnly: true,
+      const response = await executeRegistered({
+        mcpName: 'sam.superbash', toolKey: SUPERBASH_TOOL_KEY,
+        args: { connection_id, script, cwd, timeout_ms: boundedTimeoutMs(timeout_ms) },
+        approval_id,
       });
       // Preserve resumable approval and explicit policy denial as-is.
       if (response.isError || response.structuredContent?.error) return response;
       const receipt = response.structuredContent || {};
-      const status = receipt.timed_out ? 'timed_out'
-        : receipt.exit_code === 0 && !receipt.signal ? 'completed' : 'failed';
-      const data = { ...receipt, operation: 'sam.superbash', script_sha256, status, ok: status === 'completed' };
+      if (receipt.connection_id !== connection_id) return fail('runtime_connection_mismatch', { connection_id });
+      if (receipt.script_sha256 && receipt.script_sha256 !== script_sha256) return fail('superbash_receipt_source_mismatch', { connection_id, job_id: receipt.job_id });
+      const data = superbashReceipt(receipt, script_sha256);
       return { ...ok(data), ...(data.ok ? {} : { isError: true }) };
     });
 

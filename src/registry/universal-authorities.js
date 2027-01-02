@@ -48,7 +48,7 @@ export function projectSourceTools() {
   // A public MCP name is not always the D1 tool key. The explicit-machine aliases
   // resolve a lane before dispatch; they have no separate D1 registrations.
   for (const tool of RC_TOOLS) {
-    const alias = ['rc.terminal.run', 'sam.superbash'].includes(tool.name);
+    const alias = tool.name === 'rc.terminal.run';
     const databaseKey = alias ? null : tool.name.startsWith('agentsam_') ? tool.name : 'agentsam.' + tool.name;
     add({
       id: databaseKey || 'mcp:agentsam-rc:' + tool.name, kind: 'mcp_tool',

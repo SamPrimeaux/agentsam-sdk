@@ -99,7 +99,7 @@ export const RC_TOOLS = Object.freeze([
   {
     name: 'sam.superbash',
     title: 'Superbash — execute a Bash script',
-    description: 'Execute an explicitly authorized inline Bash script on an account-owned POSIX connection with an absolute cwd. Compose installed tools and interpreters in one call. Uses the same terminal grant, approval, runtime and retained output; trusted shell access, not a sandbox. No cross-lane fallback.',
+    description: 'Compose a multi-command job or run an existing versioned script via explicitly authorized inline Bash on an account-owned POSIX connection with an absolute cwd. Compose installed tools and interpreters in one call. Uses the same terminal grant, approval, runtime and retained output; trusted shell access, not a sandbox. No cross-lane fallback.',
     required_scopes: [RC_SCOPES.terminalExecute],
     annotations: { ...write, destructiveHint: true },
   },

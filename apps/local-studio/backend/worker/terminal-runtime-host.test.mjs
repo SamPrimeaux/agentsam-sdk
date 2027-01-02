@@ -154,11 +154,11 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
                   idempotency_key, created_at, started_at, updated_at] = args;
                 jobs.set(id, { id, account_id, instance_id, connection_id, tool_call_id, cwd, timeout_ms,
                   idempotency_key, status: 'running', created_at, started_at, updated_at });
-              } else if (sql.includes('UPDATE terminal_jobs') && sql.includes("status = 'completed'")) {
+              } else if (sql.includes('UPDATE terminal_jobs') && sql.includes('output_artifact_ref = ?') && sql.includes('runtime_run_id = ?')) {
                 const [exit_code, failure_code, output_artifact_ref, runtime_run_id, finished_at, updated_at, id, account_id] = args;
                 const row = jobs.get(id);
                 if (row && row.account_id === account_id) Object.assign(row, {
-                  status: 'completed', exit_code, failure_code, output_artifact_ref, runtime_run_id, finished_at, updated_at,
+                  status: sql.includes("status = 'failed'") ? 'failed' : 'completed', exit_code, failure_code, output_artifact_ref, runtime_run_id, finished_at, updated_at,
                 });
               } else if (sql.includes('UPDATE terminal_jobs') && sql.includes("status = 'failed'")) {
                 const [failure_code, finished_at, updated_at, id, account_id] = args;
@@ -973,4 +973,21 @@ test('Check connection on an ExecOS machine runs a real command and records heal
   });
   assert.equal(machine.health_status, 'healthy');
   assert.equal(machine.health_error, null);
+});
+
+test('registered Superbash requires an explicit connection and retains failed script output without fabricating success', async () => {
+  const state = makeEnv({ fetchImpl: async () => Response.json({ exit_code: 7, stdout: 'partial', stderr: 'failed', duration_ms: 12 }) });
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const tool = { tool_key: 'agentsam.sam.superbash', handler_config: { script_mode: 'superbash', connection_selection: 'explicit', operation: 'terminal.execute' } };
+  const args = { connection_id: connection.id, cwd: '/tmp', script: 'exit 7', timeout_ms: 1000 };
+  const run = await handlers['terminal.execute']({ tool, args, context: { accountId: ACCOUNT } });
+  assert.equal(run.ok, false);
+  assert.equal(run.status, 'failed');
+  assert.equal(run.exit_code, 7);
+  assert.equal(run.output_available, true);
+  assert.match(run.script_sha256, /^[a-f0-9]{64}$/);
+  assert.equal(state.jobs.get(run.job_id).status, 'failed');
+  assert.equal(state.jobs.get(run.job_id).exit_code, 7);
+  await assert.rejects(handlers['terminal.execute']({ tool, args: { ...args, connection_id: '' }, context: { accountId: ACCOUNT } }), /machine_connection_id_required/);
+  assert.equal(state.jobs.size, 1);
 });

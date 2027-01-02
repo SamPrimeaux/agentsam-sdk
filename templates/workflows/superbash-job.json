@@ -1,0 +1,121 @@
+{
+  "displayName": "Superbash job",
+  "workflowKey": "superbash-job",
+  "description": "Run a composed Bash job on an explicit account-owned machine after exact-input approval. No automatic retries.",
+  "entryNodeKey": "execute",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "connection_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "cwd": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "script": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20000
+      },
+      "timeout_ms": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1790000,
+        "default": 1700000
+      }
+    },
+    "required": [
+      "connection_id",
+      "cwd",
+      "script",
+      "timeout_ms"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object"
+  },
+  "nodes": [
+    {
+      "nodeKey": "execute",
+      "kind": "action",
+      "title": "Run approved Superbash script",
+      "resolutionMode": "routed",
+      "capabilityKey": "terminal.execute",
+      "config": {
+        "authorized_operation": "sam.superbash",
+        "requires_approval": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1790000,
+            "default": 1700000
+          }
+        },
+        "required": [
+          "connection_id",
+          "cwd",
+          "script",
+          "timeout_ms"
+        ],
+        "additionalProperties": false
+      },
+      "timeoutMs": 1800000,
+      "outputSchema": {
+        "type": "object"
+      },
+      "ui": {
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      }
+    },
+    {
+      "nodeKey": "receipt",
+      "kind": "output",
+      "title": "Execution receipt",
+      "inputSchema": {
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object"
+      },
+      "ui": {
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "fromNodeKey": "execute",
+      "toNodeKey": "receipt",
+      "conditionType": "always",
+      "priority": 0
+    }
+  ]
+}

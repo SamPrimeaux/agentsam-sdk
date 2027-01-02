@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { compileSuperbash, hashSuperbash, superbashReceipt } from '../../packages/agentsam-rc/src/superbash.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -63,4 +65,23 @@ test('CLI input failures use the canonical usage-error contract', async () => {
   for (const args of [['grade'], ['workflow-input'], ['compare'], ['replay', '--bad-option'], ['not-an-action']]) {
     await assert.rejects(() => runEval(args, { write: () => {} }), error => error.exitCode === 2 && error.reason === 'input_invalid' && error.envelope?.tool === 'agentsam eval');
   }
+});
+
+test('Superbash eval grades actual successful and failed Bash process receipts', { skip: process.platform === 'win32' }, async () => {
+  const bytes = fs.readFileSync(new URL('../../src/eval/fixtures/superbash-receipts.json', import.meta.url));
+  const { createHash } = await import('node:crypto');
+  const cases = [];
+  for (const [id, script] of [['success', 'printf ok'], ['nonzero', 'exit 7']]) {
+    const compiled = compileSuperbash({ cwd: process.cwd(), script });
+    const actual = spawnSync('/bin/sh', ['-c', compiled.command], { cwd: compiled.cwd, encoding: 'utf8' });
+    const hash = await hashSuperbash(script);
+    const receipt = superbashReceipt({ exit_code: actual.status, signal: actual.signal }, hash);
+    const observed = { operation: receipt.operation, status: receipt.status, ok: receipt.ok,
+      exit_code: receipt.exit_code, script_hash_matches: receipt.script_sha256 === createHash('sha256').update(script).digest('hex') };
+    cases.push({ id, observed });
+  }
+  const report = gradeAgentEvidence(bytes, { source: 'agentsam', fixture_sha256: createHash('sha256').update(bytes).digest('hex'), cases });
+  assert.equal(report.passed, true);
+  cases[1].observed.ok = true;
+  assert.equal(gradeAgentEvidence(bytes, { source: 'agentsam', fixture_sha256: createHash('sha256').update(bytes).digest('hex'), cases }).passed, false);
 });

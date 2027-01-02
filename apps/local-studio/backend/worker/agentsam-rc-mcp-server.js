@@ -32,6 +32,7 @@ const RC_MACHINE_TOOL_KEYS = new Set([
   'agentsam_terminal_local',
   'agentsam_terminal_remote',
   'agentsam_terminal_sandbox',
+  'agentsam.sam.superbash',
   'agentsam.rc.fs.list',
   'agentsam.rc.fs.read',
   'agentsam.rc.fs.write',
