@@ -756,6 +756,9 @@ export interface SettingsHost {
   buyCredits?(packId: string): Promise<void>;
   /** One-time code that connects the AgentSam Stripe app to this account. */
   createStripeAppCode?(): Promise<{ code: string; expiresAt: number }>;
+  readAgentWallet?(): Promise<import("./billing").SettingsAgentWallet>;
+  connectAgentWallet?(): Promise<void>;
+  disconnectAgentWallet?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;
   listAgentCompanions?(): SettingsAgentCompanion[];
   /** Opens the existing companion library in the context of this agent profile. */

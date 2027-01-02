@@ -26,6 +26,7 @@ export type SettingsBillingSnapshot = {
   invoices: SettingsBillingInvoice[];
   currency: string | null;
   source: string | null;
+  environment?: "live" | "test";
   updatedAt: string | null;
   message?: string;
 };
@@ -34,13 +35,14 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 const numberOrNull = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
+  typeof v === "number" && Number.isSafeInteger(v) ? v : null;
 const stringOrNull = (v: unknown): string | null =>
   typeof v === "string" && v.trim() ? v.trim() : null;
 function verifiedCurrency(value: unknown): string | null {
   const text = stringOrNull(value)?.toUpperCase();
   return text && /^[A-Z]{3}$/.test(text) ? text : null;
 }
+export type SettingsAgentWallet = { configured: boolean; connected: boolean; authorized: boolean };
 export type SettingsCredits = {
   balanceCents: number;
   credits: number;
@@ -90,8 +92,9 @@ export function normalizeBillingApi(
     periodEnd: numberOrNull(subscription.current_period_end),
   } : null;
   return {
-    state: "ready", plan, invoices, currency: verifiedCurrency(asRecord(billing)?.currency), source: "InnerAnimalMedia billing",
-    updatedAt: null,
+    state: "ready", plan, invoices, currency: verifiedCurrency(asRecord(billing)?.currency), source: "AgentSam billing",
+    environment: asRecord(billing)?.environment === "test" ? "test" : asRecord(billing)?.environment === "live" ? "live" : undefined,
+    updatedAt: (()=>{const observed=numberOrNull(asRecord(billing)?.observed_at); return observed!==null&&observed>=0&&observed<8640000000000?new Date(observed*1000).toISOString():null})(),
   };
 }
 export const BILLING_NOT_CONFIGURED: SettingsBillingSnapshot = {

@@ -103,21 +103,22 @@ async function ask(env, ledger, accountId, body, fetchImpl) {
     result = await response.json();
     if (!result.usage) throw new Error('model_usage_missing');
   } catch (error) {
-    await ledger.settle(ref, 0);
+    // Unknown provider consumption remains reserved for reconciliation.
     console.warn('stripe_app_ask_failed', String(error?.message || error).slice(0, 120));
     return json({ error: 'agent_unavailable' }, 502);
   }
 
   const cost = priceOpenAIUsage(model, result.usage);
-  const charged = Math.min(reserved, billedCents(cost));
-  await ledger.settle(ref, charged);
+  const charged = billedCents(cost);
+  if(charged>reserved) return json({error:"usage_reconciliation_required"},502);
+  await ledger.settle(accountId, ref, charged);
   // Analytics only: never let it fail an answer that was already paid for.
   try {
     const u = result.usage;
     await env.DB.prepare(`INSERT INTO agentsam_usage_events
       (account_id,source_client,usage_kind,provider,model_key,provider_request_id,event_type,input_tokens,cached_input_tokens,
        output_tokens,total_tokens,cost_usd,cost_basis,status,ref_table,ref_id)
-      VALUES(?,'stripe-app','model','openai',?,?,'model',?,?,?,?,?,'api_metered','ok','agentsam_credit_ledger',?)`)
+      VALUES(?,'stripe-app','model','openai',?,?,'model',?,?,?,?,?,'api_metered','ok','agentsam_credit_reservations',?)`)
       .bind(accountId, model.model_key, result.id || null, u.input_tokens || 0, u.input_tokens_details?.cached_tokens || 0,
         u.output_tokens || 0, u.total_tokens || (u.input_tokens || 0) + (u.output_tokens || 0), cost, ref).run();
   } catch (error) {

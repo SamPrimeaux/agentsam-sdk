@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { chromium } from "playwright";
+import { browserAuthConfig, loadBrowserStorage, createPrivateProofDirectory, verifyBrowserSession, assertDashboardRoute, publicBrowserProof } from "./browser-auth-proof.mjs";
 import { checkedOutputPath, checkedUrl } from "./browser-guard.mjs";
 import { computeBrandWarnings } from "./brand-check.mjs";
 import {
@@ -27,10 +28,27 @@ if (args.error) {
 }
 
 const url = checkedUrl(args.url);
-const outPng = checkedOutputPath(args.outPng, ["/workspace"]);
+let authConfig = null;
+let proofDir = null;
+try {
+  authConfig = browserAuthConfig(url, process.env);
+  if (authConfig) proofDir = createPrivateProofDirectory();
+} catch (error) {
+  console.error(JSON.stringify({ ok: false, error: String(error?.message || error) }));
+  process.exit(1);
+}
+// Anonymous builder previews stay in /workspace; authenticated evidence is private
+// on the actual host, with unique filenames independent of caller-controlled paths.
+const outPng = authConfig
+  ? checkedOutputPath(join(proofDir, "dashboard.png"), [proofDir])
+  : checkedOutputPath(args.outPng, ["/workspace"]);
 const derived = derivedPaths(outPng);
-const mobilePng = checkedOutputPath(derived.mobilePng, ["/workspace"]);
-const outJson = checkedOutputPath(derived.verdictJson, ["/workspace"], "verdict JSON");
+const mobilePng = authConfig
+  ? checkedOutputPath(derived.mobilePng, [proofDir])
+  : checkedOutputPath(derived.mobilePng, ["/workspace"]);
+const outJson = authConfig
+  ? checkedOutputPath(derived.verdictJson, [proofDir], "verdict JSON")
+  : checkedOutputPath(derived.verdictJson, ["/workspace"], "verdict JSON");
 
 const MAX_BASELINE_BYTES = 1024 * 1024;
 const baselineRequested = Boolean(args.baseline);
@@ -90,9 +108,12 @@ function compareAgainstBaseline(verdict) {
 
 let browser = null;
 try {
+  const storageState = authConfig ? loadBrowserStorage(authConfig) : undefined;
   browser = await chromium.launch({
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    // Authenticated external browser runs must use the browser sandbox.
+    ...(authConfig ? { chromiumSandbox: true } : {}),
+    args: authConfig ? ["--disable-dev-shm-usage"] : ["--no-sandbox", "--disable-dev-shm-usage"],
   });
 
   const viewports = {};
@@ -100,16 +121,24 @@ try {
     const errors = { consoleErrors: [], pageErrors: [] };
     const page = await browser.newPage({
       viewport: { width: vp.width, height: vp.height },
+      ...(authConfig ? { storageState } : {}),
     });
+    if (authConfig) await verifyBrowserSession(page, authConfig, timeoutMs);
     page.on("console", (msg) => {
-      if (msg.type() === "error") errors.consoleErrors.push(msg.text());
+      if (msg.type() === "error") errors.consoleErrors.push(authConfig ? "console_error" : msg.text());
     });
-    page.on("pageerror", (err) => errors.pageErrors.push(String(err?.message || err)));
+    page.on("pageerror", (err) => errors.pageErrors.push(authConfig ? "page_error" : String(err?.message || err)));
     // `domcontentloaded`, not `networkidle`: Vite keeps an HMR websocket open, so
     // networkidle never settles and would burn the whole timeout.
     const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
     const status = resp?.status() ?? 0;
     await page.waitForTimeout(1000);
+    if (authConfig) {
+      assertDashboardRoute(page.url(), authConfig);
+      await page.getByText(authConfig.readyText, { exact: true }).first().waitFor({ state: "visible", timeout: timeoutMs });
+      await verifyBrowserSession(page, authConfig, timeoutMs);
+      assertDashboardRoute(page.url(), authConfig);
+    }
 
     const title = await page.title();
     const hasCanvas = (await page.locator("canvas").count()) > 0;
@@ -132,7 +161,8 @@ try {
       hasCanvas,
       bodyTextLen: normalizeBodyText(bodyText).length,
       bodyTextHash: normalizedBodyTextHash(bodyText),
-      bodyTextPrefix: bodyTextPrefix(bodyText),
+      bodyTextPrefix: authConfig ? "" : bodyTextPrefix(bodyText),
+      ...(authConfig ? { authenticationProof: { accountId: authConfig.accountId, sessionVerified: true, route: authConfig.pathname, ready: true } } : {}),
       horizontalOverflow,
       consoleErrors: errors.consoleErrors,
       pageErrors: errors.pageErrors,
@@ -157,20 +187,21 @@ try {
   }
 
   writeFileSync(outJson, JSON.stringify(verdict, null, 2));
-  console.log(JSON.stringify(verdict, null, 2));
+  console.log(JSON.stringify(authConfig ? publicBrowserProof(verdict) : verdict, null, 2));
   for (const w of [...brandWarnings, ...authWarnings]) console.error(w);
   // Set the code rather than aborting the process so the `finally` browser
   // teardown always runs (agents typically smoke twice per turn; leaking
   // Chromium accumulates across retries).
   process.exitCode = exitCodeFor(viewports);
 } catch (err) {
-  const failure = { ok: false, url, error: String(err?.message || err) };
+  const message = String(err?.message || err);
+  const failure = { ok: false, url, error: authConfig && !/^authenticated_smoke_[a-z_]+$/.test(message) ? "authenticated_smoke_failed" : message };
   try {
     writeFileSync(outJson, JSON.stringify(failure, null, 2));
   } catch (writeErr) {
     failure.verdictWriteError = String(writeErr?.message || writeErr);
   }
-  console.error(JSON.stringify(failure, null, 2));
+  console.error(JSON.stringify(authConfig ? { ok: false, authenticated: true, error: failure.error } : failure, null, 2));
   process.exitCode = 1;
 } finally {
   await browser?.close();

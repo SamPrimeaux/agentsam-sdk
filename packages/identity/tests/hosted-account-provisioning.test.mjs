@@ -17,7 +17,7 @@ function boot() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`PRAGMA foreign_keys=ON;
     CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, password_hash TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT, password_hash TEXT NOT NULL, salt TEXT NOT NULL, status TEXT DEFAULT 'active', created_at TEXT, updated_at TEXT, default_account_id TEXT REFERENCES accounts(id));
+    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT, password_hash TEXT NOT NULL, salt TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'human' CHECK(account_type IN ('human','agent')), status TEXT DEFAULT 'active', created_at TEXT, updated_at TEXT, default_account_id TEXT REFERENCES accounts(id));
     CREATE TABLE account_memberships (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(account_id,user_id));
     CREATE TRIGGER trg_accounts_requires_auth_user BEFORE INSERT ON accounts FOR EACH ROW WHEN NEW.id IS NOT NULL AND NEW.type <> 'system' BEGIN SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id') WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id=NEW.id); END;
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), provider TEXT NOT NULL, provider_subject TEXT NOT NULL, email TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(provider,provider_subject));
@@ -83,7 +83,7 @@ test('hosted signup HTTP endpoint returns a session for an account with owner au
   const { db, sqlite, adapter, identity, app, routeRegistry } = boot();
   const response = await handleIdentityWorkerRequest(new Request('https://studio.test/api/auth/signup', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'http-signup@example.test', password: 'strong-test-password' }),
+    body: JSON.stringify({ email: 'http-signup@example.test', password: 'strong-test-password', accountType: 'agent', account_type: 'agent', type: 'system' }),
   }), { DB: db }, { adapter, identity, app, routeRegistry });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
@@ -91,6 +91,8 @@ test('hosted signup HTTP endpoint returns a session for an account with owner au
   assert.ok(cookie, 'signup delivers a browser session');
   const user = sqlite.prepare('SELECT id, default_account_id FROM auth_users WHERE email=?').get('http-signup@example.test');
   assertOwner(sqlite, user.id, user.default_account_id);
+  assert.equal(sqlite.prepare('SELECT account_type FROM auth_users WHERE id=?').get(user.id).account_type, 'human');
+  assert.equal(sqlite.prepare('SELECT type FROM accounts WHERE id=?').get(user.default_account_id).type, 'human');
 });
 
 test('hosted login and verified recovery use only the principal hash, never a stale account copy', async () => {

@@ -14,6 +14,8 @@ export interface StripeEvent {
   type: string;
   /** Set only for events from a connected account. */
   account?: string;
+  livemode?: boolean;
+  created?: number;
   data: { object: Record<string, any> };
 }
 

@@ -59,6 +59,7 @@ export function SettingsBillingPanel({ host }: { host: SettingsHost }) {
         <p className="mt-2 text-xs leading-5 text-muted-foreground">{data.message || "No verified billing service is connected."}</p>
       </div> :
       <>
+        {data.environment === "test" && <p role="status" className="rounded-md border border-border p-3 text-xs text-muted-foreground">Sandbox billing — no live payments or entitlements.</p>}
         <div className="rounded-lg border border-border p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -99,6 +100,7 @@ export function SettingsBillingPanel({ host }: { host: SettingsHost }) {
         <p className="text-xs leading-5 text-muted-foreground">Invoice status comes from the billing provider. An authorization redirect alone does not mean payment succeeded.</p>
       </>
     }
+    <SettingsAgentWalletPanel host={host} />
   </section>;
 }
 
@@ -182,4 +184,48 @@ export function SettingsCreditsPanel({ host }: { host?: SettingsHost }) {
       <code className="mt-2 block select-all break-all text-xs text-foreground">{appCode}</code>
     </div>}
   </div>;
+}
+
+/** A Link grant is not an AI credit balance or an authorization to charge. */
+function SettingsAgentWalletPanel({host}: {host: SettingsHost}) {
+  const [wallet,setWallet] = useState<import("../contracts/billing").SettingsAgentWallet | null>(null);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState<string | null>(null);
+  const [refresh,setRefresh] = useState(0);
+  useEffect(() => {
+    if (!host.readAgentWallet) return;
+    let active = true;
+    setError(null);
+    host.readAgentWallet().then(value=>{if(active)setWallet(value);})
+      .catch(()=>{if(active){setWallet(null);setError("Wallet status is unavailable. Refresh to retry.");}});
+    return ()=>{active=false;};
+  },[host,refresh]);
+  if (!host.readAgentWallet) return null;
+  async function change(action: "connect" | "disconnect") {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      if (action==="connect") await host.connectAgentWallet?.();
+      else await host.disconnectAgentWallet?.();
+      setRefresh(value=>value+1);
+    } catch {setError(action==="connect"?"Could not open Link authorization. Try again.":"Could not disconnect Link. Your existing grant may still be active; retry.");}
+    finally{setBusy(false);}
+  }
+  return <section aria-label="Agent wallet" className="rounded-lg border border-border p-4 sm:p-5 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><h3 className="text-sm font-semibold text-foreground">Agent wallet</h3>
+        <p className="mt-1 text-xs text-muted-foreground">Link by Stripe · Connect your wallet for authorized purchases.</p></div>
+      <span role="status" className="text-xs text-muted-foreground">{!wallet?"Unknown":wallet.authorized?(wallet.connected?"Authorized":"Attention required"):wallet.configured?"Not connected":"Not available"}</span>
+    </div>
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    {wallet && !wallet.configured && !wallet.authorized && <p className="text-xs text-muted-foreground">Link authorization is not configured on this host.</p>}
+    {wallet?.authorized && <p className="text-xs text-muted-foreground">Wallet access does not authorize any specific purchase. Disconnect to revoke the grant.</p>}
+    <div className="flex flex-wrap gap-2">
+      {wallet?.authorized ? <button type="button" disabled={busy || !host.disconnectAgentWallet} onClick={()=>void change("disconnect")}
+        className="min-h-11 rounded-md border border-border px-4 text-xs font-medium disabled:opacity-50">Disconnect wallet</button> :
+        <button type="button" disabled={busy || !wallet?.configured || !host.connectAgentWallet} onClick={()=>void change("connect")}
+        className="min-h-11 rounded-md bg-foreground px-4 text-xs font-medium text-background disabled:opacity-50">Connect Link wallet</button>}
+      <button type="button" disabled={busy} onClick={()=>setRefresh(value=>value+1)} className="min-h-11 rounded-md border border-border px-3 text-xs">Refresh</button>
+    </div>
+  </section>;
 }

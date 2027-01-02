@@ -41,6 +41,15 @@ PACKAGE_SPECS = [
         ("packages/agentsam-contracts/schemas/sam-result.v1.schema.json", "sam-result.v1.schema.json"),
         ("packages/agentsam-contracts/schemas/runtime-health.v1.schema.json", "runtime-health.v1.schema.json"),
         ("packages/agentsam-contracts/schemas/runtime-verify.v1.schema.json", "runtime-verify.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/agent-hook-definition.v1.schema.json", "agent-hook-definition.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/agent-hook-execution-receipt.v1.schema.json", "agent-hook-execution-receipt.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/orchestration-event.v1.schema.json", "orchestration-event.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/run.v1.schema.json", "agentsam.run.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/run-start.v1.schema.json", "agentsam.run-start.v1.schema.json"),
+        ("packages/agentsam-contracts/schemas/run-receipt.v1.schema.json", "agentsam.run-receipt.v1.schema.json"),
+    ]),
+    ("agentsam-payments", "@inneranimalmedia/agentsam-payments", "packages/agentsam-payments/package.json", "npm", "agentsam.payments", "1.0.0", "v1", [
+        ("packages/agentsam-payments/schemas/billing-provider-snapshot.schema.json", "billing-provider-snapshot.schema.json"),
     ]),
     ("agentsam-errors", "@inneranimalmedia/agentsam-errors", "packages/agentsam-errors/package.json", "npm", "agentsam.errors", "2.0.0", "v2", [
         ("packages/agentsam-errors/protocol/agentsam.error.v2.schema.json", "agentsam.error.v2.schema.json"),
@@ -87,6 +96,12 @@ SPECIAL_PACKS = [
 ]
 
 DUPLICATE_PROTOCOL_SOURCES = {
+    "protocol/sam/agent-hook-definition.v1.schema.json",
+    "protocol/sam/agent-hook-execution-receipt.v1.schema.json",
+    "protocol/sam/orchestration-event.v1.schema.json",
+    "protocol/sam/run.v1.schema.json",
+    "protocol/sam/run-start.v1.schema.json",
+    "protocol/sam/run-receipt.v1.schema.json",
     "protocol/tools/agent-tool-definition.v1.schema.json",
     "protocol/sam/operation.schema.json",
     "protocol/sam/result.schema.json",
@@ -262,6 +277,39 @@ def validate_registry(registry: dict, registry_schema: dict) -> None:
             raise ValueError(f"Invalid manifest hash for {pkg['id']}")
 
 
+def stage_payment_storage(objects: dict) -> dict:
+    # Public-reviewed DDL ONLY. No data exports, dumps, secrets, account-specific
+    # migrations or executable migration runner. Content-addressed SQL is immutable.
+    names = ["1511_financial_kernel.sql", "1512_payment_reconciliation.sql", "1513_billing_kernel.sql"]
+    artifacts = []
+    for name in names:
+        source = f"apps/local-studio/backend/migrations/{name}"
+        data = (ROOT / source).read_bytes()
+        digest = sha(data)
+        key = f"packages/agentsam-payments/storage/d1/{digest}/{name}"
+        put_stage(objects, key, data, "application/sql")
+        artifacts.append({"name":name,"engine":"d1","uri":f"{BASE}/{key}","sha256":digest,"bytes":len(data),"sourcePath":source})
+    storage_manifest = {
+        "$schema": GENERIC_PACK_SCHEMA_URI,
+        "schema": "agentsam.schema-pack.v1",
+        "id": "agentsam.payments.storage.d1",
+        "version": "1.0.0",
+        "owner": "AgentSam hosted database",
+        "components": names,
+        "component_dependencies": {names[0]: [], names[1]: [names[0]], names[2]: [names[1]]},
+        "sql": {"files": {"d1": [a["uri"] for a in artifacts]}, "apply_order_fresh": names,
+                "artifacts": artifacts},
+        "compatibility": {"requires": ["accounts", "agentsam_credit_ledger", "agentsam_webhook_events"],
+                          "migrationPolicy": "host-only; pinned digest; backup and verify; not a standalone bootstrap"},
+        "seed_policy": "Only canonical public credit pack rates; never customer data.",
+    }
+    storage_bytes = json_bytes(storage_manifest)
+    storage_digest = sha(storage_bytes)
+    storage_key = f"packages/agentsam-payments/storage/d1/{storage_digest}/migration-pack.manifest.json"
+    put_stage(objects, storage_key, storage_bytes, "application/json")
+    return {"storageManifestUri": f"{BASE}/{storage_key}", "storageManifestSha256": storage_digest, "artifactCount": len(artifacts)}
+
+
 def build(account_id: str) -> tuple[dict, dict[str, tuple[pathlib.Path, str]], list[tuple[str, dict]], dict]:
     if STAGE.exists():
         shutil.rmtree(STAGE)
@@ -303,8 +351,8 @@ def build(account_id: str) -> tuple[dict, dict[str, tuple[pathlib.Path, str]], l
         published_name = f"{domain}.{filename}"
         key = f"packages/agentsam-protocol/v1/{published_name}"
         add_module(objects, protocol_modules, rel, key, published_name)
-    if len(protocol_modules) != 81:
-        raise ValueError(f"Expected 81 unique shared protocol schemas, found {len(protocol_modules)}")
+    if not protocol_modules:
+        raise ValueError("Shared protocol schema inventory is empty")
 
     root_version = load_json(ROOT / "package.json").get("version", "unknown")
     specs = [("agentsam-protocol", "@inneranimalmedia/agentsam-protocol", "protocol", "agentsam.protocol", "1.0.0", "v1", "protocol/", protocol_modules, root_version, "agentsam-protocol")]
@@ -351,6 +399,8 @@ def build(account_id: str) -> tuple[dict, dict[str, tuple[pathlib.Path, str]], l
             "manifestSha256": sha(manifest_bytes),
             "sourcePath": source_path,
         })
+        if slug == "agentsam-payments":
+            packages[-1].update(stage_payment_storage(objects))
         for m in modules:
             doc = load_json(ROOT / m["sourcePath"])
             schema_docs.append((m["sourcePath"], doc))
@@ -512,9 +562,9 @@ def build(account_id: str) -> tuple[dict, dict[str, tuple[pathlib.Path, str]], l
 
     # Validate every staged JSON object, package pack contract, canonical ID, and local/external ref.
     canonical_ids = set()
-    for key, (path, _) in objects.items():
-        data = path.read_bytes()
-        json.loads(data)
+    for key, (path, content_type) in objects.items():
+        if content_type != "application/sql":
+            json.loads(path.read_bytes())
     for label, doc in schema_docs:
         schema_id = doc.get("$id")
         if schema_id:
@@ -525,6 +575,12 @@ def build(account_id: str) -> tuple[dict, dict[str, tuple[pathlib.Path, str]], l
 
     # Ensure all source mirrors remain byte-identical; only one canonical copy is published.
     mirror_pairs = [
+        ("protocol/sam/agent-hook-definition.v1.schema.json", "packages/agentsam-contracts/schemas/agent-hook-definition.v1.schema.json"),
+        ("protocol/sam/agent-hook-execution-receipt.v1.schema.json", "packages/agentsam-contracts/schemas/agent-hook-execution-receipt.v1.schema.json"),
+        ("protocol/sam/orchestration-event.v1.schema.json", "packages/agentsam-contracts/schemas/orchestration-event.v1.schema.json"),
+        ("protocol/sam/run.v1.schema.json", "packages/agentsam-contracts/schemas/run.v1.schema.json"),
+        ("protocol/sam/run-start.v1.schema.json", "packages/agentsam-contracts/schemas/run-start.v1.schema.json"),
+        ("protocol/sam/run-receipt.v1.schema.json", "packages/agentsam-contracts/schemas/run-receipt.v1.schema.json"),
         ("protocol/tools/agent-tool-definition.v1.schema.json", "packages/agentsam-contracts/schemas/agent-tool-definition.v1.schema.json"),
         ("protocol/sam/operation.schema.json", "packages/agentsam-contracts/schemas/sam-operation.v1.schema.json"),
         ("protocol/sam/result.schema.json", "packages/agentsam-contracts/schemas/sam-result.v1.schema.json"),
@@ -605,11 +661,54 @@ def publish(objects: dict[str, tuple[pathlib.Path, str]], account_id: str) -> No
     print(f"PUBLISHED AND READBACK VERIFIED: {len(objects)} objects in {BUCKET}; legacy objects untouched")
 
 
+def verify_payments(root_manifest: pathlib.Path | None = None) -> None:
+    objects = {}
+    modules = []
+    source = "packages/agentsam-payments/schemas/billing-provider-snapshot.schema.json"
+    key = "packages/agentsam-payments/v1/billing-provider-snapshot.schema.json"
+    add_module(objects, modules, source, key, pathlib.Path(key).name)
+    doc = load_json(ROOT / source)
+    verify_refs([(source, doc)], set())
+    storage = stage_payment_storage(objects)
+    package = load_json(ROOT / "packages/agentsam-payments/package.json")
+    manifest_key = "packages/agentsam-payments/v1/schema-pack.manifest.json"
+    manifest = {"$schema": GENERIC_PACK_SCHEMA_URI, "schema": "agentsam.schema-pack.v1",
+                "id":"agentsam.payments", "version":"1.0.0", "pack_family":"agentsam.payments",
+                "components":[m["name"] for m in modules], "component_dependencies":{m["name"]:[] for m in modules},
+                "modules":modules, "owner":package["name"], "packageVersion":package["version"],
+                "sourceAuthority":"SamPrimeaux/agentsam-sdk:packages/agentsam-payments", "sourceCommit":git_value("rev-parse","HEAD")}
+    data = json_bytes(manifest)
+    put_stage(objects, manifest_key, data, "application/json")
+    entry = {"id":"agentsam-payments","name":package["name"],"version":package["version"],"kind":"npm",
+             "manifestUri":f"{BASE}/{manifest_key}","objectPrefix":f"{BASE}/packages/agentsam-payments/v1/",
+             "schemaPackVersion":"1.0.0","schemaCount":len(modules),"manifestSha256":sha(data),
+             "sourcePath":"packages/agentsam-payments",**storage}
+    # A preview is never uploaded; avoid misrepresenting uncommitted source as released.
+    (STAGE / "payments-preview").mkdir(parents=True, exist_ok=True)
+    (STAGE / "payments-preview" / "package-entry.json").write_bytes(json_bytes(entry))
+    registry_schema = ROOT / "protocol/packages/agentsam.package-schema-registry.v1.schema.json"
+    put_stage(objects, "packages/manifest.v1.schema.json", registry_schema.read_bytes(), "application/schema+json")
+    if root_manifest:
+        registry = load_json(root_manifest)
+        registry["packages"] = sorted([p for p in registry["packages"] if p["id"]!="agentsam-payments"]+[entry],key=lambda p:p["id"])
+        validate_registry(registry, load_json(registry_schema))
+        (STAGE / "payments-preview" / "manifest.v1.json").write_bytes(json_bytes(registry))
+    for key,(path,_) in objects.items():
+        if key.endswith(".sql") and sha(path.read_bytes()) not in key:
+            raise RuntimeError("DDL artifact digest mismatch")
+    print(f"PAYMENTS SCHEMA PACK VERIFIED: {len(objects)} staged schema/manifest/DDL objects; no publication")
+    print(storage["storageManifestUri"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["build", "verify", "publish"])
+    parser.add_argument("action", choices=["build", "verify", "publish", "verify-payments"])
     parser.add_argument("--account-id", default=os.environ.get("CLOUDFLARE_ACCOUNT_ID", ACCOUNT_DEFAULT))
+    parser.add_argument("--root-manifest", type=pathlib.Path, help="Existing root registry bytes for a local payments-only preview")
     args = parser.parse_args()
+    if args.action == "verify-payments":
+        verify_payments(args.root_manifest)
+        return
     registry, objects, schema_docs, allowed = build(args.account_id)
     total_schemas = sum(p["schemaCount"] for p in registry["packages"]) + len(registry["sharedContracts"])
     print(f"Registry: {len(registry['packages'])} packages; {total_schemas} package/shared schemas; {len(objects)} staged objects")

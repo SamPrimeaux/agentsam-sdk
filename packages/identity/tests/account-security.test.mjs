@@ -70,7 +70,7 @@ CREATE TABLE auth_users (
   id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT NOT NULL, salt TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')),
   is_superadmin INTEGER DEFAULT 0, status TEXT DEFAULT 'active', display_name TEXT, avatar_url TEXT,
-  timezone TEXT DEFAULT 'America/Chicago', role TEXT NOT NULL DEFAULT 'member', notification_email TEXT, default_account_id TEXT);
+  timezone TEXT DEFAULT 'America/Chicago', role TEXT NOT NULL DEFAULT 'member', account_type TEXT NOT NULL DEFAULT 'human' CHECK(account_type IN ('human','agent')), notification_email TEXT, default_account_id TEXT);
 CREATE TABLE account_memberships (
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,

@@ -128,7 +128,10 @@ import { handleDelegatedCredentialRoute } from "./agentsam-delegated-credential-
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import * as agentsamPayments from "@inneranimalmedia/agentsam-payments";
 import { handlePaymentsRoutes } from "./payments-routes.js";
+import { drainPaymentReconciliation } from "./payment-reconciliation.js";
+import { drainBillingRefresh } from "./billing-refresh.js";
 import { handleStripeAppRoutes } from "./stripe-app-routes.js";
+import { handleStripeLinkOAuth } from "./stripe-link-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioLifecycleHooks } from "./studio-lifecycle-hooks.js";
@@ -1135,6 +1138,10 @@ export default {
     catch (error) { console.error('AgentSam Gmail sync scheduling failed', error?.code || error?.message || error); }
     try { await drainMemoryProjections(hostedEnv); }
     catch (error) { console.error('AgentSam memory projection drain failed', error?.code || error?.message || error); }
+    try { await drainBillingRefresh(hostedEnv, agentsamPayments); }
+    catch (error) { console.error('AgentSam billing refresh drain failed', error?.code || 'billing_refresh_unavailable'); }
+    try { await drainPaymentReconciliation(hostedEnv, agentsamPayments); }
+    catch (error) { console.error('AgentSam payment reconciliation drain failed', error?.code || 'reconciliation_unavailable'); }
     try { await drainCommunicationsQueue(hostedEnv); }
     catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
@@ -1469,6 +1476,16 @@ export default {
     if (url.pathname === "/api/webhooks/github") {
       if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
       return handleGitHubAppWebhook(request, env);
+    }
+
+    // Link Agent Wallet is a customer OAuth grant, not the merchant Stripe API.
+    if (url.pathname.startsWith("/api/oauth/stripe-link/")) {
+      return handleStripeLinkOAuth(request, env, {
+        resolveAccountId: async () => {
+          const ctx = await resolveStudioSession(request, env, { app: APP, routeRegistry: ROUTE_REGISTRY });
+          return ctx?.user?.id ? resolveStudioAccountIdForUser(env.DB, ctx.user.id, ctx.session?.account_id || '') : null;
+        },
+      });
     }
 
     // Billing, prepaid credits, the Stripe webhook and the Stripe app backend.

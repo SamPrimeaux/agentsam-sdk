@@ -134,10 +134,14 @@ export function createPortableIdentityStore(db, options = {}) {
     async upsertProviderIdentity({ accountId, provider, providerSubject, email }) {
       await ensure();
       const existing = await db.prepare(
-        `SELECT id FROM identity_external_accounts WHERE scope_id = ? AND provider = ? AND provider_subject = ? LIMIT 1`,
+        `SELECT id, user_id FROM identity_external_accounts WHERE scope_id = ? AND provider = ? AND provider_subject = ? LIMIT 1`,
       ).bind(scopeId, provider, providerSubject).first();
       const ts = nowUnix();
       if (existing?.id) {
+        if (provider === 'openai') {
+          if (existing.user_id !== accountId) throw new Error('openai_identity_conflict');
+          return existing.id;
+        }
         await db.prepare(
           `UPDATE identity_external_accounts SET user_id = ?, email = ?, updated_at = ? WHERE scope_id = ? AND id = ?`,
         ).bind(accountId, email || null, ts, scopeId, existing.id).run();
@@ -301,17 +305,10 @@ export function createPortableIdentityStore(db, options = {}) {
     async consumeOAuthTransaction(state) {
       await ensure();
       const row = await db.prepare(
-        `SELECT state, provider, code_verifier, return_to, app_id, expires_at, created_at, consumed_at,
-                client_type, native_challenge, native_redirect, flow_id, client_id, device_id_hash, device_name,
-                platform, os_version, app_version, sdk_version, auth_method
-         FROM identity_oauth_transactions WHERE scope_id = ? AND state = ? LIMIT 1`,
+        `DELETE FROM identity_oauth_transactions WHERE scope_id = ? AND state = ? RETURNING *`,
       ).bind(scopeId, state).first();
       if (!row) return null;
       const ts = nowUnix();
-      await db.prepare(
-        `UPDATE identity_oauth_transactions SET consumed_at = ? WHERE scope_id = ? AND state = ?`,
-      ).bind(ts, scopeId, state).run();
-      await db.prepare(`DELETE FROM identity_oauth_transactions WHERE scope_id = ? AND state = ?`).bind(scopeId, state).run();
       if (row.consumed_at) return null;
       if (row.expires_at <= ts) return null;
       if (!row.app_id) {

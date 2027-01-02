@@ -473,9 +473,9 @@ export async function savePluginOAuthGrant(env, input = {}, options = {}) {
     sql: `EXISTS (
       SELECT 1 FROM agentsam_plugin_oauth_states
       WHERE state_hash=? AND account_id=? AND plugin_id=? AND (installation_id=? OR installation_id IS NULL)
-        AND flow_kind='remote_plugin' AND consumed_at IS NOT NULL AND expires_at>?
+        AND flow_kind=? AND consumed_at IS NOT NULL AND expires_at>?
     )`,
-    args: [options.stateHash,accountId,pluginId,installationId,timestamp],
+    args: [options.stateHash,accountId,pluginId,installationId,options.stateFlowKind || 'remote_plugin',timestamp],
   } : {sql:'1',args:[]};
   let scopeGuard = {sql:'',args:[]};
   if (options.previousScopesJson === null) {

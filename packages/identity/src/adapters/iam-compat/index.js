@@ -184,7 +184,19 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return row || null;
     },
 
-    async createUser({ email, passwordHash, salt, displayName }) {
+    // accountType is a trusted adapter argument, never a public signup field.
+    // System identities are provisioned separately, without a login principal.
+    async hasVerifiedEmail(userId, email) {
+      const row = await db.prepare(
+        "SELECT is_verified FROM auth_users WHERE id = ? AND email = ? COLLATE NOCASE",
+      ).bind(userId, email).first();
+      return row?.is_verified === 1;
+    },
+
+    async createUser({ email, passwordHash, salt, displayName, accountType = 'human', emailVerified = false }) {
+      if (!['human', 'agent'].includes(accountType)) {
+        throw new IdentitySchemaError('IDENTITY_ACCOUNT_TYPE_INVALID', 'Login account type must be human or agent');
+      }
       const id = newAuthUserId();
       const ts = nowUnix();
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -208,18 +220,21 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       }
       await db.batch([
         db.prepare(
-          `INSERT INTO auth_users (id, email, display_name, password_hash, salt, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-        ).bind(id, normalizedEmail, cleanDisplayName, storedPasswordHash, storedSalt, ts, ts),
+          `INSERT INTO auth_users (id, email, display_name, password_hash, salt, account_type, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+        ).bind(id, normalizedEmail, cleanDisplayName, storedPasswordHash, storedSalt, accountType, ts, ts),
         db.prepare(
-          `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
-           VALUES (?, ?, ?, 'active', ?, ?)`,
-        ).bind(id, normalizedEmail, cleanDisplayName, ts, ts),
+          `INSERT INTO accounts (id, type, email, display_name, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'active', ?, ?)`,
+        ).bind(id, accountType, normalizedEmail, cleanDisplayName, ts, ts),
         db.prepare(
           `INSERT INTO account_memberships (account_id, user_id, role, status, created_at, updated_at)
            VALUES (?, ?, 'owner', 'active', ?, ?)`,
         ).bind(id, id, ts, ts),
         db.prepare(`UPDATE auth_users SET default_account_id = ? WHERE id = ?`).bind(id, id),
+        ...(emailVerified ? [
+          db.prepare('UPDATE auth_users SET is_verified = 1, verified_at = ? WHERE id = ?').bind(ts, id),
+        ] : []),
       ]);
       return this.findUserById(id);
     },
@@ -271,25 +286,40 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       ).bind(accountId).first();
       if (!account?.id) {
         const authUser = await this.findUserById(accountId);
-        if (!authUser) throw new Error('account_ssot_missing');
-        await db.prepare(
-          `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
-           VALUES (?, ?, ?, 'active', ?, ?)`,
-        ).bind(
-          accountId,
-          authUser.email,
-          authUser.display_name || String(authUser.email || '').split('@')[0] || 'AgentSam user',
-          authUser.created_at || ts,
-          ts,
-        ).run();
+        if (!authUser || authUser.status !== 'active') throw new Error('account_ssot_missing');
+        const principal = await db.prepare(
+          'SELECT account_type FROM auth_users WHERE id = ? LIMIT 1',
+        ).bind(accountId).first();
+        const accountType = principal?.account_type;
+        if (!['human', 'agent'].includes(accountType)) {
+          throw new IdentitySchemaError('IDENTITY_ACCOUNT_TYPE_INVALID', 'Cannot reconstruct an unclassified login account');
+        }
+        if (typeof db.batch !== 'function') {
+          throw new IdentitySchemaError('IDENTITY_ATOMIC_PROVISIONING_REQUIRED', 'Account reconstruction requires an atomic database batch');
+        }
+        await db.batch([
+          db.prepare(
+            `INSERT INTO accounts (id, type, email, display_name, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'active', ?, ?)`,
+          ).bind(accountId, accountType, authUser.email,
+            authUser.display_name || String(authUser.email || '').split('@')[0] || 'AgentSam user',
+            authUser.created_at || ts, ts),
+          db.prepare(
+            `INSERT INTO account_memberships (account_id, user_id, role, status, created_at, updated_at)
+             VALUES (?, ?, 'owner', 'active', ?, ?)`,
+          ).bind(accountId, authUser.id, ts, ts),
+          db.prepare(
+            `UPDATE auth_users SET default_account_id = ? WHERE id = ? AND default_account_id IS NULL`,
+          ).bind(accountId, authUser.id),
+        ]);
       }
 
       const existing = await db.prepare(
         `SELECT id, account_id FROM account_identities WHERE provider = ? AND provider_subject = ? LIMIT 1`,
       ).bind(provider, providerSubject).first();
       if (existing?.id) {
-        if (provider.startsWith('sso:')) {
-          if (existing.account_id !== accountId) throw new Error('sso_identity_conflict');
+        if (provider.startsWith('sso:') || provider === 'openai') {
+          if (existing.account_id !== accountId) throw new Error(provider === 'openai' ? 'openai_identity_conflict' : 'sso_identity_conflict');
           return existing.id;
         }
         await db.prepare(

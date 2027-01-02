@@ -266,6 +266,7 @@ function iamCompatMinimumSchemaSql() {
   return `
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY NOT NULL,
+  type TEXT NOT NULL DEFAULT 'human' CHECK(type IN ('human','agent','system')),
   email TEXT NOT NULL COLLATE NOCASE,
   display_name TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
@@ -278,6 +279,7 @@ CREATE TABLE IF NOT EXISTS auth_users (
   display_name TEXT,
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
+  account_type TEXT NOT NULL DEFAULT 'human' CHECK(account_type IN ('human','agent')),
   status TEXT NOT NULL DEFAULT 'active',
   default_account_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),

@@ -18,12 +18,12 @@ test('provider credential resolver loads a secure AgentSam env file without expo
   fs.writeFileSync(filename, 'export OPENAI_API_KEY="secret-from-file"\n', { mode: 0o600 });
   if (process.platform !== 'win32') fs.chmodSync(filename, 0o600);
 
-  const resolved = resolveProviderCredential('openai', { env: {}, home });
+  const resolved = resolveProviderCredential('openai', { env: {}, home, disableOsStore: true });
   assert.equal(resolved.configured, true);
   assert.equal(resolved.source, 'agentsam_env_file');
   assert.equal(resolved.value, 'secret-from-file');
 
-  const safe = describeProviderCredential('openai', { env: {}, home });
+  const safe = describeProviderCredential('openai', { env: {}, home, disableOsStore: true });
   assert.equal(safe.configured, true);
   assert.equal(safe.source, 'agentsam_env_file');
   assert.equal(Object.hasOwn(safe, 'value'), false);
@@ -45,7 +45,7 @@ test('AgentSam refuses provider credential files with broad POSIX permissions', 
   const filename = path.join(home, '.agentsam', 'env.d', 'openai.env');
   fs.writeFileSync(filename, 'OPENAI_API_KEY=unsafe-value\n', { mode: 0o644 });
   fs.chmodSync(filename, 0o644);
-  const resolved = resolveProviderCredential('openai', { env: {}, home });
+  const resolved = resolveProviderCredential('openai', { env: {}, home, disableOsStore: true });
   assert.equal(resolved.configured, false);
   assert.equal(resolved.error, 'permissions_too_open');
   assert.equal(resolved.value, '');

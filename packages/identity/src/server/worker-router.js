@@ -11,6 +11,9 @@ import { createPasswordResetService } from '../recovery/password-reset.js';
 import { createD1PasswordResetService, createPasswordResetCodeHasher } from '../recovery/d1-password-reset.js';
 import { getGoogleAuthUrl, exchangeGoogleCode } from '../providers/google/oauth.js';
 import { fetchGoogleProfile } from '../providers/google/profile.js';
+import {
+  handleOpenAiWebsiteSignIn, openAiWebsiteConfig, OPENAI_SIGN_IN_CALLBACK, OPENAI_SIGN_IN_START,
+} from '../providers/chatgpt/website-oidc.js';
 import { getGithubAuthUrl, exchangeGithubCode } from '../providers/github/oauth.js';
 import { fetchGithubProfile } from '../providers/github/profile.js';
 import { getCloudflareAuthUrl, exchangeCloudflareCode } from '../providers/cloudflare/oauth.js';
@@ -774,6 +777,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     }
   }
 
+  if (method === 'GET' && (path === OPENAI_SIGN_IN_START || path === OPENAI_SIGN_IN_CALLBACK)) {
+    return handleOpenAiWebsiteSignIn({ request, env, identity, adapter, loginPath: resolveLoginPath(identity) });
+  }
+
   if (path === '/api/oauth/google/start' && method === 'GET') {
     const lane = resolveOAuthCredentialLane(env, 'google');
     if (!lane) return jsonResponse({ ok: false, error: 'google_oauth_not_configured' }, 503);
@@ -853,7 +860,22 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (env.ASSETS?.fetch) {
       const assetPath = options.portalAssetPaths?.[path] || path;
       const assetUrl = new URL(assetPath, url.origin);
-      return env.ASSETS.fetch(new Request(assetUrl, request));
+      const response = await env.ASSETS.fetch(new Request(assetUrl, request));
+      const openAiConfig = openAiWebsiteConfig(env, url.origin);
+      if (openAiConfig && (path === loginPath() || path === signupPath())
+          && response.ok && response.headers.get('Content-Type')?.includes('text/html')
+          && typeof HTMLRewriter === 'function') {
+        const page = new HTMLRewriter().on('a[data-oai-siwc-button]', {
+          element(link) {
+            link.removeAttribute('hidden');
+            link.setAttribute('data-oai-siwc-button-client', openAiConfig.clientId);
+          },
+        }).transform(response);
+        page.headers.set('Cache-Control', 'no-store');
+        page.headers.delete('ETag');
+        return page;
+      }
+      return response;
     }
     return jsonResponse({ error: 'assets_binding_required', path }, 500);
   }
