@@ -1,3 +1,4 @@
+import { persistedDraftReferences } from '../content/resource-draft-refs';
 import type { CloudRepo } from "./repo-tools";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -1772,6 +1773,7 @@ export const useWorkStore = create<WorkState>()(
           ...current,
           ...shaped,
           sideOpen: restoreSideStage,
+          pendingComposerAttachments: persistedDraftReferences(raw.pendingComposerAttachments),
           offlineQueue: Array.isArray(raw.offlineQueue) ? raw.offlineQueue.map(item => ({
             ...item, targetKind: (item.targetKind as string) === "trail" ? "chat" as const : item.targetKind,
           })) : [],
@@ -1806,6 +1808,7 @@ export const useWorkStore = create<WorkState>()(
         chats: s.chats,
         activeChatId: s.activeChatId,
         drafts: s.drafts,
+        pendingComposerAttachments: persistedDraftReferences(s.pendingComposerAttachments),
         draftCreationSkills: s.draftCreationSkills,
         sidebarOpen: s.sidebarOpen,
         sideOpen: s.sideOpen,

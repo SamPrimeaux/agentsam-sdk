@@ -6,6 +6,7 @@ export type RuntimeAttachment = { id?: string; name: string; mimeType: string; s
 export type UiToolDeps<A extends RuntimeAttachment = RuntimeAttachment> = {
   attachments: A[];
   readAttachment(ref: A): Promise<Uint8Array>;
+  readAttachmentRange?(ref: A, offset: number, limit: number): Promise<Uint8Array>;
   /** Opens the viewer and reports whether the tab really exists afterwards. */
   openAttachment(ref: A, entry?: string): { tabId: string; verified: boolean };
   projectFiles(): Array<{ id: string; path: string }>;
@@ -57,13 +58,20 @@ export function createUiToolRuntime<A extends RuntimeAttachment>(deps: UiToolDep
           if (!Number.isSafeInteger(offset) || offset < 0 || offset > ref.size) return { ok: false, error: "offset_invalid" };
           const encoding = args.encoding ?? "base64";
           if (encoding !== "base64" && encoding !== "utf8") return { ok: false, error: "encoding_invalid" };
-          const bytes = await deps.readAttachment(ref);
-          if (bytes.byteLength !== ref.size) return { ok: false, error: "attachment_size_mismatch" };
-          const page = bytes.subarray(offset, offset + (encoding === "base64" ? 4096 : 1000));
+          const limit=encoding === "base64" ? 4096 : 1000;
+          let page: Uint8Array;
+          if (deps.readAttachmentRange) {
+            page=await deps.readAttachmentRange(ref,offset,limit);
+            if(page.byteLength !== Math.min(limit,ref.size-offset)) return {ok:false,error:"attachment_range_size_mismatch"};
+          } else {
+            const bytes=await deps.readAttachment(ref);
+            if(bytes.byteLength !== ref.size) return {ok:false,error:"attachment_size_mismatch"};
+            page=bytes.subarray(offset,offset+limit);
+          }
           const next = offset + page.length;
           const content = encoding === "base64" ? btoa(String.fromCharCode(...page)) : new TextDecoder().decode(page);
-          return { ok: true, attachment_id: ref.id, encoding, content, offset, bytes: page.length, total_bytes: bytes.length,
-            ...(next < bytes.length ? { next_offset: next } : {}) };
+          return { ok: true, attachment_id: ref.id, encoding, content, offset, bytes: page.length, total_bytes: ref.size,
+            ...(next < ref.size ? { next_offset: next } : {}) };
         }
         if (!name) return { ok: false, error: "name_required" };
         if (call.name === "archive_inspect") {

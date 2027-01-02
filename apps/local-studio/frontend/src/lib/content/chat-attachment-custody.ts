@@ -5,7 +5,7 @@ export type ChatImageReference = {
   mimeType: string;
   size: number;
   kind: "image";
-  source: { type: "blob"; blobId: string; accountId?: string } | { type: "remote"; attachmentId: string; accountId: string };
+  source: { type: "blob"; blobId: string; accountId?: string; storage?: "native" } | { type: "remote"; attachmentId: string; accountId: string };
   lifetime: "conversation";
 };
 /** Chat files are account-local references, never content in the message or an unscoped URL. */
@@ -16,7 +16,7 @@ export type ChatFileReference = {
   mimeType: string;
   size: number;
   kind: 'file';
-  source: { type: 'blob'; blobId: string; accountId?: string } | { type: 'remote'; attachmentId: string; accountId: string };
+  source: { type: 'blob'; blobId: string; accountId?: string; storage?: "native" } | { type: 'remote'; attachmentId: string; accountId: string };
   lifetime: 'conversation';
 };
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;

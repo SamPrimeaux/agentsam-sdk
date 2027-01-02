@@ -1,3 +1,5 @@
+import { createResourceLeaseCache } from './resource-session-cache';
+import { probeNativeOriginal, readNativeOriginal, readNativeOriginalRange } from './native-original-client';
 import { getCurrentUserSnapshot } from '@/lib/auth/use-current-user';
 import { MAX_CHAT_FILE_CONTEXT_CHARS } from './chat-limits';
 import { MEDIA_LIMITS, classifyMedia, isImageFile, isTextFile } from "@inneranimalmedia/agentsam-assets-core";
@@ -253,6 +255,25 @@ export async function downloadProjectContextFile(file: WorkProjectContextFile): 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Reconcile a restored draft lease without hydrating the original. Presence
+ * is not an integrity receipt: send/read still verifies the complete digest. */
+export async function reconcileChatOriginal(ref: ChatAttachmentReference, accountId: string, signal?: AbortSignal): Promise<boolean> {
+  if (!accountId || ref.source.accountId !== accountId) return false;
+  signal?.throwIfAborted();
+  if (ref.source.type === 'remote') {
+    const head = await fetch(`/api/work/attachments/${encodeURIComponent(ref.source.attachmentId)}/file`, {
+      method:'HEAD',credentials:'same-origin',cache:'no-store',headers:projectAccountHeaders(accountId),signal,
+    });
+    return head.ok && Number(head.headers.get('content-length')) === ref.size &&
+      (!ref.sha256 || head.headers.get('x-agentsam-attachment-sha256') === ref.sha256);
+  }
+  if (ref.source.storage === 'native') {
+    await probeNativeOriginal(ref,accountId);
+    return true;
+  }
+  return createIndexedDbContentStorage(accountId).hasOriginal(ref.source.blobId);
+}
+
 /** Verify the persisted reference before reading; never accept arbitrary model-provided URLs. */
 export async function readChatAttachment(ref: ChatAttachmentReference, accountId: string, signal?: AbortSignal): Promise<Blob> {
   if (ref.source?.type === "remote") {
@@ -276,11 +297,13 @@ export async function readChatAttachment(ref: ChatAttachmentReference, accountId
   if (ref.source.accountId && ref.source.accountId !== accountId)
     throw new Error("Attachment belongs to a different account.");
   signal?.throwIfAborted();
-  let original = await createIndexedDbContentStorage(accountId).readBlob(ref.source.blobId);
+  let original = ref.source.storage === "native"
+    ? await readNativeOriginal(ref, accountId, signal)
+    : await createIndexedDbContentStorage(accountId).readBlob(ref.source.blobId);
   // Legacy device-local records may have been scoped by authentication user.
   // Do not recover an explicitly account-scoped reference from another scope.
   const principal = getCurrentUserSnapshot();
-  if (!original && !ref.source.accountId && principal?.accountId === accountId && principal.id !== accountId) {
+  if (!original && ref.source.storage !== "native" && !ref.source.accountId && principal?.accountId === accountId && principal.id !== accountId) {
     original = await createIndexedDbContentStorage(principal.id).readBlob(ref.source.blobId);
   }
   signal?.throwIfAborted();
@@ -292,10 +315,46 @@ export async function readChatAttachment(ref: ChatAttachmentReference, accountId
   return original;
 }
 
+/** Bounded on-demand tool retrieval. Remote ranges bind the registered digest
+ * and strong object version; native ranges bind the selected file identity.
+ * A complete original read still verifies full SHA-256. */
+export async function readChatAttachmentRange(ref: ChatAttachmentReference, accountId: string, offset: number, limit: number, signal?: AbortSignal): Promise<Uint8Array> {
+  if (!accountId || (ref.source.accountId && ref.source.accountId !== accountId)) throw new Error('Attachment belongs to a different account.');
+  if (!Number.isSafeInteger(offset) || offset<0 || offset>ref.size || !Number.isSafeInteger(limit) || limit<=0 || limit>4096)
+    throw new Error('Invalid attachment range.');
+  if (ref.source.type==='blob' && ref.source.storage==='native')
+    return readNativeOriginalRange(ref,accountId,offset,limit,signal);
+  if (ref.source.type==='remote' && ref.sha256) {
+    const path = `/api/work/attachments/${encodeURIComponent(ref.source.attachmentId)}/file`;
+    const headers = new Headers(projectAccountHeaders(accountId));
+    const head = await fetch(path,{method:'HEAD',headers,credentials:'same-origin',cache:'no-store',signal});
+    const etag = head.headers.get('etag');
+    if (!head.ok || !etag || Number(head.headers.get('content-length'))!==ref.size || head.headers.get('x-agentsam-attachment-sha256')!==ref.sha256)
+      throw new Error('Attachment original version unavailable.');
+    const size = Math.min(limit,ref.size-offset);
+    if (!size) return new Uint8Array();
+    const end=offset+size-1;
+    headers.set('range',`bytes=${offset}-${end}`);
+    headers.set('if-range',etag);
+    const response=await fetch(path,{headers,credentials:'same-origin',cache:'no-store',signal});
+    if (response.status!==206 || response.headers.get('etag')!==etag || response.headers.get('x-agentsam-attachment-sha256')!==ref.sha256 ||
+        response.headers.get('content-range')!==`bytes ${offset}-${end}/${ref.size}` || Number(response.headers.get('content-length'))!==size) {
+      await response.body?.cancel().catch(()=>{});
+      throw new Error('Attachment range version or receipt mismatch.');
+    }
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    if(bytes.length!==size) throw new Error('Attachment range size mismatch.');
+    return bytes;
+  }
+  // Legacy and device-local IndexedDB originals retain full integrity checks.
+  const blob=await readChatAttachment(ref,accountId,signal);
+  return new Uint8Array(await blob.slice(offset,offset+limit).arrayBuffer());
+}
+
 /** Convert a persisted attachment or local staged Blob through the shared AGENTSAM_WAI Markdown service. */
-export async function convertChatAttachmentToMarkdown(ref: ChatAttachmentReference, accountId: string): Promise<{ data?: string; tokens?: number | null; truncated?: boolean; error?: string }> {
+export async function convertChatAttachmentToMarkdown(ref: ChatAttachmentReference, accountId: string, verifiedBlob?: Blob): Promise<{ data?: string; tokens?: number | null; truncated?: boolean; error?: string }> {
   const sourceAccount = accountId;
-  if (ref.source?.type === "remote" && ref.source.accountId !== accountId) return { error: "attachment_account_mismatch" };
+  if (ref.source.accountId && ref.source.accountId !== accountId) return { error: "attachment_account_mismatch" };
   if (!sourceAccount) return { error: "account_required" };
   const url = "/api/work/markdown/convert";
   let response: Response;
@@ -307,7 +366,7 @@ export async function convertChatAttachmentToMarkdown(ref: ChatAttachmentReferen
       body: JSON.stringify({ attachment_ids: [ref.source.attachmentId] }),
     });
   } else {
-    const blob = await readChatAttachment(ref, accountId);
+    const blob = verifiedBlob ?? await readChatAttachment(ref, accountId);
     const form = new FormData();
     form.append("files", blob, ref.name);
     response = await fetch(url, {
@@ -328,6 +387,11 @@ export async function convertChatAttachmentToMarkdown(ref: ChatAttachmentReferen
   };
 }
 
+const excerptLeases = createResourceLeaseCache<string>({
+  maxBytes: 2 * 1024 * 1024, maxEntries: 64, ttlMs: 10 * 60 * 1000,
+  size: value => value.length * 2,
+});
+
 /** Text files are read directly; supported binary documents use Workers AI Markdown Conversion. */
 export async function resolveChatFileContext(
   refs: ChatAttachmentReference[],
@@ -337,6 +401,11 @@ export async function resolveChatFileContext(
   const parts: string[] = [];
   const eligible = refs.filter((item) => item.kind === 'file' || (options.convertImages && item.kind === 'image'));
   for (const ref of eligible) {
+    // Do not perform another conversion when there's no prompt budget left.
+    if (parts.join('\n\n').length >= MAX_CHAT_FILE_CONTEXT_CHARS - 256) {
+      parts.push('[Additional attached originals are available in Files; excerpts omitted to respect the context budget.]');
+      break;
+    }
     try {
       const label = ref.name.replace(/[\r\n\[\]`]/g, '_').slice(0, 180);
       if (ref.kind === 'file' && isTextChatFile(ref.name, ref.mimeType)) {
@@ -345,7 +414,13 @@ export async function resolveChatFileContext(
           continue;
         }
         const blob = await readChatAttachment(ref, accountId);
-        const body = (await blob.text()).slice(0, 12000).replaceAll('```','``\u200b`');
+        const loadExcerpt = async () => (await blob.slice(0, 48000).text()).slice(0, 12000).replaceAll('```','``\u200b`');
+        // Original authorization/integrity was checked above, even on a cache hit.
+        const lease = ref.sha256 && ref.source.accountId === accountId
+          ? await excerptLeases.acquire(JSON.stringify([accountId,ref.sha256,'utf8-excerpt-v1']),loadExcerpt) : null;
+        let body: string;
+        try { body = lease ? lease.value : await loadExcerpt(); }
+        finally { lease?.release(); }
         parts.push(`[Attached text file: ${label}\n${body}\n${blob.size > 12000 ? '(content excerpt truncated)' : ''}]`);
         continue;
       }
@@ -353,7 +428,21 @@ export async function resolveChatFileContext(
         parts.push(`[Attached ${ref.kind === 'image' ? 'image' : 'file'}: ${label} (${ref.mimeType}). Markdown conversion skipped because the file exceeds the supported size limit.]`);
         continue;
       }
-      const converted = await convertChatAttachmentToMarkdown(ref, accountId);
+      // Cache only derived, bounded local excerpts. Reopen/verify before each
+      // lease, so a missing or changed original cannot be hidden by the cache.
+      let converted: Awaited<ReturnType<typeof convertChatAttachmentToMarkdown>>;
+      if (ref.source.type === 'blob' && ref.sha256 && ref.source.accountId === accountId) {
+        const verified = await readChatAttachment(ref, accountId);
+        const key = JSON.stringify([accountId,ref.sha256,ref.mimeType,'markdown-excerpt-v1']);
+        try {
+          const lease = await excerptLeases.acquire(key,async()=>{
+            const result = await convertChatAttachmentToMarkdown(ref, accountId, verified);
+            if (!result.data) throw new Error(result.error || 'markdown_conversion_unavailable');
+            return JSON.stringify({data: result.data.slice(0,12000),truncated:result.truncated || result.data.length>12000});
+          });
+          try { converted = JSON.parse(lease.value); } finally { lease.release(); }
+        } catch (error) { converted = {error: error instanceof Error ? error.message : 'markdown_conversion_unavailable'}; }
+      } else converted = await convertChatAttachmentToMarkdown(ref, accountId);
       if (converted.data) {
         const excerpt = converted.data.slice(0, 12000).replaceAll('```','``\u200b`');
         const truncated = converted.truncated || converted.data.length > 12000;

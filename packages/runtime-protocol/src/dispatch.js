@@ -21,7 +21,7 @@ const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function attemptOnce(adapter, connection, job, fetchImpl) {
   if (job?.operation && typeof adapter.invoke === 'function') {
     try {
-      return await adapter.invoke({ connection, operation: job.operation, input: job.input || {}, fetch: fetchImpl });
+      return await adapter.invoke({ connection, operation: job.operation, input: job.input || {}, ...(job.binarySource ? { binarySource: job.binarySource } : {}), fetch: fetchImpl });
     } catch (err) {
       return { ok: false, retryable: err.retryable === true, status: err.status, error: { code: err.code || 'runtime_adapter_failed', message: String(err?.message || err), reason: err.reason || null, remediation: err.remediation || null } };
     }
@@ -72,6 +72,9 @@ export async function dispatch({ connection, connections, job, fetch: fetchImpl 
   }
 
   const target = targets[0];
+  if(job.binarySource && (target.runtime_adapter!=='agentsamd'||job.operation!=='filesystem.write')){
+    return {ok:false,retryable:false,error:{code:'binary_transfer_unsupported',message:'the selected operation or adapter does not support verified binary creation'},attempts:[]};
+  }
   const adapter = adapters?.[target.runtime_adapter];
   if (!adapter) {
     return {

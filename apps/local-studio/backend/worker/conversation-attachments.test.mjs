@@ -91,10 +91,13 @@ test('materialization requests the exact original via the registered filesystem 
           assert.equal(input.accountId, account);
           assert.equal(input.args.overwrite, false);
           assert.equal(input.args.mode, 0o600);
-          assert.equal(input.args.encoding, 'base64');
-          assert.deepEqual(new Uint8Array(Buffer.from(input.args.content, 'base64')), original);
+          assert.equal(input.args.encoding, undefined);
+          const descriptor = JSON.parse(input.args.content);
+          assert.deepEqual(descriptor, { attachment_id: ref.id, bytes: original.length, sha256: hash, etag: '"test"' });
+          assert.equal(input.originalSource.descriptor, input.args.content);
           if (!authorized) return { ok: false, error: 'approval_required', approval_id: 'appr_1' };
           assert.equal(input.approvalId, 'appr_1');
+          assert.deepEqual(new Uint8Array(await new Response(await input.originalSource.open()).arrayBuffer()), original);
           return { ok: true, result: { path: '/tmp/geaux.gif', bytes: original.length, sha256: hash } };
         } }),
       };

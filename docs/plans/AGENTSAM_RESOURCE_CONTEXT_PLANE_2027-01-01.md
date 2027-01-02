@@ -224,3 +224,64 @@ architecture now records this invariant.
   and browser integration, cross-device local references, session cache leases,
   large streamed reads, context virtualization and hosted remote/sandbox
   parity remain open. This is not a desktop release.
+
+## Batch 4: persistent references, leased caches and lane-neutral context
+
+This wave implements the four resource-plane follow-ups without changing
+storage placement authority. A selected external original stays where the user
+selected it. Neither agent planning nor a failed transfer is permission to pick
+another volume, copy an original to the cloud, or register an R2/D1 asset.
+
+- **Persistent native originals:** the existing desktop content-grant document
+  now holds opaque, account-labelled file-reference grants for explicitly
+  picked originals. The Unix native bridge fingerprints canonical regular
+  files, hashes with bounded reads, and returns a reference rather than a path
+  or duplicate. Each range reopens and verifies the original identity; a
+  changed, removed or substituted file requires reselection. Browser/drop
+  inputs retain the existing IndexedDB custody path. Full reads verify SHA-256.
+  Native grants are a device-local capability, not an online account membership
+  proof. Non-Unix uses the existing browser path; no failed-native-read fallback.
+- **Session cache lifecycle:** persisted composer drafts contain scoped logical
+  references, not preview URLs; reconciliation marks missing/unverified originals
+  without deleting them. A bounded in-memory derivative cache protects active
+  leases and reclaims only released/expired entries. Local Code scratch copies
+  have a signed, account-bound lease journal recorded before staging; a terminal
+  receipt or confirmed pre-execution failure releases it. Reconciliation can
+  recover released scratch copies with matching hashes, never unknown, pending,
+  unsigned, changed or other-account resources. Original sources remain intact.
+  Reconciliation is deliberately bounded and runs on the next Local Code run.
+- **Attachment context virtualization:** current explicit attachments are
+  hydrated; prior attachments are represented by logical metadata and hydrated
+  only when the current prompt names their exact filename or resource ID,
+  within a three-resource/40 MiB historical budget. Conversion proceeds
+  sequentially; text excerpts can reuse verified derivative leases. Explicit
+  attachment reads can request bounded byte ranges via native or version-pinned
+  hosted reads. Legacy/browser originals use verified full-read fallback.
+  This is attachment-context virtualization, not semantic indexing of every
+  domain, conversation compaction or arbitrary access-grant inference.
+- **Transfer parity:** the existing authenticated filesystem.write operation
+  now carries a private verified binary source for the agentsamd adapter.
+  Approval binds account, destination, attachment ID, digest, size and version;
+  every retry reauthorizes/revalidates the source. The selected local, remote or
+  sandbox connection negotiates binary creation, streams the original directly
+  to the daemon and verifies its no-overwrite receipt. No Base64/alternate-lane
+  fallback is permitted after an attempted transfer. Missing capability,
+  unversioned legacy attachment or unsupported adapter fails explicitly.
+  Interruption retries restart the stream on the same destination; daemon
+  publication is idempotent. Persistent upload byte-offset resume is not
+  implemented. Existing composer size and provider limits still apply.
+
+Validation: 124 focused JS tests passed (including actual Worker authorization
+and viewer tests, draft/cache/reconciliation, context selection, and simulated
+24 MiB streamed transfers across all three lanes with lost-receipt retry).
+Strict TypeScript checks passed for the new resource helpers and lease journal.
+Six isolated Rust tests passed against the real native content modules with
+cached dependencies. The prior Go binary endpoint was verified using a real
+36 MiB local loopback test; this wave does not change that endpoint. Full Tauri
+build and packaged desktop verification still require uncached dependencies and
+more disk headroom. Live remote and sandbox transfer acceptance remains gated
+on an reachable registered VM and sandbox. No production deployment, database
+migration, external drive move, or package publication was performed.
+
+The prior PR dependency-health check reported an incomplete advisory lookup
+for internmap@2.0.3, not a reported vulnerability; the CI gate stays enabled.

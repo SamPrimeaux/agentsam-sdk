@@ -1,3 +1,4 @@
+import { createLocalCodeLease, reconcileLocalCodeLeases } from './local-code-lease.ts';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
 import { isDeviceOriginalUnavailable } from '../content/chat-attachment-custody.ts';
 
@@ -54,16 +55,30 @@ export async function materializeLocalCodeAttachments(
     const { agentsamdFetch }=await import('./agentsamd-client');
     const response=await agentsamdFetch('/v1/fs/'+route,{method,headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:requestSignal},{token});
     const receipt=await response.json().catch(()=>null);
-    if(!response.ok||receipt?.ok!==true)throw new Error('Local attachment '+route+' failed: '+String(receipt?.error?.code||response.status));
+    if(!response.ok||receipt?.ok!==true)throw Object.assign(new Error('Local attachment '+route+' failed: '+String(receipt?.error?.code||response.status)),{status:response.status});
     return receipt;
   });
   const read:AttachmentReader=deps?.read??(async(ref,account,readSignal)=>{const {readChatAttachment}=await import('@/lib/content/chat-images');return readChatAttachment(ref,account,readSignal);});
-  const folder='~/.agentsam/attachment-runs/'+crypto.randomUUID();
+  const runId=crypto.randomUUID();
+  const folder='~/.agentsam/attachment-runs/'+runId;
+  const io = deps ? null : {
+    write: (route:string,method:string,body:Record<string,unknown>)=>request(route,method,body),
+    get: async(route:string,query:Record<string,string>)=>{
+      const {agentsamdFetch}=await import('./agentsamd-client');
+      const response=await agentsamdFetch('/v1/fs/'+route+'?'+new URLSearchParams(query),{signal},{token});
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||result?.ok!==true)throw Object.assign(Error('lease_read_failed'),{status:response.status});
+      return result;
+    },
+  };
+  if(io)await reconcileLocalCodeLeases(accountId,token,io);
   const written: Array<{path:string;sha256:string}>=[];
   const files=new Map<string,{name:string;path:string;mimeType:string;size:number}>();
   const missing=new Set<string>();
   await request('mkdir','POST',{path:folder,recursive:true,mode:0o700},signal);
+  const lease=io?await createLocalCodeLease(accountId,token,runId,io):null;
   const cleanup=async()=>{
+    if(lease){await lease.release().catch(()=>{});return;}
     // Never recursively remove files or overwrite agent-modified attachments.
     for(const item of written)await request('remove','DELETE',{path:item.path,expected_sha256:item.sha256}).catch(()=>{});
     await request('remove','DELETE',{path:folder}).catch(()=>{});
@@ -84,7 +99,9 @@ export async function materializeLocalCodeAttachments(
       const bytes=binaryCreate&&ref.sha256?null:new Uint8Array(await blob.arrayBuffer());
       const hash=bytes?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join(''):ref.sha256!;
       if(ref.sha256&&ref.sha256!==hash)throw new Error('Original attachment digest changed: '+ref.name);
-      const path=folder+'/'+(index+1)+'-'+safeAttachmentFilename(ref.name);
+      const name=(index+1)+'-'+safeAttachmentFilename(ref.name);
+      const path=folder+'/'+name;
+      if(lease)await lease.register(name,hash);
       let receipt:Record<string,unknown>;
       if(binaryCreate){
         // The path is generated for this invocation. Register an exact-hash

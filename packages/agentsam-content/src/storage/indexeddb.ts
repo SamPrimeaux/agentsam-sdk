@@ -58,6 +58,8 @@ export function createIndexedDbContentStorage(accountId: string): {
   provider: ContentProvider;
   /** Read exactly one account-owned original, with no object URL or bulk hydration. */
   readBlob(ref: string): Promise<Blob | null>;
+  /** Presence check without reading original bytes. */
+  hasOriginal(ref: string): Promise<boolean>;
   /** Conversation staging does not warm the content-library delivery cache. */
   stageOriginal(input: {name: string; mime?: string; bytes: Uint8Array}): Promise<{ref: string}>;
 } {
@@ -186,6 +188,10 @@ export function createIndexedDbContentStorage(accountId: string): {
     async stageOriginal(input) {
       const object = await putOriginal(input);
       return {ref: object.ref};
+    },
+    async hasOriginal(ref) {
+      const key = await query<IDBValidKey | undefined>('objects','readonly',store=>store.getKey(objectKey(ref)));
+      return key === objectKey(ref);
     },
     async readBlob(ref) {
       const object = await readObject(ref);

@@ -1,3 +1,4 @@
+import { nativeOriginalBridge, pickNativeOriginalEntries } from '@/lib/content/native-original-client';
 import { isOffline } from '@/lib/connectivity';
 import { ASK_AGENTSAM_LAUNCH_EVENT } from '@inneranimalmedia/agentsam-workbench/widgets';
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { MEDIA_LIMITS } from "@inneranimalmedia/agentsam-assets-core";
-import { resolveChatImages, stageChatImage, stageChatFile, makeChatAttachmentDurable, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, reconcileChatOriginal, readChatAttachment, maxChatFileBytes, stageChatImage, stageChatFile, makeChatAttachmentDurable, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
@@ -107,7 +108,24 @@ export function Composer({
 
   // Store-backed pending references: moving this same composer from Chat to a
   // floating full-view window must NOT drop unsent files or image previews.
-  const pendingAttachments = useWorkStore((s) => s.pendingComposerAttachments[targetId] ?? EMPTY_PENDING_ATTACHMENTS);
+  const storedAttachments = useWorkStore((s) => s.pendingComposerAttachments[targetId] ?? EMPTY_PENDING_ATTACHMENTS);
+  const attachmentAccount = user?.accountId || user?.id || '';
+  const pendingAttachments = storedAttachments.filter(ref => attachmentAccount && ref.source.accountId === attachmentAccount);
+  const [unverifiedOriginals,setUnverifiedOriginals] = useState<Set<string>>(()=>new Set());
+  useEffect(()=>{
+    const controller = new AbortController();
+    const refs = storedAttachments.filter(ref=>attachmentAccount && ref.source.accountId===attachmentAccount);
+    void (async()=>{
+      const unavailable = new Set<string>();
+      for (const ref of refs) {
+        if (controller.signal.aborted) return;
+        try { if (!await reconcileChatOriginal(ref,attachmentAccount,controller.signal)) unavailable.add(ref.id); }
+        catch { unavailable.add(ref.id); }
+      }
+      if (!controller.signal.aborted) setUnverifiedOriginals(unavailable);
+    })();
+    return ()=>controller.abort();
+  },[storedAttachments,attachmentAccount]);
   const pendingCapabilities = useWorkStore(s=>s.pendingComposerCapabilities[targetId]??EMPTY_PENDING_CAPABILITIES);
   const addCapability = useWorkStore(s=>s.addComposerCapability);
   const removeCapability = useWorkStore(s=>s.removeComposerCapability);
@@ -128,7 +146,7 @@ export function Composer({
     setStaging(true);
     const next: typeof pendingAttachments = [];
     try {
-      const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? pendingAttachments;
+      const currentAttachments = (useWorkStore.getState().pendingComposerAttachments[targetId] ?? pendingAttachments).filter(ref=>ref.source.accountId===attachmentAccount);
       const capacity = Math.max(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE - currentAttachments.length);
       const selected = Array.from(files);
       if (!capacity) {
@@ -173,13 +191,57 @@ export function Composer({
           toast.error(reason instanceof Error ? reason.message : 'Could not attach ' + file.name);
         }
       }
-      setPendingAttachments((previous) => [...previous, ...next].slice(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
+      setPendingAttachments(previous => [...previous.filter(ref=>ref.source.accountId!==attachmentAccount), ...[...previous.filter(ref=>ref.source.accountId===attachmentAccount),...next].slice(0,MAX_CHAT_ATTACHMENTS_PER_MESSAGE)]);
       if (attachedNonVisionImage) toast.message('Some image formats were attached as files. PNG, JPEG, WebP, AVIF and SVG images up to 5 MB are sent as visual context.');
       return next.length;
     } catch (error) {
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
       return 0;
+    } finally {
+      stagingRef.current = false;
+      setStaging(false);
+    }
+  }
+
+  async function pickFilesInPlace() {
+    if (stagingRef.current || submitting || streaming) return;
+    if (!nativeOriginalBridge()) { fileRef.current?.click(); return; }
+    const accountId = user?.accountId || '';
+    const existing = (useWorkStore.getState().pendingComposerAttachments[targetId] ?? []).filter(ref=>ref.source.accountId===accountId);
+    const capacity = MAX_CHAT_ATTACHMENTS_PER_MESSAGE - existing.length;
+    if (capacity <= 0) { toast.error('Attachment limit reached.'); return; }
+    stagingRef.current = true;
+    setStaging(true);
+    try {
+      const entries = await pickNativeOriginalEntries(accountId, capacity);
+      if (entries === null) { stagingRef.current = false; fileRef.current?.click(); return; }
+      let imageCount = existing.filter(ref => isChatImageFile({name:ref.name,type:ref.mimeType})).length;
+      let imageBytes = existing.reduce((sum,ref) => sum+(ref.kind==='image'?ref.size:0),0);
+      const next: ComposerAttachment[] = [];
+      for (const entry of entries) {
+        const mime = entry.mime || mimeTypeForPath(entry.name);
+        const file = {name:entry.name,type:mime,size:entry.bytes};
+        const image = isChatImageFile(file);
+        if (image && imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) { toast.error('Image attachment limit reached.'); continue; }
+        if (file.size > maxChatFileBytes(file)) { toast.error(entry.name + ' exceeds the attachment size limit.'); continue; }
+        const vision = isVisionChatImage(file);
+        if (vision && imageBytes+file.size > MEDIA_LIMITS.image.bytesTotal) { toast.error('Image attachment byte limit reached.'); continue; }
+        const ref: ChatAttachmentReference = {
+          id:crypto.randomUUID(),name:entry.name,size:entry.bytes,mimeType:mime,kind:vision?'image':'file',
+          sha256:entry.sha256,source:{type:'blob',blobId:entry.ref,accountId,storage:'native'},lifetime:'conversation',
+        };
+        let previewUrl: string | undefined;
+        try {
+          if (vision) previewUrl = URL.createObjectURL(await readChatAttachment(ref,accountId));
+        } catch { /* Reference remains available; do not copy to another store. */ }
+        next.push({...ref,...(previewUrl?{previewUrl}:{})});
+        if (image) imageCount++;
+        if (vision) imageBytes+=file.size;
+      }
+      setPendingAttachments(previous => [...previous.filter(ref=>ref.source.accountId!==accountId), ...[...previous.filter(ref=>ref.source.accountId===accountId),...next].slice(0,MAX_CHAT_ATTACHMENTS_PER_MESSAGE)]);
+    } catch(error) {
+      toast.error(error instanceof Error ? error.message : 'Could not select native originals.');
     } finally {
       stagingRef.current = false;
       setStaging(false);
@@ -438,7 +500,7 @@ export function Composer({
                 className="grid size-12 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText size={27}/></a>
             ) : codePreview ? <FileCode className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <div className="min-w-0"><span className="block truncate text-xs font-medium">{attachment.name}</span>
-              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB · {attachment.source.type === "remote" ? "Across devices" : "On this device"}</span></div>
+              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB · {unverifiedOriginals.has(attachment.id) ? "Original not verified · reattach if needed" : attachment.source.type === "remote" ? "Across devices" : attachment.source.storage === "native" ? "Original location" : "On this device"}</span></div>
             {attachment.source.type === "blob" && <IconAction type="button" size="icon-sm" variant="ghost"
               className="absolute bottom-1 right-1 size-6 rounded-md" disabled={staging || submitting || streaming}
               label={`Upload a private copy of ${attachment.name} for access across devices`}
@@ -563,7 +625,7 @@ export function Composer({
         </div>
       ) : null}
       {!contextual && workMode && !codeMode && !showWorkShortcuts && targetKind === 'chat' ? <button type="button" className="agentsam-mobile-workspace-pill" onClick={openProject}><FolderOpen size={20}/><span>{activeProjectName ?? 'Choose workspace'}</span></button> : null}
-      <PluginPicker targetChatId={targetKind === "chat" ? targetId : undefined} value={value} onChange={(next) => setDraft(targetId, next)} onAttach={() => fileRef.current?.click()}
+      <PluginPicker targetChatId={targetKind === "chat" ? targetId : undefined} value={value} onChange={(next) => setDraft(targetId, next)} onAttach={() => void pickFilesInPlace()}
         onLibrary={() => setLibraryOpen(true)}
         onCapabilitySelect={onSubmit?undefined:reference=>{const current=useWorkStore.getState().pendingComposerCapabilities[targetId]??[];if(current.length>=MAX_COMPOSER_CAPABILITIES&&!current.some(item=>item.id===reference.id)){toast.error('Up to '+MAX_COMPOSER_CAPABILITIES+' capabilities per message.');return;}addCapability(targetId,reference);if(reference.kind!=='skill'&&(runMode==='ask'||runMode==='plan'))toast.message('Switch to Agent mode to execute connected tools.',{action:{label:'Agent mode',onClick:()=>setRunMode(targetId,'agent')}});}}
         onImage={() => setImageMode(true)}
@@ -632,7 +694,7 @@ export function Composer({
         {!contextual && workMode && showWorkShortcuts && <div className="as-work-shortcuts" role="group" aria-label="Work context and attachments">
           <div className="as-work-shortcuts-primary">
             <button type="button" onClick={openProject} title="Choose project" aria-label={activeProjectName ? `Project: ${activeProjectName}` : "Choose project"}><FolderOpen size={17} aria-hidden="true"/><span className="as-work-shortcut-label">{activeProjectName ?? "Choose project"}</span></button>
-            <button type="button" onClick={()=>fileRef.current?.click()} title="Files" aria-label="Files"><Paperclip size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Files</span></button>
+            <button type="button" onClick={()=>void pickFilesInPlace()} title="Files" aria-label="Files"><Paperclip size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Files</span></button>
             <button type="button" onClick={openPlugins} title="Plugins" aria-label="Plugins"><Plug size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Plugins</span></button>
           </div>
           {!isPackagedDesktop() ? <button type="button" className="as-work-open-desktop" onClick={openDesktopApp} title="Continue this workspace in the native AgentSam application">

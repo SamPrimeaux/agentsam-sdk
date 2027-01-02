@@ -20,6 +20,7 @@ pub mod local_identity;
 // System, LSP & Local Services
 pub mod local_content;
 mod local_original;
+mod native_original_refs;
 pub mod local_lsp;
 pub mod local_node;
 pub mod local_provider;

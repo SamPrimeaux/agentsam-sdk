@@ -3,9 +3,6 @@
 // ownership checks and the execution ledger apply unchanged.
 import { serveProjectAttachment } from './work-project-context.js';
 const MATERIALIZE_TOOL = 'machine_attachment_materialize';
-// The registered agentsamd transport has a bounded base64 request size.
-// Do not split binary content into model-visible commands.
-const MAX_MATERIALIZE_BYTES = 20 * 1024 * 1024;
 const FILE_TOOLS = Object.freeze({
   [MATERIALIZE_TOOL]: { key: 'agentsam.rc.fs.write', mcp: 'rc.fs.write', operation: 'filesystem.write', args: ['path'] },
   machine_list_dir: { key: 'agentsam.rc.fs.list', mcp: 'rc.fs.list', operation: 'filesystem.list', args: ['path', 'depth'] },
@@ -120,6 +117,7 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
     let mcpName;
     let toolArgs;
     let originalReceipt;
+    let originalSource;
     if (file) {
       toolKey = file.key;
       mcpName = file.mcp;
@@ -128,21 +126,31 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
       if (tool === MATERIALIZE_TOOL) {
         // The caller supplies only a registry ID and destination; never a URL
         // or an inline binary payload. Account lookup and binding enforce ownership.
-        const source = await serveProjectAttachment(env, accountId, clean(args.attachment_id));
-        if (!source.ok) return { ok: false, error: 'attachment_unavailable' };
-        const size = Number(source.headers.get('content-length'));
-        if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_MATERIALIZE_BYTES) {
-          await source.body?.cancel().catch(() => {});
-          return { ok: false, error: 'attachment_transfer_limit_exceeded', max_bytes: MAX_MATERIALIZE_BYTES };
+        const attachmentId = clean(args.attachment_id);
+        const head = await serveProjectAttachment(env, accountId, attachmentId, { method: 'HEAD' });
+        if (!head.ok) return { ok: false, error: 'attachment_unavailable' };
+        const size = Number(head.headers.get('content-length'));
+        const sha256 = head.headers.get('x-agentsam-attachment-sha256');
+        const etag = head.headers.get('etag');
+        if (!Number.isSafeInteger(size) || size <= 0 || !/^[a-f0-9]{64}$/.test(sha256 || '') || !etag) {
+          return { ok: false, error: 'attachment_version_unavailable' };
         }
-        const bytes = new Uint8Array(await source.arrayBuffer());
-        const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-        const expected = source.headers.get('x-agentsam-attachment-sha256');
-        if (bytes.length !== size || (expected && expected !== sha256)) return { ok: false, error: 'attachment_integrity_mismatch' };
-        let content = '';
-        // Each non-final chunk is divisible by three so base64 concatenates exactly.
-        for (let i = 0; i < bytes.length; i += 24576) content += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-        toolArgs = { connection_id: connectionId, path: clean(args.path), content, encoding: 'base64', overwrite: false, mode: 0o600 };
+        // The approval binds the immutable descriptor, never embedded bytes.
+        const descriptor = JSON.stringify({ attachment_id: attachmentId, bytes: size, sha256, etag });
+        originalSource = {
+          accountId, descriptor, bytes: size, sha256,
+          async open() {
+            // Reauthorize the account-owned original on every transport retry.
+            const source = await serveProjectAttachment(env, accountId, attachmentId);
+            if (!source.ok || !source.body || Number(source.headers.get('content-length')) !== size ||
+                source.headers.get('x-agentsam-attachment-sha256') !== sha256 || source.headers.get('etag') !== etag) {
+              await source.body?.cancel().catch(() => {});
+              throw Object.assign(new Error('attachment_version_changed'), { code: 'attachment_version_changed' });
+            }
+            return source.body;
+          },
+        };
+        toolArgs = { connection_id: connectionId, path: clean(args.path), content: descriptor, overwrite: false, mode: 0o600 };
         originalReceipt = { sha256, bytes: size };
       }
       if (tool === 'machine_edit') toolArgs.new_text = String(args.new_text ?? '');
@@ -169,6 +177,7 @@ export async function runChatMachineTool(env, accountId, input, { makeRuntime, m
       toolKey,
       mcpName,
       args: toolArgs,
+      ...(originalSource ? { originalSource } : {}),
     });
     if (!receipt.ok) {
       return {

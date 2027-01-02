@@ -33,6 +33,7 @@ test('device original selection and single-object reopening never bulk hydrate t
       tx.objectStore=()=>({
         put(value){return request('put',value[keyPath],()=>{rows.set(value[keyPath],structuredClone(value));return value[keyPath];});},
         get(key){return request('get',key,()=>structuredClone(rows.get(key)));},
+        getKey(key){return request('getKey',key,()=>rows.has(key)?key:undefined);},
         getAll(){return request('getAll',null,()=>[...rows.values()].map(row=>structuredClone(row)));},
         delete(key){return request('delete',key,()=>{rows.delete(key);});},
       });
@@ -58,6 +59,8 @@ test('device original selection and single-object reopening never bulk hydrate t
   assert.equal(reopened.type,'image/gif');
   assert.deepEqual(new Uint8Array(await reopened.arrayBuffer()),original);
   assert.equal(await b.readBlob(uploaded.ref),null);
+  assert.equal(await restarted.hasOriginal(uploaded.ref),true);
+  assert.equal(await b.hasOriginal(uploaded.ref),false);
   assert.equal((await restarted.provider.head(uploaded.ref)).bytes,original.length);
   assert.ok(!calls.some(op=>op.operation==='getAll'));
   await b.provider.delete(uploaded.ref);

@@ -80,3 +80,20 @@ test("original attachment reads preserve arbitrary binary bytes and scope by act
   assert.equal((await runtime.execute(call("attachment_read",{attachment_id:"ast_a",offset:-1}))).error,"offset_invalid");
   assert.equal((await runtime.execute(call("file_open",{name:"geaux.gif"}))).error,"ambiguous");
 });
+
+test("attachment range tools use bounded retrieval instead of hydrating a complete original", async () => {
+  const attached = [{id:"ast_range",name:"large.bin",mimeType:"application/octet-stream",size:24*1024*1024,kind:"file" as const}];
+  let reads=0;
+  const {runtime}=harness({
+    attachments:attached,
+    readAttachment:async()=>{throw Error("full read forbidden");},
+    readAttachmentRange:async (ref,offset,limit)=>{
+      assert.equal(ref.id,"ast_range"); assert.equal(offset,5000); assert.equal(limit,4096);
+      reads++; return new Uint8Array(limit).fill(0xaa);
+    },
+  });
+  const result=await runtime.execute(call("attachment_read",{attachment_id:"ast_range",offset:5000}));
+  assert.equal(result.ok,true);
+  assert.equal(result.next_offset,9096);
+  assert.equal(reads,1);
+});

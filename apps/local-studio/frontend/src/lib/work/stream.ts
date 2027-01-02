@@ -1,3 +1,4 @@
+import { planConversationResources, virtualizedResourceManifest } from '../content/resource-context';
 import { loadComposerCatalog, loadComposerSkill, projectComposerSkills } from "../../../agentsam/plugins";
 import { MAX_CHAT_WIRE_CONTENT_CHARS } from "@/lib/content/chat-limits";
 import { validCapabilityReferences, type ComposerCapabilityReference } from "./composer-capability-reference";
@@ -140,6 +141,7 @@ export async function streamChat(opts: {
   // Workers AI text models cannot consume image payloads. Convert their image
   // attachments to Markdown descriptions; preserve direct image input for the
   // two curated vision-capable Workers AI models.
+  const resourcePlan=planConversationResources(opts.messages);
   const localCode=!opts.cloudRepo && opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode);
   // The native CLI reads the byte-identical original files from its paired
   // machine instead of accepting model vision data URLs.
@@ -149,8 +151,8 @@ export async function streamChat(opts: {
     const memoryContext=opts.accountId && latestUser?.content
       ? await retrieveDesktopMemoryContext(latestUser.content,opts.signal):[];
     const memoryMessage=buildStudioMemorySystemMessage(memoryContext);
-    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...opts.messages.map(message=>({
-      role:message.role,content:[message.content,message===latestUser?selectionContext:''].filter(Boolean).join('\n\n'),attachments:message.attachments,
+    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...resourcePlan.map(({message,selected,deferred})=>({
+      role:message.role,content:[message.content,message===latestUser?selectionContext:'',virtualizedResourceManifest(deferred)].filter(Boolean).join('\n\n'),attachments:selected,
     }))];
     const output=await runLocalCodeAgent({project:opts.codeProject,accountId:opts.accountId,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
     if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
@@ -159,8 +161,11 @@ export async function streamChat(opts: {
   }
   const convertWorkersAIImages = opts.provider === "cloudflare"
     && !WORKERS_AI_VISION_MODEL_IDS.includes(opts.model_id);
-  const modelMessages = await Promise.all(opts.messages.map(async (m) => {
-    const attachments = m.attachments ?? [];
+  // Sequential resource hydration, so long histories cannot simultaneously
+  // allocate and convert many originals. Existing tools retain all references.
+  const modelMessages = [];
+  for (const {message: m, selected: attachments, deferred} of resourcePlan) {
+    opts.signal.throwIfAborted();
     const unavailable: string[] = [];
     const onUnavailableDeviceOriginal = m === latestUser ? undefined : (ref: ChatAttachmentReference) => {
       unavailable.push(ref.name.replace(/[\r\n]/g, "_").slice(0, 180));
@@ -174,13 +179,13 @@ export async function streamChat(opts: {
     const images = await resolveChatImages(imageAttachments, opts.accountId || '', onUnavailableDeviceOriginal);
     const missing = unavailable.length
       ? "[Earlier device-local originals unavailable on this device: " + JSON.stringify(unavailable) + ". Request reattachment if needed; do not invent contents.]" : "";
-    const content=[m.content, m===latestUser?selectionContext:'', originalFiles, missing].filter(Boolean).join('\n\n');
+    const content=[m.content, m===latestUser?selectionContext:'', originalFiles, virtualizedResourceManifest(deferred), missing].filter(Boolean).join('\n\n');
     if(content.length>MAX_CHAT_WIRE_CONTENT_CHARS)throw new Error('Selected skill instructions and file context exceed the message limit. Select fewer capabilities or files.');
-    return { role: m.role,
+    modelMessages.push({ role: m.role,
       content,
       ...(images.length ? { images } : {}),
-    };
-  }));
+    });
+  }
 
   const cloudRepo = opts.cloudRepo ?? null;
   const requestBody = {
