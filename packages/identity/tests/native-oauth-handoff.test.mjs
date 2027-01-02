@@ -24,11 +24,12 @@ function createTestD1() {
   // Live-shaped subset of the account/session tables the adapter touches.
   sqlite.exec(`
     CREATE TABLE accounts (
-      id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT,
+      id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT, type TEXT DEFAULT 'human', user_id TEXT,
       avatar_url TEXT, timezone TEXT, notification_email TEXT, meta_json TEXT,
       created_at INTEGER, updated_at INTEGER
     );
-    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT, salt TEXT, status TEXT, default_account_id TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, name TEXT, is_verified INTEGER DEFAULT 0, verified_at INTEGER, password_hash TEXT, salt TEXT, status TEXT, default_account_id TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE auth_user_emails (id TEXT PRIMARY KEY, email TEXT UNIQUE, auth_user_id TEXT, kind TEXT, is_verified INTEGER, is_login_enabled INTEGER);
     CREATE TABLE account_memberships (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(account_id,user_id));
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, provider_subject TEXT, email TEXT, created_at INTEGER, updated_at INTEGER, UNIQUE(provider, provider_subject));
     CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT, email TEXT, provider TEXT, provider_subject TEXT, display_name TEXT,
@@ -597,4 +598,108 @@ test('Chrome native callback is exact and explicitly configured', () => {
   for (const bad of [redirect + '?x=1', redirect + '#x', redirect + '/', redirect.replace('aaaa','bbbb'), 'https://evil.example/oauth']) {
     assert.equal(isAllowedNativeRedirect(bad, env), false);
   }
+});
+
+const oidcEnv = DB => ({
+  DB, AGENTSAM_OPENAI_OAUTH_CLIENT_ID: 'oaiapp_test',
+  AGENTSAM_OPENAI_OAUTH_CLIENT_SECRET: 'fixture-secret',
+  AGENTSAM_OPENAI_OAUTH_REDIRECT_URI: 'https://studio.test/api/oauth/openai/callback',
+});
+const issuer = 'https://auth.openai.com';
+const openaiDiscovery = { issuer, authorization_endpoint: issuer+'/api/accounts/authorize', token_endpoint:issuer+'/api/accounts/oauth/token', jwks_uri:issuer+'/.well-known/jwks.json', id_token_signing_alg_values_supported:['RS256'], code_challenge_methods_supported:['S256'], token_endpoint_auth_methods_supported:['client_secret_basic'] };
+async function withOpenAIStub(fn) {
+  const prior=globalThis.fetch;
+  const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const key={...await crypto.subtle.exportKey('jwk',pair.publicKey),kid:'key1',alg:'RS256',use:'sig'};
+  let nonce='', email='chatgpt@example.test', subject='provider-subject', exchanges=0;
+  globalThis.fetch=async(input,init)=>{
+    const url=String(input);
+    if(url.endsWith('/openid-configuration')) return Response.json(openaiDiscovery);
+    if(url.endsWith('/jwks.json')) return Response.json({keys:[key]});
+    if(url.endsWith('/oauth/token')){
+      exchanges++;
+      assert.ok(init.headers.Authorization.startsWith('Basic '));
+      assert.equal(init.body.get('redirect_uri'),'https://studio.test/api/oauth/openai/callback');
+      const now=Math.floor(Date.now()/1000);
+      const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+      const value=encode({alg:'RS256',kid:'key1'})+'.'+encode({iss:issuer,aud:'oaiapp_test',sub:subject,nonce,email,email_verified:true,iat:now,exp:now+300});
+      const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(value));
+      return Response.json({id_token:value+'.'+Buffer.from(signature).toString('base64url'),access_token:'discard-me',refresh_token:'discard-me'});
+    }
+    throw Error('unexpected fetch');
+  };
+  try{await fn({ setNonce:x=>{nonce=x;}, setEmail:x=>{email=x;}, setSubject:x=>{subject=x;}, exchanges:()=>exchanges });}
+  finally{globalThis.fetch=prior;}
+}
+async function beginOpenAI(env,stub,init={},query=''){
+  const response=await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/openai/start'+query,init),env,options);
+  assert.equal(response.status,302);
+  const location=new URL(response.headers.get('location'));
+  stub.setNonce(location.searchParams.get('nonce'));
+  const cookie=response.headers.getSetCookie().find(c=>c.startsWith('__Host-agentsam-openai=')).split(';')[0];
+  return {state:location.searchParams.get('state'),cookie};
+}
+function callbackOpenAI(env,transaction, cookie=transaction.cookie){
+  return handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/openai/callback?code=fixture&state='+transaction.state,{headers:{Cookie:cookie}}),env,options);
+}
+test('OpenAI browser flow uses canonical D1 rows, verified email and one-time browser-bound state',async()=>{
+  const db=createTestD1(),env=oidcEnv(db);
+  await withOpenAIStub(async stub=>{
+    const bad=await beginOpenAI(env,stub);
+    const denied=await callbackOpenAI(env,bad,'');
+    assert.match(denied.headers.get('location'),/oauth_state_invalid/);
+    assert.equal(stub.exchanges(),0);
+    const txn=await beginOpenAI(env,stub);
+    const result=await callbackOpenAI(env,txn);
+    assert.equal(result.status,302);
+    assert.doesNotMatch(result.headers.get('location'),/error=/);
+    const identity=db.sqlite.prepare("SELECT * FROM account_identities WHERE provider='openai'").get();
+    const owner=db.sqlite.prepare('SELECT * FROM account_memberships WHERE account_id=?').get(identity.account_id);
+    const user=db.sqlite.prepare('SELECT * FROM auth_users WHERE id=?').get(owner.user_id);
+    assert.equal(user.is_verified,1);
+    assert.equal(db.sqlite.prepare('SELECT auth_user_id FROM auth_user_emails WHERE email=?').get(user.email).auth_user_id,user.id);
+    assert.equal(db.sqlite.prepare("SELECT account_id FROM auth_sessions WHERE provider='openai'").get().account_id,identity.account_id);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM identity_oauth_states').get().n,0);
+    assert.equal(db.log.some(q=>/user_oauth_tokens|access_token_enc|refresh_token_enc/.test(q)),false);
+    const replay=await callbackOpenAI(env,txn);
+    assert.match(replay.headers.get('location'),/oauth_state_invalid/);
+    assert.equal(stub.exchanges(),1);
+    stub.setEmail('changed@example.test');
+    const returning=await beginOpenAI(env,stub);
+    assert.doesNotMatch((await callbackOpenAI(env,returning)).headers.get('location'),/error=/);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM accounts').get().n,1);
+  });
+});
+test('OpenAI existing email fails closed, explicit same-origin linking succeeds',async()=>{
+  const db=createTestD1(),env=oidcEnv(db),adapter=createIamCompatIdentityAdapter(db);
+  const user=await adapter.createUser({email:'chatgpt@example.test',displayName:'Existing',passwordHash:null,salt:null});
+  const session=await adapter.createSession({userId:user.id,accountId:user.id,email:user.email,provider:'email',type:'browser'});
+  await withOpenAIStub(async stub=>{
+    const unsolicited=await beginOpenAI(env,stub);
+    assert.match((await callbackOpenAI(env,unsolicited)).headers.get('location'),/openai_explicit_link_required/);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM account_identities').get().n,0);
+    const sessionCookie='session='+session.id;
+    const csrf=await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/openai/start',{method:'POST',headers:{Origin:'https://other.test',Cookie:sessionCookie}}),env,options);
+    assert.equal(csrf.status,403);
+    const linked=await beginOpenAI(env,stub,{method:'POST',headers:{Origin:'https://studio.test',Cookie:sessionCookie}});
+    const response=await callbackOpenAI(env,linked,linked.cookie+'; '+sessionCookie);
+    assert.doesNotMatch(response.headers.get('location'),/error=/);
+    assert.equal(db.sqlite.prepare("SELECT account_id FROM account_identities WHERE provider='openai'").get().account_id,user.id);
+  });
+});
+test('OpenAI native hosted login retains native PKCE handoff and does not set a browser session',async()=>{
+  const db=createTestD1(),env=oidcEnv(db);
+  const verifier=pkceVerifier(),challenge=await pkceChallenge(verifier);
+  await withOpenAIStub(async stub=>{
+    const txn=await beginOpenAI(env,stub,{},'?client=native&native_challenge='+challenge+'&native_redirect='+encodeURIComponent(REDIRECT));
+    const result=await callbackOpenAI(env,txn);
+    const location=new URL(result.headers.get('location'));
+    assert.equal(location.protocol,'agentsamstudio:');
+    const handoff=location.searchParams.get('handoff');
+    assert.ok(handoff);
+    assert.equal(result.headers.getSetCookie().some(c=>c.startsWith('session=')),false);
+    const exchange=await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/native/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({handoff,code_verifier:verifier})}),env,options);
+    assert.equal(exchange.status,200);
+    assert.equal(db.sqlite.prepare("SELECT type FROM auth_sessions WHERE provider='openai'").get().type,'desktop');
+  });
 });
