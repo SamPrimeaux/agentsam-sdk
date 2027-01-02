@@ -168,3 +168,45 @@ reserved platform billing row uses `agentsam_webhooks`, account ownership,
 current signing credential. Pending references and state are persisted in
 registry metadata. No plaintext credential is written to the row or returned
 by the Operations API.
+
+
+## Customer-owned Stripe webhook management
+
+The platform billing webhook is an isolated, privileged consumer of the shared
+Stripe lifecycle. Each customer account can independently manage its own
+Stripe events from Operations → Webhooks without exposing platform billing
+or another customer's credentials.
+
+1. An account owner or admin saves a restricted Stripe API key belonging to
+   that customer's Stripe account in the existing Vault (Stripe account read
+   and webhook endpoint write permissions). Use a test key for a sandbox.
+2. Create an inbound Stripe receiver, then open **Manage with Stripe**.
+   Select the account-owned Vault credential and specific Stripe event types.
+   Provisioning creates the provider endpoint and saves its signing credential
+   directly in the encrypted Vault. An existing verified manual Stripe receiver
+   can instead adopt a matching enabled endpoint by ID.
+3. Deliver a real subscribed test event to the endpoint and inspect Operations.
+   The same receiver ID, account-scoped event ledger and hooks/workflows are
+   used for both manual and managed Stripe receivers. Payload storage keeps
+   only normalized event fields, and failed processing returns a retryable
+   HTTP response. Event IDs deduplicate within the receiver.
+4. Rotate signing credentials using the same replacement/proof/cutover
+   procedure as platform billing. Only authenticated subscribed deliveries
+   accepted by the replacement credential after successful processing allow
+   completion. The old provider endpoint is disabled rather than deleted.
+   Provider event selection, pause, resume, and retirement are managed from
+   the same surface. Mutating actions require the existing account passkey
+   step-up and persist an operation before changing the provider.
+
+The SDK's provider-only Stripe endpoint lifecycle uses the official Stripe
+client; the host owns authorization, account-scoped Vault resolution,
+durable registry state, and event dispatch. The management key is explicitly
+selected from the account's Vault, never inferred from the platform key.
+The Stripe account ID and test/live mode are checked before every provider
+mutation. No new registry, tables, bindings, or tenant identifiers are needed.
+
+This slice does not register a Stripe OAuth client, onboard Connect merchants,
+or manage Connect-scoped webhook deliveries. Direct customer Stripe accounts
+use their own restricted keys; Connect onboarding and its distinct event
+routing are a separate integration. Never share or paste raw credentials into
+chat or logs.

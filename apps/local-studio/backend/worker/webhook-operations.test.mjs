@@ -467,3 +467,143 @@ test("a Stripe event whose workflow does not start is reported as failed and cla
   assert.equal((await consume(2)).status,"failed");
   assert.deepEqual([...claims],["stripe:awh_in_1:evt_1","stripe:awh_in_1:evt_1:attempt2"]);
 });
+
+test('merchant Stripe lifecycle uses account-owned Vault credentials and proves replacement delivery before cutover', async t => {
+  const {mintVaultMasterKeyV1}=await import('@inneranimalmedia/agentsam-vault');
+  const {storeAccountProviderSecret,resolveAccountProviderCredential}=await import('./provider-credential-runtime.js');
+  const DB=d1Database(); t.after(()=>DB.close());
+  DB.exec(`
+    INSERT INTO accounts VALUES ('acct_2','active');
+    INSERT INTO account_memberships VALUES ('acct_2','user_2','active','owner'),('acct_1','member','active','member');
+    ALTER TABLE agentsam_webhooks ADD COLUMN provider_webhook_id TEXT;
+    ALTER TABLE agentsam_webhooks ADD COLUMN provider_resource_id TEXT;
+    ALTER TABLE agentsam_webhooks ADD COLUMN connection_ref TEXT;
+    ALTER TABLE user_secrets ADD COLUMN service_name TEXT;
+    ALTER TABLE user_secrets ADD COLUMN secret_name TEXT;
+    ALTER TABLE user_secrets ADD COLUMN kind TEXT;
+    ALTER TABLE user_secrets ADD COLUMN expires_at INTEGER;
+    ALTER TABLE user_secrets ADD COLUMN secret_value_encrypted TEXT;
+    ALTER TABLE user_secrets ADD COLUMN secret_type TEXT;
+    ALTER TABLE user_secrets ADD COLUMN description TEXT;
+    ALTER TABLE user_secrets ADD COLUMN scopes_json TEXT;
+    ALTER TABLE user_secrets ADD COLUMN created_at INTEGER;
+    ALTER TABLE user_secrets ADD COLUMN metadata_json TEXT;
+    ALTER TABLE user_secrets ADD COLUMN last_used_at INTEGER;
+    ALTER TABLE user_secrets ADD COLUMN usage_count INTEGER;
+    CREATE UNIQUE INDEX idx_test_vault_name ON user_secrets(account_id,secret_name,service_name);
+  `);
+  const env={DB,VAULT_MASTER_KEY:mintVaultMasterKeyV1(),STRIPE_SECRET_KEY:'sk_live_platformNeverUse'};
+  const merchants=new Map();
+  for (const [account,actor,suffix] of [['acct_1','user_1','One'],['acct_2','user_2','Two']]) {
+    const key='rk_test_Merchant'+suffix;
+    const {credentialId}=await storeAccountProviderSecret(env,account,{provider:'stripe',secretName:'Merchant '+suffix,value:key,kind:'provider_api_key'});
+    const endpoints=new Map(), operations=new Map();
+    const stripe={accounts:{retrieve:async()=>({id:'acct_Merchant'+suffix})},webhookEndpoints:{
+      async create(params,options) {
+        assert.equal(params.connect,false);
+        assert.ok(options.idempotencyKey);
+        if (operations.has(options.idempotencyKey)) return {...operations.get(options.idempotencyKey)};
+        const id='we_Merchant'+suffix+(endpoints.size+1);
+        const endpoint={id,url:params.url,enabled_events:params.enabled_events,livemode:false,status:'enabled',secret:'whsec_FixtureSigning'+suffix+(endpoints.size+1)+'1234567890'};
+        operations.set(options.idempotencyKey,endpoint); endpoints.set(id,endpoint);
+        return {...endpoint};
+      },
+      async retrieve(id) {const e=endpoints.get(id);if(!e) throw Error('not_found');const {secret,...safe}=e;return safe;},
+      async update(id,params) {
+        const e=endpoints.get(id);if(!e) throw Error('not_found');
+        if ('disabled' in params) e.status=params.disabled?'disabled':'enabled';
+        if (params.enabled_events) e.enabled_events=params.enabled_events;
+        return {...e};
+      },
+    }};
+    merchants.set(key,{account,actor,credentialId,endpoints,operations,stripe});
+  }
+  const a=merchants.get('rk_test_MerchantOne'),b=merchants.get('rk_test_MerchantTwo');
+  let failStore=true;
+  const deps={stepUp:async()=>null,createStripe:key=>{assert.ok(merchants.has(key),'never use the platform key');return merchants.get(key).stripe;},
+    storeSecret:async(e,account,input)=>{if(failStore && input.purpose==='merchant_stripe_webhook'){failStore=false;throw Error('simulated Vault outage');}return storeAccountProviderSecret(e,account,input);}};
+  const events=['checkout.session.completed'];
+  async function create(m){
+    const res=await handleWebhookOperations(request('/api/operations/webhooks','POST',{name:'Merchant payment events',direction:'inbound',provider:'stripe',auth:'hmac',events}),env,m.account,m.actor,null,deps);
+    assert.equal(res.status,201);return (await res.json()).webhook;
+  }
+  const wa=await create(a),wb=await create(b);
+  const op=(m,w,action='',body={},actor=m.actor)=>handleWebhookOperations(request('/api/operations/webhooks/'+w.id+'/stripe'+(action?'/'+action:''),action?'POST':'GET',action?body:null),env,m.account,actor,null,deps);
+  assert.equal((await op(a,wb)).status,404);
+  assert.equal((await op(a,wa,'provision',{credentialId:a.credentialId},'member')).status,403);
+  assert.ok((await op(a,wa,'provision',{credentialId:b.credentialId})).status>=400);
+  assert.equal(a.endpoints.size+b.endpoints.size,0);
+  assert.ok((await op(a,wa,'provision',{credentialId:a.credentialId})).status>=400);
+  assert.equal(a.endpoints.size,1);
+  let state=await (await op(a,wa,'provision',{credentialId:a.credentialId})).json();
+  assert.equal(state.phase,'awaiting_delivery');
+  assert.equal(a.endpoints.size,1,'retry reuses Stripe idempotency key');
+  const bResponse=await op(b,wb,'provision',{credentialId:b.credentialId});
+  assert.equal(bResponse.status,200);
+  const bState=await bResponse.json();
+  assert.equal(bState.stripeAccount,'acct_MerchantTwo');
+  assert.deepEqual(state.credentials.map(k=>k.id),[a.credentialId]);
+  assert.equal(state.stripeAccount,'acct_MerchantOne');
+  const old=a.endpoints.get(state.endpointId),other=b.endpoints.get(bState.endpointId);
+  const vaultRef=(await DB.prepare('SELECT secret_ref FROM agentsam_webhooks WHERE id=?').bind(wa.id).first()).secret_ref;
+  const stored=await DB.prepare('SELECT account_id,secret_value_encrypted FROM user_secrets WHERE id=?').bind(vaultRef).first();
+  assert.equal(stored.account_id,a.account);
+  assert.ok(stored.secret_value_encrypted && !stored.secret_value_encrypted.includes(old.secret));
+  assert.equal(await resolveAccountProviderCredential(env,b.account,{provider:'stripe',kind:'app_secret',purpose:'merchant_stripe_webhook',credentialId:vaultRef}),null);
+  assert.ok(!JSON.stringify(state).includes(old.secret));
+  const deliver=(endpoint,key=endpoint.secret,id='evt_same',extra={})=>{
+    const body=JSON.stringify({id,object:'event',type:events[0],livemode:false,data:{object:{id:'cs_fixture',object:'checkout.session',amount_total:2500,currency:'usd',customer:'cus_fixture',payment_status:'paid',customer_details:{email:'private@example.test'}}},...extra});
+    const ts=Math.floor(Date.now()/1000),sig=createHmac('sha256',key).update(ts+'.'+body).digest('hex');
+    return handleInboundWebhook(new Request(endpoint.url,{method:'POST',headers:{'stripe-signature':`t=${ts},v1=${sig},v0=${'0'.repeat(64)}`},body}),env);
+  };
+  assert.equal((await deliver(old,other.secret)).status,401);
+  assert.equal((await deliver(old,old.secret,'evt_wrong_mode',{livemode:true})).status,400);
+  assert.equal((await deliver(old,old.secret,'evt_connect',{account:'acct_Other'})).status,400);
+  assert.equal((await deliver(old)).status,503,'workflow dispatch outage is retryable');
+  DB.exec("CREATE TABLE agentsam_hook(id TEXT,account_id TEXT,user_id TEXT,scope_type TEXT,scope_ref TEXT,provider TEXT,trigger TEXT,event_type TEXT,hook_key TEXT,handler_type TEXT,handler_config_json TEXT,metadata_json TEXT,match_json TEXT,failure_mode TEXT,timeout_ms INTEGER,priority INTEGER,workflow_id TEXT,description TEXT,is_active INTEGER)");
+  assert.equal((await deliver(old)).status,200);
+  assert.equal((await deliver(other)).status,200,'same event ids in separate accounts are independent');
+  const records=await DB.prepare("SELECT account_id,payload_json FROM agentsam_webhook_events WHERE provider_event_id='evt_same' AND signature_valid=1 ORDER BY account_id").bind().all();
+  assert.deepEqual(records.results.map(r=>r.account_id),['acct_1','acct_2']);
+  assert.doesNotMatch(JSON.stringify(records),/private@example.test/);
+  const rotate=await op(a,wa,'rotate');
+  assert.equal(rotate.status,200);
+  state=await rotate.json();
+  assert.equal(state.phase,'awaiting_replacement_delivery');
+  const next=a.endpoints.get(state.pendingEndpointId);
+  const finalize=()=>op(a,wa,'finalize',{confirm:true,pendingEndpointId:next.id});
+  assert.equal((await finalize()).status,409);
+  assert.equal((await deliver(next,next.secret,'evt_wrong_mode2',{livemode:true})).status,400);
+  assert.equal((await finalize()).status,409);
+  assert.equal((await deliver(next)).status,200,'duplicate successfully processed event proves replacement without repeating workflow');
+  assert.equal((await finalize()).status,200);
+  assert.equal(old.status,'disabled');
+  assert.equal(other.status,'enabled');
+  assert.equal((await deliver(old,old.secret,'evt_after')).status,401);
+  assert.equal((await deliver(next,next.secret,'evt_after')).status,200);
+  for(const [method,body] of [['PATCH',{status:'paused'}],['DELETE',null]]) {
+    assert.equal((await handleWebhookOperations(request('/api/operations/webhooks/'+wa.id,method,body),env,a.account,a.actor,null,deps)).status,409);
+  }
+  assert.equal((await op(a,wa,'pause')).status,200);
+  assert.equal(next.status,'disabled');
+  assert.equal((await op(a,wa,'resume')).status,200);
+  assert.equal(next.status,'enabled');
+  assert.equal((await op(a,wa,'update-events',{events:['payment_intent.succeeded']})).status,200);
+  assert.deepEqual(next.enabled_events,['payment_intent.succeeded']);
+  assert.equal((await op(a,wa,'retire',{confirm:true})).status,200);
+  assert.equal(next.status,'disabled');
+  assert.equal(other.status,'enabled');
+
+  // A verified manual receiver can be adopted without changing its existing
+  // signing credential, and a different Stripe account/URL cannot be adopted.
+  const manual=await create(a);
+  const manualEndpoint=await a.stripe.webhookEndpoints.create({url:manual.url,enabled_events:events,connect:false},{idempotencyKey:'manual-fixture'});
+  assert.equal((await handleWebhookOperations(request('/api/operations/webhooks/'+manual.id,'PATCH',{signingSecret:manualEndpoint.secret}),env,a.account,a.actor,null,deps)).status,200);
+  assert.equal((await op(a,manual,'adopt',{credentialId:a.credentialId,endpointId:manualEndpoint.id,events})).status,409);
+  assert.equal((await deliver(manualEndpoint,manualEndpoint.secret,'evt_manual')).status,200);
+  assert.equal((await op(a,manual,'adopt',{credentialId:a.credentialId,endpointId:other.id,events})).status>=400,true);
+  const adopted=await op(a,manual,'adopt',{credentialId:a.credentialId,endpointId:manualEndpoint.id,events});
+  assert.equal(adopted.status,200);
+  assert.equal((await adopted.json()).endpointId,manualEndpoint.id);
+  assert.equal((await deliver(manualEndpoint,manualEndpoint.secret,'evt_manual2')).status,200);
+});

@@ -4,6 +4,8 @@ import { resolveAccountProviderCredential, storeAccountProviderSecret } from "./
 import { insertAgentSamWebhookEvent, updateAgentSamWebhookEvent } from "@inneranimalmedia/agentsam-cms/webhook-events";
 import { consumeProviderWebhookEvent, stripeEventDetails } from "./provider-webhook-consumers.js";
 import Stripe from "stripe";
+import { handleMerchantStripeWebhook, MERCHANT_STRIPE_PURPOSE } from "./merchant-stripe-webhooks.js";
+import { resolveStripeSigningCredential, recordStripeReplacementProof } from "./stripe-webhook-runtime.js";
 import { verifyStandardWebhookSignature } from "./openai-webhooks.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
 
@@ -51,6 +53,7 @@ function parseWebhook(row) {
     events: Array.isArray(events) ? events : [],
     status: row.status,
     secretConfigured: Boolean(row.secret_ref),
+    stripeManaged: metadata.stripe_managed === true,
     createdAt: Number(row.created_at_unix || 0),
     updatedAt: Number(row.updated_at_unix || 0),
     lastDeliveryStatus: row.last_delivery_status || null,
@@ -854,20 +857,50 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   if(!env?.DB?.prepare)return reply({ok:false,error:"database_unavailable"},503);
   const row=await env.DB.prepare("SELECT * FROM agentsam_webhooks WHERE id=? AND direction='inbound' AND status IN ('pending','active')").bind(id).first();
   if(!row?.account_id)return reply({ok:false,error:"webhook_not_found"},404);
-  if(!row.secret_ref)return reply({ok:false,error:"webhook_secret_unavailable"},503);
+  const stripeState=json(row.metadata_json,{}) || {};
+  const managedStripe=row.provider==="stripe" && row.signature_algorithm==="stripe" && stripeState.stripe_managed===true;
+  if(!row.secret_ref && !(managedStripe && stripeState.pending_ref))return reply({ok:false,error:"webhook_secret_unavailable"},503);
   if(Number(request.headers.get("content-length"))>MAX_PAYLOAD_BYTES)return reply({ok:false,error:"webhook_payload_too_large"},413);
   // Bound streaming reads even on a missing/incorrect Content-Length.
   const reader=request.body?.getReader(); const chunks=[]; let size=0;
   if(reader)try { for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_PAYLOAD_BYTES)return reply({ok:false,error:"webhook_payload_too_large"},413);chunks.push(value);} } finally { await reader.cancel().catch(()=>{}); }
   const raw=new Uint8Array(size);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
   const body=new TextDecoder().decode(raw);
-  let bundle;
-  try { const credential=await resolveSecret(env,row.account_id,{provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,credentialId:row.secret_ref});bundle=json(credential?.value,null); }
-  catch { return reply({ok:false,error:"webhook_secret_unavailable"},503); }
-  if(!bundle)return reply({ok:false,error:"webhook_secret_unavailable"},503);
+  let bundle, pendingProofRef=null;
   let valid=false;
   const header=clean(row.signature_header);
-  if(row.signature_algorithm==="standard-webhooks" && bundle.signing_secret) {
+  if(managedStripe) {
+    // Resolve only the selected receiver's current/pending Vault refs. The
+    // platform billing credential is a different purpose and route.
+    const signature=request.headers.get("stripe-signature")||"";
+    if(signature.length>8192 || !/(?:^|,)t=\d+(?:,|$)/.test(signature) || !/(?:^|,)v1=[a-f0-9]{64}(?:,|$)/i.test(signature)) return reply({ok:false,error:"webhook_authentication_failed"},401);
+    let current=null,pending=null;
+    if(row.secret_ref) {
+      if(stripeState.current_secret_kind==="manual") {
+        try {const credential=await resolveSecret(env,row.account_id,{provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,credentialId:row.secret_ref});current=json(credential?.value,null)?.signing_secret||null;}catch{}
+      } else {
+        current=await resolveStripeSigningCredential(env,row,row.secret_ref,MERCHANT_STRIPE_PURPOSE,{resolveSecret}).catch(()=>null);
+      }
+    }
+    const verify=async secret => {
+      if(!secret)return false;
+      try{return await Stripe.webhooks.signature.verifyHeaderAsync(body,signature,secret,300,Stripe.createSubtleCryptoProvider());}
+      catch{return false;}
+    };
+    valid=await verify(current);
+    if(!valid && stripeState.pending_ref) {
+      pending=await resolveStripeSigningCredential(env,row,stripeState.pending_ref,MERCHANT_STRIPE_PURPOSE,{resolveSecret}).catch(()=>null);
+      valid=await verify(pending);
+      if(valid)pendingProofRef=stripeState.pending_ref;
+    }
+    if(!current&&!pending)return reply({ok:false,error:"webhook_secret_unavailable"},503);
+  } else {
+    try { const credential=await resolveSecret(env,row.account_id,{provider:SECRET_PROVIDER,kind:"app_secret",purpose:SECRET_PURPOSE,credentialId:row.secret_ref});bundle=json(credential?.value,null); }
+    catch { return reply({ok:false,error:"webhook_secret_unavailable"},503); }
+    if(!bundle)return reply({ok:false,error:"webhook_secret_unavailable"},503);
+  }
+  if(managedStripe) { /* already verified above */ }
+  else if(row.signature_algorithm==="standard-webhooks" && bundle.signing_secret) {
     valid=await verifyStandardWebhookSignature({secret:bundle.signing_secret,id:request.headers.get("webhook-id"),timestamp:request.headers.get("webhook-timestamp"),signatureHeader:request.headers.get("webhook-signature"),rawBody:raw});
   } else if(row.signature_algorithm==="stripe" && bundle.signing_secret) {
     try {
@@ -892,6 +925,7 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
   }
   const payload=json(body,null);
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return reply({ok:false,error:"webhook_payload_invalid"},400);
+  if(managedStripe && (payload.livemode!==stripeState.livemode || payload.account || typeof payload.id!=="string" || !payload.id || typeof payload.type!=="string" || !payload.data?.object || typeof payload.data.object!=="object")) return reply({ok:false,error:"stripe_event_scope_mismatch"},400);
   const eventType=row.signature_algorithm==="standard-webhooks"?clean(payload.type):clean(payload.type||payload.event_type||payload.alert_type||request.headers.get("x-agentsam-event"))||"webhook.received";
   const eventId=clean(row.signature_algorithm==="standard-webhooks" ? request.headers.get("webhook-id") : payload.id||request.headers.get("x-agentsam-delivery"))||null;
   if (!eventType || eventType.length>100 || (eventId && eventId.length>128)) return reply({ok:false,error:"webhook_payload_invalid"},400);
@@ -906,7 +940,9 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
     .bind(id,row.account_id,row.secret_ref).run();
   let finalStatus=recorded.status||"received";
   if(!recorded.duplicate || recorded.retry){
-    const events=json(row.events_json,[]);
+    // During a provider event-list update both sets are authorized; a newly
+    // subscribed event can arrive before the local compare-and-swap commits.
+    const events=[...new Set([...json(row.events_json,[]),...(managedStripe && stripeState.operation_kind==="update-events" && Array.isArray(stripeState.target_events)?stripeState.target_events:[])])];
     const attempt=recorded.retry?Number((await env.DB.prepare("SELECT attempt_count FROM agentsam_webhook_events WHERE id=? AND account_id=?").bind(recorded.id,row.account_id).first())?.attempt_count)||1:1;
     const outcome=events.length && !events.includes(eventType) ? {status:"ignored",errorCode:"webhook_event_not_registered",errorMessage:"Event type not registered",metadata:{reason:"event_not_registered"}} : await consumeProviderWebhookEvent(env,{accountId:row.account_id,webhookId:id,provider:row.provider,eventType,deliveryId:id+":"+(eventId||hash),ledgerId:recorded.id,payload:kept,attempt});
     const updated=await updateAgentSamWebhookEvent(env,recorded.id,{accountId:row.account_id,status:outcome.status,errorCode:outcome.errorCode,errorMessage:outcome.errorMessage,metadata:{receiver:"generic",...outcome.metadata}}).catch(()=>({ok:false}));
@@ -917,6 +953,10 @@ export async function handleInboundWebhook(request,env,{resolveSecret=resolveAcc
     finalStatus=outcome.status;
   }
   if(finalStatus==="failed"||finalStatus==="received")return reply({ok:false,received:true,verified:true,eventId:recorded.id,status:finalStatus,error:"webhook_processing_incomplete"},503);
+  if(pendingProofRef && json(row.events_json,[]).includes(eventType)) {
+    try {await recordStripeReplacementProof(env,row,pendingProofRef);}
+    catch {return reply({ok:false,error:"stripe_replacement_proof_unavailable"},503);}
+  }
   return reply({ok:true,received:true,verified:true,duplicate:recorded.duplicate,eventId:recorded.id,status:finalStatus},200);
 }
 
@@ -926,9 +966,12 @@ async function manageInboundWebhook(request,env,accountId,actor,row,parts,depend
     return reply({ok:true,deliveries:rows.results||[]});
   }
   if(!await authorize(env.DB,accountId,actor,true))return reply({ok:false,error:"account_admin_required"},403);
+  if(parts[1]==="stripe")return parts.length<=3?handleMerchantStripeWebhook(request,env,accountId,actor,row,parts,dependencies):reply({ok:false,error:"route_not_found"},404);
+  if(json(row.metadata_json,{})?.stripe_managed===true)return reply({ok:false,error:"stripe_managed_operation_required"},409);
   const blocked=assertMutationGuards(request);if(blocked)return blocked;
   if(request.method==="DELETE"){
-    await env.DB.prepare("UPDATE agentsam_webhooks SET status='retired',updated_at_unix=unixepoch() WHERE id=? AND account_id=?").bind(row.id,accountId).run();
+    const retired=await env.DB.prepare("UPDATE agentsam_webhooks SET status='retired',updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND metadata_json=? AND secret_ref IS ?").bind(row.id,accountId,row.metadata_json,row.secret_ref).run();
+    if(!Number(retired?.meta?.changes))return reply({ok:false,error:"webhook_update_conflict"},409);
     await deactivateSecret(env,accountId,row.secret_ref);
     return reply({ok:true,id:row.id,status:"retired"});
   }
@@ -945,7 +988,7 @@ async function manageInboundWebhook(request,env,accountId,actor,row,parts,depend
     if(supplied && !providerSecretValid[row.signature_algorithm]?.(supplied))return reply({ok:false,error:"webhook_secret_invalid"},400);
     const ref = supplied?await persistSecret(env,accountId,row.id,{signing_secret:supplied},actor,dependencies.storeSecret):row.secret_ref;
     try {
-      const updated=await env.DB.prepare("UPDATE agentsam_webhooks SET status=?,metadata_json=?,events_json=?,secret_ref=?,last_verified_at_unix=CASE WHEN ? THEN NULL ELSE last_verified_at_unix END,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND secret_ref IS ? AND status<>'retired'").bind(supplied&&status!=="disabled"?"pending":status,JSON.stringify({...metadata,name}),JSON.stringify(events),ref,Boolean(supplied)?1:0,row.id,accountId,row.secret_ref).run();
+      const updated=await env.DB.prepare("UPDATE agentsam_webhooks SET status=?,metadata_json=?,events_json=?,secret_ref=?,last_verified_at_unix=CASE WHEN ? THEN NULL ELSE last_verified_at_unix END,updated_at_unix=unixepoch() WHERE id=? AND account_id=? AND secret_ref IS ? AND metadata_json=? AND status<>'retired'").bind(supplied&&status!=="disabled"?"pending":status,JSON.stringify({...metadata,name}),JSON.stringify(events),ref,Boolean(supplied)?1:0,row.id,accountId,row.secret_ref,row.metadata_json).run();
       if(!Number(updated?.meta?.changes)) {if(supplied)await deactivateSecret(env,accountId,ref);return reply({ok:false,error:"webhook_update_conflict"},409);}
     } catch(error){if(supplied)await deactivateSecret(env,accountId,ref).catch(()=>{});throw error;}
     if(supplied&&row.secret_ref)await deactivateSecret(env,accountId,row.secret_ref);
