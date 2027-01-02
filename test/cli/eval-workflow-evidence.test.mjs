@@ -58,3 +58,9 @@ test('CLI grades saved evidence and emits a value-free workflow input', async t 
   assert.deepEqual(JSON.parse(output),result);
   assert(!output.includes('SECRET_TEST_VALUE'));
 });
+
+test('CLI input failures use the canonical usage-error contract', async () => {
+  for (const args of [['grade'], ['workflow-input'], ['compare'], ['replay', '--bad-option'], ['not-an-action']]) {
+    await assert.rejects(() => runEval(args, { write: () => {} }), error => error.exitCode === 2 && error.reason === 'input_invalid' && error.envelope?.tool === 'agentsam eval');
+  }
+});
