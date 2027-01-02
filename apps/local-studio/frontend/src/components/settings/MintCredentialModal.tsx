@@ -7,20 +7,20 @@ import { vaultRequest } from "@/lib/vault/client";
 
 type OwnerKind = "account" | "service";
 type Access = "all" | "read-only" | "custom";
-type SubjectType = "account" | "repo" | "instance" | "connection";
-type ClientType = "cli" | "ci" | "agent" | "integration";
 type Capability = {
   capability_key: string;
   domain: string;
   verb: string;
   description: string;
   is_mutating: number | boolean;
+  service_supported?: number | boolean;
 };
 
 const MINT_ERRORS: Record<string, string> = {
   scopes_required: "Choose what this key can do.",
   unknown_scopes: "One of the selected permissions is no longer available. Refresh and try again.",
   no_read_only_capabilities: "No read-only permissions are available yet.",
+  credential_expiry_invalid: "Choose an expiration in the future.",
   credential_subject_not_found: "That repository, machine instance, or connection does not belong to this account.",
   credential_subject_account_mismatch: "The account subject must match the signed-in account.",
   credential_subject_type_invalid: "Choose a supported credential subject.",
@@ -42,18 +42,15 @@ export function MintCredentialModal({
   onMinted: () => void;
 }) {
   const [kind, setKind] = useState<OwnerKind>("account");
-  const [clientType, setClientType] = useState<ClientType>("cli");
-  const [subjectType, setSubjectType] = useState<SubjectType>("account");
-  const [subjectId, setSubjectId] = useState("");
   const [name, setName] = useState("");
-  const [expiration, setExpiration] = useState("never");
+  const [expiration, setExpiration] = useState("30 days");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secretOnce, setSecretOnce] = useState<string | null>(null);
   const [envName, setEnvName] = useState("AGENTSAM_API_KEY");
   const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [access, setAccess] = useState<Access>("all");
+  const [access, setAccess] = useState<Access>("read-only");
   const [caps, setCaps] = useState<Capability[]>([]);
   const [capsFailed, setCapsFailed] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -66,13 +63,10 @@ export function MintCredentialModal({
     setShowSecret(false);
     setCopied(false);
     setKind("account");
-    setClientType("cli");
-    setSubjectType("account");
-    setSubjectId("");
     setName("");
-    setExpiration("never");
+    setExpiration("30 days");
     setEnvName("AGENTSAM_API_KEY");
-    setAccess("all");
+    setAccess("read-only");
     setPicked([]);
     setFilter("");
     setCapsFailed(false);
@@ -95,10 +89,6 @@ export function MintCredentialModal({
       setError("Choose at least one permission, or pick Everything or Read only.");
       return;
     }
-    if (kind === "service" && subjectType !== "account" && !subjectId.trim()) {
-      setError("Enter the resource ID this service key should be bound to.");
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
@@ -113,9 +103,8 @@ export function MintCredentialModal({
           kind,
           name: label,
           expiration,
-          client_type: clientType,
-          subject_type: subjectType,
-          ...(subjectType !== "account" ? { subject_id: subjectId.trim() } : {}),
+          // Compatibility with the existing account-scoped issuer. No resource binding is requested.
+          subject_type: "account",
           ...(access === "custom" ? { scopes: picked } : { permissions: access }),
         },
       });
@@ -144,11 +133,12 @@ export function MintCredentialModal({
     const needle = filter.trim().toLowerCase();
     const byDomain = new Map<string, Capability[]>();
     for (const cap of caps) {
+      if (kind === "service" && cap.service_supported !== true && cap.service_supported !== 1) continue;
       if (needle && !(cap.capability_key + " " + cap.description).toLowerCase().includes(needle)) continue;
       byDomain.set(cap.domain, [...(byDomain.get(cap.domain) ?? []), cap]);
     }
     return [...byDomain.entries()];
-  }, [caps, filter]);
+  }, [caps, filter, kind]);
 
   function toggle(key: string) {
     setPicked((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
@@ -178,7 +168,7 @@ export function MintCredentialModal({
               <DialogPrimitive.Description className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {secretOnce
                   ? "This is the only time the full key is shown. Copy it and store it somewhere safe."
-                  : "Use AgentSam from your own code, machines and workers."}
+                  : "Authorize API requests from your own code and automated services."}
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close asChild>
@@ -236,8 +226,8 @@ export function MintCredentialModal({
                 <div role="radiogroup" aria-label="Key type" className="grid gap-2 sm:grid-cols-2">
                   {(
                     [
-                      ["account", "API key", "Use AgentSam programmatically from the CLI, the SDK or your own scripts, with access to your account.", "AGENTSAM_API_KEY"],
-                      ["service", "Bridge key", "Connect your AgentSam to your own workers and services so they can work together.", "AGENTSAM_BRIDGE_KEY"],
+                      ["account", "Account API key", "Use AgentSam programmatically with your account permissions.", "AGENTSAM_API_KEY"],
+                      ["service", "Service API key", "Authorize noninteractive workers, bots and integrations to call AgentSam APIs.", "AGENTSAM_BRIDGE_KEY"],
                     ] as const
                   ).map(([value, label, blurb, envHint]) => (
                     <button
@@ -247,10 +237,8 @@ export function MintCredentialModal({
                       aria-checked={kind === value}
                       onClick={() => {
                         setKind(value);
-                        setClientType(value === "service" ? "integration" : "cli");
-                        setSubjectType("account");
-                        setSubjectId("");
-                        setAccess(value === "service" ? "read-only" : "all");
+                        setAccess("read-only");
+                        setPicked([]);
                         setError(null);
                       }}
                       className={
@@ -279,57 +267,11 @@ export function MintCredentialModal({
                 <span className="block text-xs font-normal text-muted-foreground">A label only you see, so you can tell your keys apart.</span>
               </label>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-2 text-sm font-medium text-foreground">
-                  <span>Client type</span>
-                  <select
-                    value={clientType}
-                    onChange={(event) => setClientType(event.target.value as ClientType)}
-                    className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
-                  >
-                    <option value="cli">CLI</option>
-                    <option value="ci">CI / automation</option>
-                    <option value="agent">Agent</option>
-                    <option value="integration">Integration</option>
-                  </select>
-                </label>
-                {kind === "service" ? (
-                  <label className="block space-y-2 text-sm font-medium text-foreground">
-                    <span>Subject</span>
-                    <select
-                      value={subjectType}
-                      onChange={(event) => {
-                        setSubjectType(event.target.value as SubjectType);
-                        setSubjectId("");
-                      }}
-                      className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
-                    >
-                      <option value="account">Account</option>
-                      <option value="repo">Repository</option>
-                      <option value="instance">Machine instance</option>
-                      <option value="connection">Machine connection</option>
-                    </select>
-                  </label>
-                ) : (
-                  <div className="flex items-end text-xs leading-5 text-muted-foreground">
-                    Account subject is bound automatically to the signed-in account.
-                  </div>
-                )}
-              </div>
-              {kind === "service" && subjectType !== "account" ? (
-                <label className="block space-y-2 text-sm font-medium text-foreground">
-                  <span>{subjectType === "repo" ? "Repository ID" : subjectType === "instance" ? "Machine instance ID" : "Machine connection ID"}</span>
-                  <Input
-                    value={subjectId}
-                    onChange={(event) => setSubjectId(event.target.value)}
-                    placeholder={subjectType === "repo" ? "repo_…" : subjectType === "instance" ? "tinst_…" : "conn_…"}
-                    required
-                  />
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    This credential will be limited to that account-owned resource. The ID is verified before the key is issued.
-                  </span>
-                </label>
-              ) : null}
+              <p className="text-xs leading-5 text-muted-foreground">
+                {kind === "service"
+                  ? "This key currently belongs to your account. Independent service-account ownership and project selection require the credential migration. This is not a device or connection key."
+                  : "This key currently belongs to the signed-in account. It is not an OAuth session or a machine credential."}
+              </p>
 
               <label className="block space-y-2 text-sm font-medium text-foreground">
                 <span>Expires</span>
@@ -338,6 +280,8 @@ export function MintCredentialModal({
                   onChange={(event) => setExpiration(event.target.value)}
                   className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
                 >
+                  <option value="1 day">After 1 day</option>
+                  <option value="7 days">After 7 days</option>
                   <option value="never">Never</option>
                   <option value="30 days">After 30 days</option>
                   <option value="90 days">After 90 days</option>
@@ -354,7 +298,7 @@ export function MintCredentialModal({
                       ["read-only", "Read only"],
                       ["custom", "Custom"],
                     ] as const
-                  ).map(([value, label]) => (
+                  ).filter(([value]) => kind !== "service" || value !== "all").map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
@@ -371,7 +315,7 @@ export function MintCredentialModal({
                 </div>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">
                   {access === "all"
-                    ? "Can do anything your account can do in AgentSam."
+                    ? "Grant the available API capabilities, subject to the account and server permission limits."
                     : access === "read-only"
                       ? "Can view data but can't change anything."
                       : "You choose exactly which actions this key can take."}

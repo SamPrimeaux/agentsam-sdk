@@ -67,7 +67,7 @@ export const CREDENTIAL_STATUSES = Object.freeze({
  *
  * VAULT_MASTER_KEY     encrypts BYOK / app secrets at rest (per Worker/app)
  * AGENTSAM_API_KEY     aak_* delegated account API credential (IAM verifies hash)
- * AGENTSAM_BRIDGE_KEY  machine↔Worker service auth (not a user credential)
+ * AGENTSAM_BRIDGE_KEY  noninteractive service API credential (legacy machine bindings remain compatible)
  * browser_oauth        interactive session cookie (not reusable API key)
  */
 export const CREDENTIAL_AUTHORITY = Object.freeze({

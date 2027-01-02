@@ -52,8 +52,8 @@ export function LiveKeysSettingsPage({
               </a>
             ) : null}
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Manage AgentSam keys for CLI, SDK and machine callers, plus provider credentials for Studio chat and terminal.
-              Plaintext is shown once; the account vault stores protected values only.
+              Manage AgentSam API credentials and separate provider secrets.
+              API key plaintext is shown once; provider secrets are stored separately.
             </p>
           </header>
         ) : null}
@@ -65,7 +65,7 @@ export function LiveKeysSettingsPage({
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 className="text-base font-medium text-foreground">AgentSam credentials</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">Generated keys for CLI, SDK, and machine callers.</p>
+                    <p className="mt-1 text-sm text-muted-foreground">API credentials for your code and automated services.</p>
                   </div>
                   <Button type="button" variant="secondary" onClick={() => setMintOpen(true)} className="gap-1.5">
                     <Plus className="size-3.5" aria-hidden="true" /> Create AgentSam key

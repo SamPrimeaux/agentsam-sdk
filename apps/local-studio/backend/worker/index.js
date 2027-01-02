@@ -3132,7 +3132,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const kind = rawKind;
         const exp = String(body.expiration || body.expires || "never").trim().toLowerCase();
         let expiresAtUnix = null;
-        if (exp === "30d" || exp === "30 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 86400;
+        if (exp === "1d" || exp === "1 day") expiresAtUnix = Math.floor(Date.now() / 1000) + 86400;
+        else if (exp === "7d" || exp === "7 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 7 * 86400;
+        else if (exp === "30d" || exp === "30 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 86400;
         else if (exp === "90d" || exp === "90 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 90 * 86400;
         else if (exp === "1y" || exp === "1 year") expiresAtUnix = Math.floor(Date.now() / 1000) + 365 * 86400;
         else if (exp !== "never" && exp !== "") {
@@ -3159,7 +3161,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|kms_exact_scopes_required|kms_account_subject_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
+          if (/^(scopes_required|kms_exact_scopes_required|kms_account_subject_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_expiry_invalid|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account|delegation_requires_service_credential|delegation_ttl_invalid)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;

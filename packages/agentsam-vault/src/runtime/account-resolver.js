@@ -1,3 +1,4 @@
+import { assertCredentialScope } from './scope-policy.generated.js';
 import {
   sealVaultRow,
   last4 as getLast4,
@@ -75,6 +76,9 @@ export async function resolveAccountCredential({
   const storedKind = dbKind(kind);
   if (!owner || !service || !db?.prepare || !env) return null;
 
+  if (connectionId && credentialId && String(connectionId).trim() !== String(credentialId).trim()) {
+    throw Object.assign(new Error('credential_selector_conflict'), { code: 'credential_selector_conflict' });
+  }
   const selectedId = String(connectionId || credentialId || '').trim();
   const params = [owner, service, storedKind];
   let selector = '';
@@ -110,15 +114,7 @@ export async function resolveAccountCredential({
   const row = rows[0];
   if (row.account_id !== owner || String(row.service_name || '').toLowerCase() !== service) return null;
 
-  if (scope) {
-    let scopes = [];
-    try { scopes = JSON.parse(row.scopes_json || '[]'); } catch { scopes = []; }
-    if (Array.isArray(scopes) && scopes.length && !scopes.includes(String(scope))) {
-      const error = new Error('credential_scope_not_granted');
-      error.code = 'credential_scope_not_granted';
-      throw error;
-    }
-  }
+  if (scope) assertCredentialScope(row.scopes_json, String(scope));
 
   const aad = `${row.account_id}:${row.service_name}:${row.secret_name}`;
   const opened = await openVaultRow(env, row, aad, { db, accountId: owner });
