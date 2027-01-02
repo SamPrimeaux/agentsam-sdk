@@ -16,7 +16,8 @@ import { emitRuntimeProbeFact } from './analytics-service.js';
 import { canonicalCodeFromHttpStatus, grpcStatusForCode } from '@inneranimalmedia/agentsam-errors';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
-import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash, assertSuperbashTarget, superbashReceipt } from '../../../../packages/agentsam-rc/src/superbash.js';
+import { terminalProcessStatus } from '../../../../packages/runtime-protocol/src/result.js';
+import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash, assertSuperbashTarget } from '../../../../packages/agentsam-rc/src/superbash.js';
 import { daemonQualification, isProtocolDaemon } from '../../../../packages/runtime-protocol/src/daemon.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -517,16 +518,18 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
         outputPersistError = clean(error?.code || error?.message || 'output_persist_failed').slice(0, 160);
       }
     }
-    const scriptResult = isSuperbash ? superbashReceipt(result, scriptHash) : null;
+    const processStatus = terminalProcessStatus(result);
+    const processFailed = processStatus !== 'completed';
+    const failureCode = processFailed ? (isSuperbash ? 'superbash_' : 'terminal_') + processStatus : outputPersistError;
     const finishedAt = Math.floor(Date.now() / 1000);
     await env.DB.prepare(`
       UPDATE terminal_jobs
-         SET status = ${scriptResult && !scriptResult.ok ? "'failed'" : "'completed'"}, exit_code = ?, failure_code = ?, output_artifact_ref = ?,
+         SET status = ${processFailed ? "'failed'" : "'completed'"}, exit_code = ?, failure_code = ?, output_artifact_ref = ?,
              runtime_run_id = ?, finished_at = ?, updated_at = ?
        WHERE id = ? AND account_id = ?
     `).bind(
       Number.isInteger(result.exit_code) ? result.exit_code : null,
-      scriptResult && !scriptResult.ok ? 'superbash_' + scriptResult.status : outputPersistError,
+      failureCode,
       outputRef,
       clean(result.runtime_run_id || result.run_id) || null,
       finishedAt,
@@ -549,7 +552,10 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
       output_available: Boolean(outputRef),
       output_retention_days: outputRetentionDays,
       timed_out: Boolean(result.timed_out),
-      ...(isSuperbash ? { operation: 'sam.superbash', script_sha256: scriptHash, status: scriptResult.status, ok: scriptResult.ok, signal: result.signal || null } : {}),
+      status: processStatus,
+      ok: !processFailed,
+      signal: result.signal || null,
+      ...(isSuperbash ? { operation: 'sam.superbash', script_sha256: scriptHash } : {}),
       duration_ms: result.duration_ms ?? null,
       ...(outputPersistError ? { output_warning: outputPersistError } : {}),
     };
@@ -1119,13 +1125,28 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
         listMachines(env, accountId), client.list({ accountId }),
       ]);
       const runtimeTargets = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-      return machines.flatMap((machine) => machine.connections.map((connection) => {
-        const candidate = runtimeTargets.get(connection.connectionId);
-        const runtime = candidate
-          ? { ...connection, runtimeAdapter: candidate.runtime_adapter, executionLane: candidate.lane }
-          : connection;
-        return { ...machine, ...runtime, name: machine.name, connections: [runtime] };
-      }));
+      return machines.map((machine) => {
+        const connections = machine.connections.map((connection) => {
+          const candidate = runtimeTargets.get(connection.connectionId);
+          return candidate
+            ? { ...connection, runtimeAdapter: candidate.runtime_adapter, executionLane: candidate.lane }
+            : connection;
+        });
+        // Keep the legacy top-level route projection, but expose every route
+        // under its own instance exactly once. A route must never replace
+        // the machine's identity, capabilities, or authoritative rollup.
+        const primary = connections.find((connection) => connection.connectionId === machine.connectionId);
+        return {
+          ...machine,
+          connections,
+          runtimeAdapter: primary?.runtimeAdapter ?? machine.runtimeAdapter,
+          executionLane: primary?.executionLane ?? machine.executionLane,
+          runtimeName: primary?.runtimeName ?? null,
+          authMode: primary?.authMode ?? null,
+          daemon: primary?.daemon ?? null,
+          connectionStatus: primary?.connectionStatus ?? null,
+        };
+      });
     },
     'terminal.machine.pair': (entry) => {
       const args = entry?.args || {};

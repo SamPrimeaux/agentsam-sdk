@@ -337,6 +337,7 @@ export function parseResponse(res, data) {
     stdout: data.stdout ?? "",
     stderr: data.stderr ?? "",
     timed_out: Boolean(data.timed_out),
+    ...(data.signal ? { signal: data.signal } : {}),
     duration_ms: data.duration_ms ?? null,
   };
 }

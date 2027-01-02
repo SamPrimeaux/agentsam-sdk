@@ -5,6 +5,7 @@ import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { resolvePluginDispatchTarget } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
 import { SUPERBASH_TOOL_KEY, validateSuperbashInput, hashSuperbash } from '../../../../packages/agentsam-rc/src/superbash.js';
+import { terminalProcessStatus } from '../../../../packages/runtime-protocol/src/result.js';
 import { boundedTimeoutMs, EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
 const RISK_RANK = Object.freeze({ low: 0, medium: 1, high: 2, critical: 3 });
@@ -457,10 +458,18 @@ export async function executeWorkflowAction(env, input = {}, options = {}) {
     idempotencyKey: 'workflow:' + runId + ':' + revision + ':' + node.nodeKey + ':attempt:' + attempt,
     workflowApproval: approval || null,
   });
-  if (result && typeof result === 'object' && result.ok === false) {
+  const terminalReceipt = resolved.tool.handler_key === 'terminal.execute' && result?.job_id && result?.connection_id;
+  const processStatus = terminalReceipt ? terminalProcessStatus(result) : null;
+  if (result && typeof result === 'object' && (result.ok === false || (terminalReceipt && processStatus !== 'completed'))) {
     const error = new Error(String(result.error || result.message || 'The registered tool returned an unsuccessful result.'));
-    error.code = String(result.code || (resolved.tool.tool_key === SUPERBASH_TOOL_KEY ? 'superbash_' + (result.status || 'failed') : 'AGENTSAM_TOOL_EXECUTION_FAILED'));
-    if (resolved.tool.tool_key === SUPERBASH_TOOL_KEY) error.executionReceipt = { job_id: result.job_id, connection_id: result.connection_id, script_sha256: result.script_sha256, status: result.status, exit_code: result.exit_code ?? null, timed_out: result.timed_out, output_available: result.output_available };
+    const prefix = resolved.tool.tool_key === SUPERBASH_TOOL_KEY ? 'superbash_' : 'terminal_';
+    error.code = String(result.code || (terminalReceipt ? prefix + processStatus : 'AGENTSAM_TOOL_EXECUTION_FAILED'));
+    if (terminalReceipt) error.executionReceipt = {
+      job_id: result.job_id, connection_id: result.connection_id,
+      ...(result.script_sha256 ? { script_sha256: result.script_sha256 } : {}),
+      status: processStatus, exit_code: result.exit_code ?? null, timed_out: Boolean(result.timed_out),
+      signal: result.signal || null, output_available: Boolean(result.output_available),
+    };
     throw error;
   }
   return {

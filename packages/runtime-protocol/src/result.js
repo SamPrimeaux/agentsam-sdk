@@ -30,6 +30,12 @@ export function invalidOperationResult(data) {
   return null;
 }
 
+/** A delivered process outcome is independent of transport success. */
+export function terminalProcessStatus(receipt) {
+  if (receipt?.timed_out === true) return 'timed_out';
+  return receipt?.exit_code === 0 && !receipt?.signal ? 'completed' : 'failed';
+}
+
 function hasExitSignal(data) {
   if (!data || typeof data !== 'object') return false;
   if (data.ok === true) return true;

@@ -509,7 +509,11 @@ test('AgentSam RC lists all account-owned runtime adapters; management is behavi
   const state = makeEnv({ connections: [connection, legacy] });
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const machines = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
-  assert.deepEqual(new Set(machines.map((machine) => machine.connectionId)), new Set(['conn_local', 'conn_legacy']));
+  assert.equal(machines.length, 1);
+  assert.equal(machines[0].instanceId, connection.instance_id);
+  assert.equal(machines[0].connectionId, connection.id);
+  assert.deepEqual(new Set(machines[0].connections.map((route) => route.connectionId)), new Set(['conn_local', 'conn_legacy']));
+  assert.equal(machines[0].connectionStatus, machines[0].connections.find((route) => route.connectionId === connection.id).connectionStatus);
   // Rename is an account-record operation: an ExecOS connection is a real
   // daemon connection and is manageable like any other owned connection.
   const updated = await handlers['terminal.machine.update']({
@@ -642,11 +646,11 @@ test('RC terminal execution rejects a pre-authorized job bound to another connec
 
 test('RC routes each lane to its account-owned target and binds the sandbox resource', async () => {
   const vm = {
-    ...connection, id: 'conn_development_vm', substrate: 'vm', endpoint_url: 'https://vm.example',
+    ...connection, id: 'conn_development_vm', instance_id: 'instance_vm', substrate: 'vm', endpoint_url: 'https://vm.example',
     provider_metadata_json: '{"execution_lane":"remote"}',
   };
   const sandbox = {
-    ...connection, id: 'conn_experiment', substrate: 'container', provider: 'fixture',
+    ...connection, id: 'conn_experiment', instance_id: 'instance_sandbox', substrate: 'container', provider: 'fixture',
     provider_resource_id: 'sandbox-example', runtime_adapter: 'provider_native', transport: 'provider_api',
     endpoint_url: null,
     provider_metadata_json: '{"execution_lane":"sandbox","plugin_id":"plg_fixture","plugin_installation_id":"pinst_fixture"}',
@@ -992,4 +996,27 @@ test('registered Superbash requires an explicit connection and retains failed sc
   assert.equal(state.jobs.get(run.job_id).exit_code, 7);
   await assert.rejects(handlers['terminal.execute']({ tool, args: { ...args, connection_id: '' }, context: { accountId: ACCOUNT } }), /machine_connection_id_required/);
   assert.equal(state.jobs.size, 1);
+});
+
+test('ordinary terminal process failures and timeouts retain output and record a failed job', async () => {
+  for (const [body, status] of [
+    [{ ok: false, exit_code: 7, stdout: 'partial', stderr: 'failure' }, 'failed'],
+    [{ ok: false, exit_code: null, timed_out: true, stdout: 'partial', stderr: 'timeout' }, 'timed_out'],
+  ]) {
+    const state = makeEnv({ fetchImpl: async () => Response.json(body) });
+    const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
+    const result = await handlers['terminal.execute']({
+      tool: { handler_config: { execution_lane: 'local' } },
+      args: { command: 'test' }, context: { accountId: ACCOUNT },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, status);
+    assert.equal(result.exit_code, body.exit_code);
+    assert.equal(result.output_available, true);
+    const job = state.jobs.get(result.job_id);
+    assert.equal(job.status, 'failed');
+    assert.equal(job.failure_code, 'terminal_' + status);
+    const output = await handlers['terminal.output.get']({ args: { job_id: result.job_id }, context: { accountId: ACCOUNT } });
+    assert.equal(output.text, 'partial');
+  }
 });

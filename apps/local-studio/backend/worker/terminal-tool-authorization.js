@@ -9,6 +9,7 @@
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy } from './account-policy.js';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { terminalProcessStatus } from '../../../../packages/runtime-protocol/src/result.js';
 import { RUNTIME_CONTAINER_OPERATIONS, RUNTIME_MACHINE_OPERATIONS } from '../../../../packages/runtime-protocol/src/operations.js';
 import { reconcileContainerInstances } from './container-instances.js';
 import { recordTerminalSession } from './terminal-sessions.js';
@@ -909,21 +910,23 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         }
       }
       const receipt = outputReceipt(result, tool, jobId, executionId);
-      const scriptFailed = isSuperbash && result?.ok !== true;
-      if (isSuperbash) Object.assign(receipt, { operation: 'sam.superbash', script_sha256: result.script_sha256, status: result.status, ok: result.ok });
+      const processStatus = isTerminal ? terminalProcessStatus(result) : null;
+      const processFailed = isTerminal && processStatus !== 'completed';
+      if (isTerminal) Object.assign(receipt, { status: processStatus, ok: !processFailed, signal: result.signal || null });
+      if (isSuperbash) Object.assign(receipt, { operation: 'sam.superbash', script_sha256: result.script_sha256 });
       const finishedAt = Math.floor(Date.now() / 1000);
       await env.DB.prepare(
-        "UPDATE agentsam_execution_steps SET status=" + (scriptFailed ? "'failed'" : "'success'") + ", output_json=?, completed_at=?, latency_ms=?, updated_at=? " +
+        "UPDATE agentsam_execution_steps SET status=" + (processFailed ? "'failed'" : "'success'") + ", output_json=?, completed_at=?, latency_ms=?, updated_at=? " +
         "WHERE id=? AND account_id=? AND status='running'"
       ).bind(JSON.stringify(receipt), finishedAt, Math.max(0, Date.now() - startedAt), finishedAt, stepId, accountId).run();
       if (jobId) {
         await env.DB.prepare(
-          "UPDATE terminal_jobs SET status=" + (scriptFailed ? "'failed'" : "'completed'") + ", " +
+          "UPDATE terminal_jobs SET status=" + (processFailed ? "'failed'" : "'completed'") + ", " +
           "finished_at=COALESCE(finished_at, ?), updated_at=? WHERE id=? AND account_id=? AND status='running'"
         ).bind(finishedAt, finishedAt, jobId, accountId).run();
       }
       await env.DB.prepare(
-        "UPDATE agentsam_executions SET status=" + (scriptFailed ? "'failed'" : "'completed'") + ", completed_at_unix=?, duration_ms=? WHERE id=? AND account_id=? AND status='running'"
+        "UPDATE agentsam_executions SET status=" + (processFailed ? "'failed'" : "'completed'") + ", completed_at_unix=?, duration_ms=? WHERE id=? AND account_id=? AND status='running'"
       ).bind(finishedAt, Math.max(0, Date.now() - startedAt), executionId, accountId).run();
       // Arrays must stay arrays: spreading one yields a numeric-keyed object and breaks
       // consumers (rc.machines.list health probe, MCP structuredContent.machines).
