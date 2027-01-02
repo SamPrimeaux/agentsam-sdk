@@ -108,7 +108,7 @@ export function settingsMachineStatus(machine: SettingsMachine, c: SettingsMachi
   if (['degraded', 'unreachable', 'unhealthy', 'offline'].includes(c.health)) return 'Connection check failed';
   return 'Paired · not verified';
 }
-const STATUS_RANK: Record<string, number> = { verified_online: 0, paired_not_verified: 1, paired_local_only: 2, probe_failed: 3, disabled: 4, waiting_for_pairing: 5, credential_expired: 6, not_paired: 7, revoked: 8, transport_retired: 9 };
+const STATUS_RANK: Record<string, number> = { verified_online: 0, paired_not_verified: 1, probe_failed: 2, paired_local_only: 3, disabled: 4, waiting_for_pairing: 5, credential_expired: 6, not_paired: 7, revoked: 8, transport_retired: 9 };
 function connectionRank(c: SettingsMachineConnection) {
   if (c.connectionStatus?.code && c.connectionStatus.code in STATUS_RANK) return STATUS_RANK[c.connectionStatus.code];
   if (c.health === 'healthy') return 0;
@@ -137,10 +137,14 @@ export function groupSettingsMachines(records: SettingsMachine[]): SettingsMachi
       if (!older || (c.healthCheckedAt ?? 0) >= (older.healthCheckedAt ?? 0)) routes.set(c.connectionId, c);
     }
     const combined = { ...previous, connections: [...routes.values()] };
-    const preferred = settingsMachineCheckedConnection(combined);
+    // The server has already ranked the full connection set. Compatibility
+    // rows can arrive in any order; do not replace that authoritative rollup
+    // with the narrower connection selected for the Check connection action.
+    const reported = [record, previous].find(m => m.bestConnectionId && routes.has(m.bestConnectionId));
+    const preferred = routes.get(reported?.bestConnectionId ?? '') ?? settingsMachineCheckedConnection(combined);
     const source = [previous, record].find(m => m.connectionId === preferred.connectionId) ?? previous;
     grouped.set(record.instanceId, { ...source, connections: combined.connections, bestConnectionId: preferred.connectionId,
-      deviceStatus: preferred.connectionStatus ?? source.deviceStatus });
+      deviceStatus: preferred.connectionStatus ?? reported?.deviceStatus ?? source.deviceStatus });
   }
   return [...grouped.values()];
 }

@@ -1080,10 +1080,24 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
               const execution = await step.do('Execute registered tool ' + node.nodeKey, {
                 retries: { limit: 0, delay: '1 second' },
                 timeout: Math.min(node.timeoutMs || EXECUTION_TIMEOUTS.workflowStepMs, EXECUTION_TIMEOUTS.workflowStepMs),
-              }, () => executeAction(env, {
-                accountId, actorId: row.actorId, node, args: result, runId: id, revision,
-                callIndex: index, approval, executionStepId: executionStep.id, attempt: executionStep.attempt,
-              }, { matchesSchema, supportedSchema }));
+              }, async () => {
+                try {
+                  return await executeAction(env, {
+                    accountId, actorId: row.actorId, node, args: result, runId: id, revision,
+                    callIndex: index, approval, executionStepId: executionStep.id, attempt: executionStep.attempt,
+                  }, { matchesSchema, supportedSchema });
+                } catch (error) {
+                  // Durable step results are serializable; custom Error fields
+                  // are not guaranteed to survive a workflow resume.
+                  if (!error.executionReceipt) throw error;
+                  return { executionFailure: { code: error.code, receipt: error.executionReceipt } };
+                }
+              });
+              if (execution.executionFailure) {
+                throw Object.assign(new Error('Registered terminal process failed.'), {
+                  code: execution.executionFailure.code, executionReceipt: execution.executionFailure.receipt,
+                });
+              }
               const output = execution.output;
               if (output === undefined || !bounded(output) || !matchesSchema(output, node.outputSchema || {})
                   || !matchesSchema(output, outputSchema)) {
@@ -1103,9 +1117,18 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
                   status: 'failed', error: { code: errorCode, message: 'Registered tool execution failed.' },
                   ...(error.executionReceipt ? { output: error.executionReceipt } : {}),
                 }));
-              priorOutputs[node.nodeKey] = { status: 'failed', error_code: errorCode };
+              priorOutputs[node.nodeKey] = { status: 'failed', error_code: errorCode,
+                ...(error.executionReceipt ? { execution_receipt: error.executionReceipt } : {}) };
+              if (error.executionReceipt) result = priorOutputs[node.nodeKey];
               status = 'failed';
-              const failureEdge = selectWorkflowEdge(row.graph, node, {
+              // A delivered terminal failure may have side effects. Continue
+              // only along an explicitly authored failure route, not the
+              // ordinary success fallback or an automatic replay.
+              const failureGraph = error.executionReceipt ? {
+                ...row.graph, edges: row.graph.edges.filter(edge => edge.conditionType === 'status'
+                  && edge.condition?.from_status === 'failed'),
+              } : row.graph;
+              const failureEdge = selectWorkflowEdge(failureGraph, node, {
                 initial_input: initial, prior_output: result, prior_outputs: priorOutputs,
               }, status);
               if (!failureEdge || (inBranch && failureEdge.conditionType !== 'status')) throw error;

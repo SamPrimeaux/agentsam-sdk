@@ -30,6 +30,12 @@ export function invalidOperationResult(data) {
   return null;
 }
 
+/** A delivered process outcome is independent of transport success. */
+export function terminalProcessStatus(receipt) {
+  if (receipt?.timed_out === true) return 'timed_out';
+  return receipt?.exit_code === 0 && !receipt?.signal ? 'completed' : 'failed';
+}
+
 function hasExitSignal(data) {
   if (!data || typeof data !== 'object') return false;
   if (data.ok === true) return true;
@@ -38,14 +44,25 @@ function hasExitSignal(data) {
   return false;
 }
 
+/** A daemon's unsuccessful process is still a delivered execution receipt.
+ * Only exec responses may use ok:false this way; typed runtime errors remain
+ * transport/operation failures even when they also contain an exit code. */
+export function isExecFailureReceipt(data) {
+  return Boolean(data && typeof data === 'object' && !Array.isArray(data)
+    && data.ok === false && !data.error
+    && !(typeof data.code === 'string' && data.code.trim())
+    && ((Number.isInteger(data.exit_code) && data.exit_code !== 0) || data.timed_out === true));
+}
+
 /**
  * Terminal-execution responses. An exit code, a timeout report, or an
  * explicit ok:true is required; a signal-less HTTP 200 is not a success.
+ * An explicit unsuccessful process receipt is not a failed runtime transport.
  */
 export function invalidExecResult(data) {
   if (data === null || data === undefined) return 'the runtime returned an empty body';
   if (typeof data !== 'object') return 'the runtime returned an unparseable body';
-  if (hasErrorSignal(data)) return 'the runtime returned an error or explicit failure signal';
+  if (hasErrorSignal(data) && !isExecFailureReceipt(data)) return 'the runtime returned an error or explicit failure signal';
   if (!hasExitSignal(data)) return 'the runtime returned no exit signal';
   return null;
 }

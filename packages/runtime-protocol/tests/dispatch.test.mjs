@@ -24,9 +24,9 @@ describe('dispatch', () => {
     assert.equal(body.command, '/bin/sh'); assert.deepEqual(body.args, ['-c', 'true']);
   });
   it('returns exit 7 as a result without retry or fallback', async () => {
-    let calls = 0; const fetch = async () => { calls++; return json(200, { exit_code: 7, stderr: 'x' }); };
+    let calls = 0; const fetch = async () => { calls++; return json(200, { ok: false, exit_code: 7, stdout: 'partial', stderr: 'x', timed_out: false }); };
     const out = await dispatch({ connections: [agentsamd], job: { command: 'exit 7' }, fetch, maxAttempts: 3 });
-    assert.equal(out.ok, true); assert.equal(out.exit_code, 7); assert.equal(calls, 1);
+    assert.equal(out.ok, true); assert.equal(out.exit_code, 7); assert.equal(out.stdout, 'partial'); assert.equal(out.stderr, 'x'); assert.equal(calls, 1);
   });
   it('execos_legacy posts /run with the key header', async () => {
     let seen; const fetch = async (u, i) => { seen = { u, i }; return json(200, { ok: true, exit_code: 7, stdout: '' }); };

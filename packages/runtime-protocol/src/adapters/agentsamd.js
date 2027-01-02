@@ -4,7 +4,7 @@
  * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
 import { RUNTIME_HEALTH_OPERATIONS, RUNTIME_OPERATION_ID_SET } from "../operations.js";
-import { invalidExecResult, invalidOperationResult, invalidRuntimeProbe, runtimeResponseError } from "../result.js";
+import { invalidExecResult, isExecFailureReceipt, invalidOperationResult, invalidRuntimeProbe, runtimeResponseError } from "../result.js";
 import { EXECUTION_TIMEOUTS } from "../timeouts.js";
 import { isActiveConnection, isReadyConnection } from "../eligibility.js";
 
@@ -324,7 +324,7 @@ export async function invoke({ connection, operation, input, binarySource, fetch
 }
 
 export function parseResponse(res, data) {
-  if (!res.ok || data?.ok === false) {
+  if (!res.ok || (data?.ok === false && !isExecFailureReceipt(data))) {
     return runtimeResponseError(res, data, "agentsamd");
   }
   const invalid = invalidExecResult(data);
@@ -337,6 +337,7 @@ export function parseResponse(res, data) {
     stdout: data.stdout ?? "",
     stderr: data.stderr ?? "",
     timed_out: Boolean(data.timed_out),
+    ...(data.signal ? { signal: data.signal } : {}),
     duration_ms: data.duration_ms ?? null,
   };
 }

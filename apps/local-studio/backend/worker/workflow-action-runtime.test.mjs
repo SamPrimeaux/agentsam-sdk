@@ -82,14 +82,14 @@ function fixture(t, overrides = {}) {
     selectedTool.connector_access_class, selectedTool.plugin_key,
   ).run();
   DB.prepare('INSERT INTO agentsam_tool_capabilities VALUES (?,?,?,?,?)').bind(
-    selectedTool.id, capabilityKey, 'required', 1, JSON.stringify(['campaign.create']),
+    selectedTool.id, overrides.capabilityKey || capabilityKey, 'required', 1, JSON.stringify([overrides.operation || 'campaign.create']),
   ).run();
   DB.prepare('INSERT INTO agentsam_capabilities VALUES (?,?,?,?,?,?)').bind(
-    capabilityKey, 'marketing', 'campaign.create', 'Create a marketing campaign.', 1,
+    overrides.capabilityKey || capabilityKey, overrides.domain || 'marketing', overrides.operation || 'campaign.create', 'Registered action capability.', 1,
     overrides.capabilityActive === false ? 0 : 1,
   ).run();
   DB.prepare('INSERT INTO agentsam_tool_policy VALUES (?,?,?,?,?,?)').bind(
-    selectedTool.id, 'medium', 0, 0, 'write', 'mcp',
+    selectedTool.id, selectedTool.risk_level, 0, 0, 'write', selectedTool.dispatch_target,
   ).run();
   const registry = { toolsVerified: true, tools: [selectedTool], plugins: [selectedPlugin] };
   const env = { DB };
@@ -304,4 +304,42 @@ test('Superbash approval binds exact source, connection, cwd, and timeout; hook 
   }
   assert.equal(await approvalMatchesWorkflowAction({ ...approval, inputDigest: null }, node, resolved, args, 3), false);
   await assert.rejects(workflowActionApprovalBinding(node, resolved, { ...args, timeout_ms: 3000 }, 3), /exceeds the workflow step budget/);
+});
+
+test('registered Superbash workflow dispatch returns a bounded process failure receipt for the exact approved script', async t => {
+  const f = fixture(t, {
+    capabilityKey: 'terminal.execute', operation: 'sam.superbash', domain: 'terminal',
+    tool: { tool_key: 'agentsam.sam.superbash', id: 'tool_superbash', plugin_key: 'agentsam-rc',
+      plugin_kind: 'native', plugin_transport: 'native', handler_type: 'internal', handler_key: 'terminal.execute',
+      dispatch_target: 'native', risk_level: 'high', input_schema: { type: 'object' }, output_schema: { type: 'object' } },
+    plugin: { plugin_key: 'agentsam-rc', plugin_kind: 'native', transport: 'native', auth_type: 'none' },
+  });
+  const input = { connection_id: 'conn_fixture', cwd: '/repo', script: 'exit 7', timeout_ms: 1000 };
+  const node = actionNode({ nodeKey: 'bash', capabilityKey: 'terminal.execute',
+    config: { authorized_operation: 'sam.superbash', action_input: input, requires_approval: true } });
+  const resolved = await resolveWorkflowAction(f.env, accountId, node, { loadPluginRegistry: f.loadPluginRegistry });
+  const approval = { decision: 'approved', ...await workflowActionApprovalBinding(node, resolved, input, 3) };
+  let dispatches = 0;
+  await assert.rejects(executeWorkflowAction(f.env, {
+    accountId, actorId, node, args: input, runId: 'wrun_fixture', revision: 3, approval,
+  }, {
+    loadPluginRegistry: f.loadPluginRegistry, matchesSchema,
+    createPluginRuntime: async (_env, _accountId, options) => ({
+      resolveTool: () => f.selectedTool,
+      execute: async (_key, args, context) => {
+        dispatches++;
+        assert.equal(await options.requireApproval({ context }), true);
+        assert.deepEqual(args, input);
+        return { ok: false, job_id: 'tjob_fixture', connection_id: input.connection_id,
+          script_sha256: 'a'.repeat(64), exit_code: 7, timed_out: false, output_available: true,
+          stdout: 'not in bounded failure receipt', stderr: 'also not in receipt' };
+      },
+    }),
+  }), error => {
+    assert.equal(error.code, 'superbash_failed');
+    assert.deepEqual(error.executionReceipt, { job_id: 'tjob_fixture', connection_id: 'conn_fixture',
+      script_sha256: 'a'.repeat(64), status: 'failed', exit_code: 7, timed_out: false, signal: null, output_available: true });
+    return true;
+  });
+  assert.equal(dispatches, 1);
 });

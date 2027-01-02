@@ -52,6 +52,29 @@ describe('runtime enforcement: explicit success signals', () => {
     assert.equal(out.error.code, 'runtime_result_invalid');
   });
 
+  it('exec parseResponse distinguishes a failed process receipt from runtime failure', () => {
+    const res = { ok: true, status: 200 };
+    for (const parse of [agentsamdParse, execosParse]) {
+      const failed = parse(res, { ok: false, exit_code: 7, stdout: 'partial', stderr: 'failure', timed_out: false });
+      assert.equal(failed.ok, true);
+      assert.equal(failed.exit_code, 7);
+      assert.equal(failed.stdout, 'partial');
+      assert.equal(failed.stderr, 'failure');
+      const timed = parse(res, { ok: false, exit_code: -1, timed_out: true, stderr: 'partial' });
+      assert.equal(timed.ok, true);
+      assert.equal(timed.timed_out, true);
+      assert.equal(timed.exit_code, -1);
+      assert.equal(parse(res, { ok: false }).ok, false);
+      assert.equal(parse(res, { ok: false, exit_code: 0 }).ok, false);
+      const denied = parse(res, { ok: false, exit_code: 7, error: { code: 'permission_denied', message: 'denied' } });
+      assert.equal(denied.ok, false);
+      assert.equal(denied.error.code, 'permission_denied');
+      assert.equal(parse(res, { ok: false, exit_code: 7, code: 'permission_denied' }).error.code, 'permission_denied');
+      assert.equal(parse(res, { ok: false, timed_out: true }).timed_out, true);
+      assert.equal(parse({ ok: false, status: 403 }, { ok: false, exit_code: 7 }).ok, false);
+    }
+  });
+
   it('exec parseResponse still accepts an exit code, a timeout report, or explicit ok:true', async () => {
     const res = { ok: true, status: 200 };
     assert.equal(agentsamdParse(res, { exit_code: 0 }).ok, true);

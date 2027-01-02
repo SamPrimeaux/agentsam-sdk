@@ -110,7 +110,7 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
 }
 
 function harness({ tool, decision = { allowed: true, needsApproval: false }, jobClaimChanges = 1, executionClaimChanges = 1,
-  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection, notifyResult = { ok: true, delivered: ['push'] }, decisionOnNotify = null } = {}) {
+  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection, terminalResult = {}, notifyResult = { ok: true, delivered: ['push'] }, decisionOnNotify = null } = {}) {
   const database = fakeDb({ jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus });
   const operations = [];
   const terminalCalls = [];
@@ -216,6 +216,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
         stdout: 'remote execution ok',
         stderr: '',
         output_available: true,
+        ...terminalResult,
       };
     },
     'terminal.machine.list': async ({ args, context }) => {
@@ -862,4 +863,30 @@ test('registered Superbash uses the existing terminal approval and refuses a mod
   h.approvalStatus = 'approved';
   await assert.rejects(h.binding.execute({ ...input, args: { ...args, script: 'echo changed' }, approvalId: pending.approval_id }), /approval_request_mismatch/);
   assert.equal(h.executeCount, 0);
+});
+
+test('terminal process failure is retained as an execution receipt and marks the existing RC ledger failed', async () => {
+  for (const terminalResult of [
+    { exit_code: 7, ok: false },
+    { exit_code: null, timed_out: true, ok: false },
+  ]) {
+    const tool = registeredTool('agentsam_terminal_local', {
+      handler_key: 'terminal.execute', capability_key: 'terminal.execute',
+      handler_config: { execution_lane: 'local' },
+    });
+    const h = harness({ tool, terminalResult });
+    const result = await h.binding.execute({
+      accountId, principal: { ...principal, kind: 'oauth' }, mcpName: 'agentsam_terminal_local', toolKey: tool.tool_key,
+      args: { connection_id: connection.id, command: 'false' },
+    });
+    assert.equal(result.ok, true, 'transport delivers the receipt');
+    assert.equal(result.result.exit_code, terminalResult.exit_code);
+    assert.equal(result.result.output_available, true);
+    const step = h.database.statements.find(entry => entry.sql.includes("UPDATE agentsam_execution_steps SET status='failed'") && entry.sql.includes('output_json'));
+    assert.ok(step);
+    const receipt = JSON.parse(step.params[0]);
+    assert.equal(receipt.status, terminalResult.timed_out ? 'timed_out' : 'failed');
+    assert.equal(receipt.ok, false);
+    assert.ok(h.database.statements.some(entry => entry.sql.includes("UPDATE agentsam_executions SET status='failed'")));
+  }
 });

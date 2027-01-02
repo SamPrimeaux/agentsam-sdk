@@ -391,7 +391,9 @@ test('production-length run IDs support run reads and owner/admin approval decis
   assert.equal(instance.events[0].payload.decision, 'approved');
 });
 
-test('a published action node executes after its exact approval and returns a redacted durable tool receipt', async t => {
+for (const processFailure of [null, 'recovery', 'unhandled']) test(processFailure
+  ? 'a durable terminal failure ' + processFailure + ' preserves its receipt without replaying the process'
+  : 'a published action node executes after its exact approval and returns a redacted durable tool receipt', async t => {
   const f = fixture(t);
   const { DB, id, invoke, env, instances } = f;
   env.AGENTSAM_WAI.run = async () => ({
@@ -415,7 +417,7 @@ test('a published action node executes after its exact approval and returns a re
     ...f.graph,
     entryNodeKey: 'review',
     inputSchema: { type: 'object', required: ['campaign'], properties: { campaign: { type: 'object' } } },
-    outputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    outputSchema: processFailure ? { type: 'object' } : { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     nodes: [
       { nodeKey: 'review', kind: 'approval', title: 'Approve campaign creation',
         config: { action_summary: 'Review the campaign before creating it.', target_node_key: 'create', ttl_sec: 600 } },
@@ -425,10 +427,12 @@ test('a published action node executes after its exact approval and returns a re
           resource_id_path: '$.campaign.id', resource_revision_path: '$.campaign.revision' },
         inputSchema: { type: 'object' }, outputSchema: { type: 'object', required: ['id'] } },
       { nodeKey: 'done', kind: 'output', title: 'Return created campaign' },
+      ...(processFailure === 'recovery' ? [{ nodeKey: 'recover', kind: 'output', title: 'Return failure receipt' }] : []),
     ],
     edges: [
       { fromNodeKey: 'review', toNodeKey: 'create', conditionType: 'always' },
       { fromNodeKey: 'create', toNodeKey: 'done', conditionType: 'always' },
+      ...(processFailure === 'recovery' ? [{ fromNodeKey: 'create', toNodeKey: 'recover', conditionType: 'status', priority: 1, condition: { from_status: 'failed' } }] : []),
     ],
   };
   await invoke('', 'PUT', actionGraph);
@@ -453,6 +457,10 @@ test('a published action node executes after its exact approval and returns a re
       assert.equal(input.approval.toolId, 'tool_campaign_create');
       assert.equal(input.approval.resourceId, 'cmp_12');
       assert.equal(input.approval.resourceRevision, '7');
+      if (processFailure) throw Object.assign(new Error('Process timed out'), {
+        code: 'superbash_timed_out', executionReceipt: { job_id: 'tjob_failure', connection_id: 'conn_fixture', status: 'timed_out',
+          exit_code: null, timed_out: true, output_available: true },
+      });
       return {
         output: { id: 'cmp_created', api_token: 'must-not-be-stored' },
         tool: { id: 'tool_campaign_create', toolKey: 'brand.campaign.create' },
@@ -460,7 +468,13 @@ test('a published action node executes after its exact approval and returns a re
     },
   };
   const step = {
-    do: async (...args) => args.at(-1)(),
+    do: async (...args) => {
+      if (args[0] !== 'Execute registered tool create') return args.at(-1)();
+      // Model the durable provider's value serialization, not a shared JS error object.
+      assert.equal(args[1].retries.limit, 0);
+      try { return JSON.parse(JSON.stringify(await args.at(-1)())); }
+      catch (error) { throw new Error(error.message); }
+    },
     waitForEvent: async (_name, options) => {
       const row = await DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(runId).first();
       const pending = JSON.parse(row.metadata_json).pendingApproval;
@@ -478,9 +492,21 @@ test('a published action node executes after its exact approval and returns a re
       } };
     },
   };
-  await executeCanvasWorkflow(env, instances.get(runId).params, step, loadAccountWorkflow, actionRuntime);
+  if (processFailure === 'unhandled') {
+    await assert.rejects(executeCanvasWorkflow(env, instances.get(runId).params, step, loadAccountWorkflow, actionRuntime));
+  } else await executeCanvasWorkflow(env, instances.get(runId).params, step, loadAccountWorkflow, actionRuntime);
   assert.equal(executionCount, 1);
   const detail = await (await invoke('/' + id + '/runs/' + runId, 'GET')).json();
+  if (processFailure) {
+    assert.equal(detail.run.status, processFailure === 'recovery' ? 'completed' : 'failed');
+    const action = detail.run.steps.find(item => item.kind === 'action');
+    assert.equal(action.status, 'failed');
+    assert.equal(action.output.job_id, 'tjob_failure');
+    assert.equal(action.output.status, 'timed_out');
+    assert.equal(action.output.output_available, true);
+    if (processFailure === 'recovery') assert.equal(detail.run.output.execution_receipt.job_id, 'tjob_failure');
+    return;
+  }
   assert.equal(detail.run.status, 'completed');
   assert.equal(detail.run.output.id, 'cmp_created');
   assert.equal(detail.run.output.api_token, '[redacted]');
