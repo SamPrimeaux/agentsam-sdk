@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- APNs entitlement scaffold (development). Attach in Xcode after
+     "tauri ios init": Signing & Capabilities > Push Notifications.
+     Development builds use development; TestFlight/App Store use production.
+     Requires the Push capability on App ID com.inneranimalmedia.agentsam. -->
+<plist version="1.0"><dict>
+  <key>aps-environment</key><string>development</string>
+</dict></plist>

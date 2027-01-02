@@ -130,6 +130,21 @@ See also: [`docs/contracts/google-cloud-oauth-setup.md`](./google-cloud-oauth-se
 | `XAI_API_KEY` | same | xAI | yes | user_credential | optional |
 | `GCP_PROJECT_ID` / `GCP_ZONE` / `GCP_VM_NAME` | same | ops / Connections | no | application_config | prefer discovery over hardcode |
 
+| `APPLE_DEVELOPMENT_TEAM` | same | Apple Developer | no | application_config / canonical | GitHub variable / shell; 10-char Team ID, never hardcode |
+| `APPLE_SIGNING_IDENTITY` | same | Apple Developer ID | no | application_config / canonical | GitHub variable / keychain identity name |
+| `APPLE_DISTRIBUTION_CERT_P12_BASE64` | same | Apple distribution signing | yes | machine_credential / canonical | GitHub Environment secret (`testflight`/`desktop-release`) only |
+| `APPLE_DISTRIBUTION_CERT_PASSWORD` | same | Apple distribution signing | yes | machine_credential / canonical | GitHub Environment secret only |
+| `APPLE_PROVISIONING_PROFILE_BASE64` | same | Apple provisioning | yes | machine_credential / canonical | GitHub Environment secret only |
+| `APPLE_APNS_KEY_ID` | same | Apple Push Notification service | no | application_config / canonical | GitHub variable; one team auth key, no per-notification keys |
+| `APPLE_APNS_AUTH_KEY_P8_BASE64` | same | Apple Push Notification service | yes | server_secret / canonical | Vault + GitHub Environment secret when CI needs it |
+| `APPLE_APP_STORE_CONNECT_API_KEY_ID` | same | App Store Connect API | no | application_config / canonical | GitHub variable |
+| `APPLE_APP_STORE_CONNECT_API_ISSUER_ID` | same | App Store Connect API | no | application_config / canonical | GitHub variable |
+| `APPLE_APP_STORE_CONNECT_API_KEY_PATH` | same | App Store Connect API | no | application_config / canonical | Local path only; key file stays in vault |
+| `APPLE_APP_STORE_CONNECT_API_KEY_P8_BASE64` | same | App Store Connect API | yes | machine_credential / canonical | GitHub Environment secret only |
+| `TAURI_SIGNING_PRIVATE_KEY` | same | Tauri updater signing | yes | machine_credential / canonical | GitHub Environment secret (`desktop-release`) only |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | same | Stripe marketplace/billing | yes | server_secret / canonical | Worker secret / vault; GitHub only if a deploy job injects |
+| `GITHUB_APP_PRIVATE_KEY_PEM_BASE64` | same | GitHub App marketplace/auth | yes | server_secret / canonical | Vault / Worker secret; GitHub Environment secret only for CI use |
+
 \*OAuth client IDs are public-by-design; still do not log them next to secrets.
 
 ---
@@ -193,3 +208,7 @@ agentsam billing          cost/billing discovery (not --billing-project)
 Local machine audits (not committed; may contain fingerprint metadata):
 
 - `~/.agentsam/audits/AUTH-ENV-AUDIT-2026-09-25.md`
+
+### Apple / marketplace / CI naming rule
+
+Names are **environment-free**: no `_PRODUCTION`, `_PROD`, `_STAGING`, or `_DEV` suffixes. Environment separation is by store and scope — Worker secrets vs shell, and GitHub Environments (`pypi`, `testflight`, `desktop-release`) with required reviewers — never by renaming the key. Non-secret identifiers (Team ID, Key IDs, Issuer ID, client IDs, bundle IDs) are GitHub **variables**; private material (`.p12`, `.p8`, provisioning profiles, client/webhook secrets) is GitHub Environment **secrets**, base64-encoded when it is a file. Runtime marketplace/OAuth secrets live in the server vault / Worker secrets, not GitHub, unless a deployment job must inject them. Prefer OIDC/trusted publishing over long-lived publish tokens. One APNs auth key serves the whole Apple team (sandbox + production, all apps); device tokens are per-device data, not keys.

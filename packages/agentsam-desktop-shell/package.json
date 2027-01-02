@@ -11,7 +11,7 @@
     "build": "npm run prepare:sidecars && npm run build:desktop-assets && node scripts/build-brand.mjs local-studio && cargo check --manifest-path src-tauri/Cargo.toml",
     "build:shell-only": "cargo check --manifest-path src-tauri/Cargo.toml",
     "typecheck": "echo \"agentsam-desktop-shell: no TS surface yet\" && exit 0",
-    "test": "node --test scripts/desktop-app-target.test.mjs scripts/icon-idempotence.test.mjs scripts/stage-desktop-dist.test.mjs scripts/native-capability-ledger.test.mjs scripts/desktop-release-gate.test.mjs scripts/desktop-api-fetch.test.mjs scripts/inject-desktop-api-fetch.test.mjs scripts/swift-island-contract.test.mjs scripts/native-requirements.test.mjs scripts/rc-helper-contract.test.mjs scripts/signing-identity.test.mjs scripts/verify-app-bundle.test.mjs scripts/apple-events-contract.test.mjs && node ../../apps/local-studio/scripts/verify-brand-assets.mjs",
+    "test": "node --test scripts/desktop-app-target.test.mjs scripts/icon-idempotence.test.mjs scripts/stage-desktop-dist.test.mjs scripts/native-capability-ledger.test.mjs scripts/desktop-release-gate.test.mjs scripts/desktop-api-fetch.test.mjs scripts/inject-desktop-api-fetch.test.mjs scripts/swift-island-contract.test.mjs scripts/native-requirements.test.mjs scripts/rc-helper-contract.test.mjs scripts/signing-identity.test.mjs scripts/verify-app-bundle.test.mjs scripts/apple-events-contract.test.mjs scripts/ios-readiness.test.mjs && node ../../apps/local-studio/scripts/verify-brand-assets.mjs",
     "ledger:native": "node scripts/native-capability-ledger.mjs",
     "ledger:native:check": "node scripts/native-capability-ledger.mjs --check",
     "test:icons": "node --test scripts/icon-idempotence.test.mjs",
@@ -23,7 +23,11 @@
     "bundle:shell-only": "node scripts/deny-stale-desktop-bundle.mjs",
     "prepare:cad": "node scripts/prepare-cad-runtime.mjs",
     "build:swift-island": "swift build --package-path swift-island -c release",
-    "test:swift-island": "swift test --package-path swift-island"
+    "test:swift-island": "swift test --package-path swift-island",
+    "ios:check": "node scripts/ios-readiness.mjs",
+    "ios:init": "node scripts/build-brand.mjs local-studio --target ios --config-only && tauri ios init",
+    "ios:dev": "node scripts/build-brand.mjs local-studio --target ios --config-only && tauri ios dev",
+    "ios:build": "node scripts/ios-readiness.mjs --require-team && node scripts/build-brand.mjs local-studio --target ios --config-only && tauri ios build"
   },
   "dependencies": {
     "sharp": "^0.35.5"
