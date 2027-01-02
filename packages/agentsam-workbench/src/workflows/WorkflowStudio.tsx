@@ -674,7 +674,7 @@ function WorkflowCanvas({
                 {onOpenRuns&&<button type="button" onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onOpenRuns();}}><CalendarClock size={15}/><span><strong>Schedule a run</strong><small>Choose a one-time date and time</small></span><ChevronDown size={14}/></button>}
               </div>
               <button type="button" className="as-wf-empty-add" onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onAddFirstStep?.();}}><Plus size={16}/> Add your first step</button>
-              <p>More external start methods will appear when their event and webhook runtimes are connected.</p>
+              <p>Stripe and workflow events are added under Triggers once the workflow is published.</p>
             </div>
           </div>
         )}

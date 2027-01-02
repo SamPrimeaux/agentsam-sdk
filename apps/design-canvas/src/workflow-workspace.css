@@ -236,3 +236,12 @@
   .pt-wf-mode button { min-height: 30px; padding: 5px 7px; }
   .pt-wf-discussion { width: 100%; }
 }
+
+.pt-wf-trigger-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.pt-wf-trigger-pick select{flex:1;min-width:0;padding:8px;border:1px solid var(--pt-border);background:var(--pt-bg);color:var(--pt-ink);border-radius:8px;font:inherit}
+.pt-wf-trigger-gate a{color:var(--pt-accent);text-decoration:underline}
+
+/* focus-visible tooltip for icon-only controls */
+.pt-wf-tip{position:relative;display:inline-flex}
+.pt-wf-tip:hover::after,.pt-wf-tip:focus-within::after{content:attr(data-tip);position:absolute;z-index:30;top:calc(100% + 4px);left:0;white-space:nowrap;padding:4px 7px;border:1px solid var(--pt-border);border-radius:6px;background:var(--pt-panel);color:var(--pt-ink);font-size:11px;pointer-events:none}
+.pt-wf-trigger-existing .pt-wf-tip::after{left:auto;right:0}

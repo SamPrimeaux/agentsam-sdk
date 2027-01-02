@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, History, MessageSquare, Pencil, Plus, Palette, ShieldCheck, Workflow, X, Zap } from 'lucide-react';
 import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind, type WorkflowToolOption, type WorkflowCapabilityOption } from '@inneranimalmedia/agentsam-workbench/workflows';
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
@@ -6,9 +6,11 @@ import './workflow-workspace.css';
 import { WorkflowCover } from './WorkflowCover';
 import { WorkflowRunPanel, workflowCommand } from './WorkflowRunPanel';
 import { WorkflowTriggersPanel } from './WorkflowTriggersPanel';
+import { paymentWorkflowTemplates } from './payment-workflows';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
+function Tooltip({label,children}:{label:string;children:ReactNode}){return <span className="pt-wf-tip" data-tip={label}>{children}</span>;}
 
-export const workflowTemplates: { id:string; title:string; description:string; category?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
+export const workflowTemplates: { id:string; title:string; description:string; category?:string; triggerEvent?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
   { id:'project-catch-up', title:'Catch me up on this project', category:'Project management',
     description:'Read a selected account project and linked tickets, then return a cited status brief.',icon:Workflow,
     steps:[['agent','Write the project brief','Report verified changes and one next action.'],['output','Return the brief','Show the cited result and what was not checked.']] },
@@ -40,6 +42,7 @@ export const workflowTemplates: { id:string; title:string; description:string; c
   { id:brandAssetTemplateId, title:'Brand Asset Organization', category:'Branding & Marketing',
     description:'Audit, organize and govern your brand assets in one searchable library.', icon:Palette,
     steps:brandAssetSteps.map(node=>[node.kind,node.title,node.description || '']) },
+  ...paymentWorkflowTemplates,
 ];
 
 type WorkflowAccount = { id:string; label:string; role:string; canEdit:boolean; canRun:boolean; canManageGrants:boolean };
@@ -71,7 +74,7 @@ function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
   return { id, workflowKey:id,
     ...(catchUp?{inputSchema:{type:'object',required:['project_id','evidence'],properties:{project_id:{type:'string'},evidence:{type:'array',maxItems:30,items:{type:'object',required:['id','url'],properties:{id:{type:'string'},url:{type:'string'}}}}}},
       outputSchema:{type:'object',required:['project_id','status','summary','changes','open_items','next_action','coverage_gaps'],properties:{project_id:{type:'string'},status:{enum:['changes_found','insufficient_evidence']},summary:{type:'string'},changes:{type:'array',maxItems:5},open_items:{type:'array',maxItems:5},coverage_gaps:{type:'array',items:{type:'string'}}}}}:{}), scopeType:'account', lifecycle:'draft', revision:0, displayName:template?.title||'Untitled workflow',
-    description:template?.description, ...(template?{metadata:{templateId:template.id,templateVersion:1}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
+    description:template?.description, ...(template?{metadata:{templateId:template.id,templateVersion:1,...(template.triggerEvent?{triggerEvent:template.triggerEvent}:{})}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
     edges:nodes.slice(1).map((node,index)=>({fromNodeKey:nodes[index].nodeKey,toNodeKey:node.nodeKey,conditionType:'always'})),
   };
 }
@@ -82,8 +85,12 @@ export async function createWorkflowFromTemplate(templateId: string): Promise<Wo
   return request<WorkflowGraph>(createGraph(template));
 }
 
-export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,previewMode=false,previewEmpty=false}:{
-  onClose:()=>void;
+export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,previewMode=false,previewEmpty=false,openWorkflowId,onOpenWorkflowIdChange}:{
+  /** Omitted when the host shows workflows as its own page, which has nowhere to go back to. */
+  onClose?:()=>void;
+  /** Host-owned deep link to one saved workflow. */
+  openWorkflowId?:string;
+  onOpenWorkflowIdChange?:(id:string|undefined)=>void;
   canvasTools?: ReactNode;
   onAsk?:(title:string,text:string)=>void;
   initialDraft?:WorkflowGraph|null;
@@ -158,6 +165,22 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,p
     catch(cause){setError((cause as Error).message);}
     finally{setBusy(false);}
   }
+  const requestedWorkflow=useRef(openWorkflowId);
+  useEffect(()=>{requestedWorkflow.current=openWorkflowId;},[openWorkflowId]);
+  useEffect(()=>{
+    const wanted=requestedWorkflow.current;
+    if(loading||!wanted||graph?.id===wanted)return;
+    const match=drafts.find(item=>item.id===wanted);
+    if(!match)return;
+    requestedWorkflow.current=undefined;
+    open(match);
+  },[loading,drafts,openWorkflowId]);
+  const reportedWorkflow=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    if(reportedWorkflow.current===graph?.id)return;
+    reportedWorkflow.current=graph?.id;
+    onOpenWorkflowIdChange?.(graph?.id);
+  },[graph?.id,onOpenWorkflowIdChange]);
   const discussion=(graph?.ui?.discussion as Discussion|undefined) || {title:'Workflow discussion',notes:[]};
   async function commitDiscussion(next:Discussion){
     if(!graph||published||busy||!canEdit)return false;
@@ -190,8 +213,8 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,p
       </div>
       {canvasTools}
     </header> : <header className="pt-wf-bar">
-      <button className="pt-wf-icon" aria-label="Back to PrimeTech" onClick={onClose}><ArrowLeft size={18}/></button>
-      <strong>PrimeTech <span>/</span> Workflows</strong>
+      {onClose?<><Tooltip label="Back to PrimeTech"><button className="pt-wf-icon" aria-label="Back to PrimeTech" onClick={onClose}><ArrowLeft size={18}/></button></Tooltip>
+      <strong>PrimeTech <span>/</span> Workflows</strong></>:<strong>Workflows</strong>}
       <button className="pt-wf-primary" disabled={loading||busy||!canEdit} onClick={()=>void create(createGraph())}><Plus size={16}/> New draft</button>
       {!import.meta.env.DEV&&accounts.length>0&&<label>Account <select aria-label="Workflow account" disabled={loading||busy} value={selected} onChange={event=>{
         const id=event.target.value;setSelected(id);setDrafts([]);setGraph(null);if(id)void load(id);

@@ -467,3 +467,39 @@ test("a Stripe event whose workflow does not start is reported as failed and cla
   assert.equal((await consume(2)).status,"failed");
   assert.deepEqual([...claims],["stripe:awh_in_1:evt_1","stripe:awh_in_1:evt_1:attempt2"]);
 });
+
+test("Stripe agent checkout hooks answer from the receiving account's catalog, only when listed", async t => {
+  const DB=d1Database(); t.after(()=>DB.close()); const env={DB};
+  const secret="whsec_"+"fixtureOnly".repeat(3);
+  let bundle;
+  const storeSecret=async(_e,_a,input)=>{bundle=input.value;return {credentialId:"ref_stripe"}};
+  const resolveSecret=async()=>({value:bundle});
+  DB.exec(`CREATE TABLE cms_sites(id TEXT PRIMARY KEY,account_id TEXT,settings_json TEXT);
+    CREATE TABLE products(id INTEGER PRIMARY KEY,site_id TEXT,price_cents INTEGER,status TEXT);
+    CREATE TABLE product_variants(id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,price_cents INTEGER,inventory_qty INTEGER);
+    INSERT INTO cms_sites VALUES('site_1','acct_1','{}'),('site_2','acct_2','{}');
+    INSERT INTO products VALUES(1,'site_1',2500,'active'),(2,'site_2',900,'active');
+    INSERT INTO product_variants VALUES(1,1,'TEE-M',NULL,3),(2,2,'OTHER',NULL,9);`);
+  const create=async events=>(await (await handleWebhookOperations(request("/api/operations/webhooks","POST",{name:"Agent checkout",direction:"inbound",provider:"stripe",auth:"hmac",signingSecret:secret,events}),env,"acct_1","user_1",null,{storeSecret})).json()).webhook;
+  const listed=await create(["delegated_commerce.product_price_availability","v1.delegated_checkout.finalize_checkout"]);
+  const deliver=(webhook,payload)=>{
+    const body=JSON.stringify(payload), t=Math.floor(Date.now()/1000), hmac=createHmac("sha256",secret).update(t+"."+body).digest("hex");
+    return handleInboundWebhook(new Request(webhook.url,{method:"POST",headers:{"stripe-signature":`t=${t},v1=${hmac}`},body}),env,{resolveSecret});
+  };
+  const price=sku=>({id:"req_"+sku,type:"delegated_commerce.product_price_availability",context:"acct_merchant",data:{sku_id:sku}});
+  const own=await (await deliver(listed,price("TEE-M"))).json();
+  assert.deepEqual([own.sku_id,own.merchant_id,own.availability,own.price],["TEE-M","acct_merchant",{status:"in_stock",quantity:3},{unit_amount:2500,currency:"usd"}]);
+  // Another account's SKU is not sold here.
+  assert.equal((await (await deliver(listed,price("OTHER"))).json()).deleted,true);
+
+  const order=(id,lines)=>({id,type:"v1.delegated_checkout.finalize_checkout",data:{email:"buyer@example.com",line_item_details:lines}});
+  const decide=async payload=>(await (await deliver(listed,payload)).json()).manual_approval_details.type;
+  assert.equal(await decide(order("req_ok",[{sku_id:"TEE-M",quantity:3}])),"approved");
+  assert.equal(await decide(order("req_split",[{sku_id:"TEE-M",quantity:2},{sku_id:"TEE-M",quantity:2}])),"declined");
+  assert.equal(await decide(order("req_foreign",[{sku_id:"OTHER",quantity:1}])),"declined");
+  const stored=(await DB.prepare("SELECT payload_json FROM agentsam_webhook_events").bind().all()).results;
+  assert.doesNotMatch(JSON.stringify(stored),/buyer@example\.com/);
+
+  const unlisted=await create([]);
+  assert.equal((await deliver(unlisted,price("TEE-M"))).status,409);
+});

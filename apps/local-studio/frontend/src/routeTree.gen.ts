@@ -39,6 +39,7 @@ import { Route as appsStoreRouteImport } from './routes/(apps)/store'
 import { Route as appsThemesRouteImport } from './routes/(apps)/themes'
 import { Route as appsTicketsRouteImport } from './routes/(apps)/tickets'
 import { Route as appsWidgetsRouteImport } from './routes/(apps)/widgets'
+import { Route as appsWorkflowsRouteImport } from './routes/(apps)/workflows'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiCloudflareRouteImport } from './routes/api/cloudflare'
 import { Route as ApiGithubRouteImport } from './routes/api/github'
@@ -79,6 +80,7 @@ import { Route as appsAdminSubscribersRouteImport } from './routes/(apps)/admin/
 import { Route as appsAdminThemesRouteImport } from './routes/(apps)/admin/themes'
 import { Route as appsAdminTicketsRouteImport } from './routes/(apps)/admin/tickets'
 import { Route as appsAdminWidgetsRouteImport } from './routes/(apps)/admin/widgets'
+import { Route as appsAdminWorkflowsRouteImport } from './routes/(apps)/admin/workflows'
 import { Route as appsAppsEcommerceCmsAgentsamRouteImport } from './routes/(apps)/apps/ecommerce-cms-agentsam'
 import { Route as appsArtifactsIndexRouteImport } from './routes/(apps)/artifacts/index'
 import { Route as appsArtifactsTicketsRouteImport } from './routes/(apps)/artifacts/tickets'
@@ -283,6 +285,11 @@ const appsWidgetsRoute = appsWidgetsRouteImport.update({
   path: '/widgets',
   getParentRoute: () => rootRouteImport,
 } as any)
+const appsWorkflowsRoute = appsWorkflowsRouteImport.update({
+  id: '/(apps)/workflows',
+  path: '/workflows',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
@@ -482,6 +489,11 @@ const appsAdminTicketsRoute = appsAdminTicketsRouteImport.update({
 const appsAdminWidgetsRoute = appsAdminWidgetsRouteImport.update({
   id: '/widgets',
   path: '/widgets',
+  getParentRoute: () => appsAdminRouteRoute,
+} as any)
+const appsAdminWorkflowsRoute = appsAdminWorkflowsRouteImport.update({
+  id: '/workflows',
+  path: '/workflows',
   getParentRoute: () => appsAdminRouteRoute,
 } as any)
 const appsAppsEcommerceCmsAgentsamRoute =
@@ -796,6 +808,7 @@ export interface FileRoutesByFullPath {
   '/themes': typeof appsThemesRoute
   '/tickets': typeof appsTicketsRoute
   '/widgets': typeof appsWidgetsRoute
+  '/workflows': typeof appsWorkflowsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/cloudflare': typeof ApiCloudflareRoute
   '/api/github': typeof ApiGithubRoute
@@ -835,6 +848,7 @@ export interface FileRoutesByFullPath {
   '/admin/themes': typeof appsAdminThemesRoute
   '/admin/tickets': typeof appsAdminTicketsRoute
   '/admin/widgets': typeof appsAdminWidgetsRoute
+  '/admin/workflows': typeof appsAdminWorkflowsRoute
   '/apps/ecommerce-cms-agentsam': typeof appsAppsEcommerceCmsAgentsamRoute
   '/artifacts/tickets': typeof appsArtifactsTicketsRouteWithChildren
   '/chats/$chatId': typeof appsChatsChatIdRoute
@@ -917,6 +931,7 @@ export interface FileRoutesByTo {
   '/themes': typeof appsThemesRoute
   '/tickets': typeof appsTicketsRoute
   '/widgets': typeof appsWidgetsRoute
+  '/workflows': typeof appsWorkflowsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/cloudflare': typeof ApiCloudflareRoute
   '/api/github': typeof ApiGithubRoute
@@ -952,6 +967,7 @@ export interface FileRoutesByTo {
   '/admin/themes': typeof appsAdminThemesRoute
   '/admin/tickets': typeof appsAdminTicketsRoute
   '/admin/widgets': typeof appsAdminWidgetsRoute
+  '/admin/workflows': typeof appsAdminWorkflowsRoute
   '/apps/ecommerce-cms-agentsam': typeof appsAppsEcommerceCmsAgentsamRoute
   '/chats/$chatId': typeof appsChatsChatIdRoute
   '/help/cms': typeof appsHelpCmsRoute
@@ -1037,6 +1053,7 @@ export interface FileRoutesById {
   '/(apps)/themes': typeof appsThemesRoute
   '/(apps)/tickets': typeof appsTicketsRoute
   '/(apps)/widgets': typeof appsWidgetsRoute
+  '/(apps)/workflows': typeof appsWorkflowsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/cloudflare': typeof ApiCloudflareRoute
   '/api/github': typeof ApiGithubRoute
@@ -1076,6 +1093,7 @@ export interface FileRoutesById {
   '/(apps)/admin/themes': typeof appsAdminThemesRoute
   '/(apps)/admin/tickets': typeof appsAdminTicketsRoute
   '/(apps)/admin/widgets': typeof appsAdminWidgetsRoute
+  '/(apps)/admin/workflows': typeof appsAdminWorkflowsRoute
   '/(apps)/apps/ecommerce-cms-agentsam': typeof appsAppsEcommerceCmsAgentsamRoute
   '/(apps)/artifacts/tickets': typeof appsArtifactsTicketsRouteWithChildren
   '/(apps)/chats/$chatId': typeof appsChatsChatIdRoute
@@ -1164,6 +1182,7 @@ export interface FileRouteTypes {
     | '/themes'
     | '/tickets'
     | '/widgets'
+    | '/workflows'
     | '/api/chat'
     | '/api/cloudflare'
     | '/api/github'
@@ -1203,6 +1222,7 @@ export interface FileRouteTypes {
     | '/admin/themes'
     | '/admin/tickets'
     | '/admin/widgets'
+    | '/admin/workflows'
     | '/apps/ecommerce-cms-agentsam'
     | '/artifacts/tickets'
     | '/chats/$chatId'
@@ -1285,6 +1305,7 @@ export interface FileRouteTypes {
     | '/themes'
     | '/tickets'
     | '/widgets'
+    | '/workflows'
     | '/api/chat'
     | '/api/cloudflare'
     | '/api/github'
@@ -1320,6 +1341,7 @@ export interface FileRouteTypes {
     | '/admin/themes'
     | '/admin/tickets'
     | '/admin/widgets'
+    | '/admin/workflows'
     | '/apps/ecommerce-cms-agentsam'
     | '/chats/$chatId'
     | '/help/cms'
@@ -1404,6 +1426,7 @@ export interface FileRouteTypes {
     | '/(apps)/themes'
     | '/(apps)/tickets'
     | '/(apps)/widgets'
+    | '/(apps)/workflows'
     | '/api/chat'
     | '/api/cloudflare'
     | '/api/github'
@@ -1443,6 +1466,7 @@ export interface FileRouteTypes {
     | '/(apps)/admin/themes'
     | '/(apps)/admin/tickets'
     | '/(apps)/admin/widgets'
+    | '/(apps)/admin/workflows'
     | '/(apps)/apps/ecommerce-cms-agentsam'
     | '/(apps)/artifacts/tickets'
     | '/(apps)/chats/$chatId'
@@ -1530,6 +1554,7 @@ export interface RootRouteChildren {
   appsThemesRoute: typeof appsThemesRoute
   appsTicketsRoute: typeof appsTicketsRoute
   appsWidgetsRoute: typeof appsWidgetsRoute
+  appsWorkflowsRoute: typeof appsWorkflowsRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiCloudflareRoute: typeof ApiCloudflareRoute
   ApiGithubRoute: typeof ApiGithubRoute
@@ -1754,6 +1779,13 @@ declare module '@tanstack/react-router' {
       path: '/widgets'
       fullPath: '/widgets'
       preLoaderRoute: typeof appsWidgetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/(apps)/workflows': {
+      id: '/(apps)/workflows'
+      path: '/workflows'
+      fullPath: '/workflows'
+      preLoaderRoute: typeof appsWorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chat': {
@@ -2034,6 +2066,13 @@ declare module '@tanstack/react-router' {
       path: '/widgets'
       fullPath: '/admin/widgets'
       preLoaderRoute: typeof appsAdminWidgetsRouteImport
+      parentRoute: typeof appsAdminRouteRoute
+    }
+    '/(apps)/admin/workflows': {
+      id: '/(apps)/admin/workflows'
+      path: '/workflows'
+      fullPath: '/admin/workflows'
+      preLoaderRoute: typeof appsAdminWorkflowsRouteImport
       parentRoute: typeof appsAdminRouteRoute
     }
     '/(apps)/apps/ecommerce-cms-agentsam': {
@@ -2560,6 +2599,7 @@ interface appsAdminRouteRouteChildren {
   appsAdminThemesRoute: typeof appsAdminThemesRoute
   appsAdminTicketsRoute: typeof appsAdminTicketsRoute
   appsAdminWidgetsRoute: typeof appsAdminWidgetsRoute
+  appsAdminWorkflowsRoute: typeof appsAdminWorkflowsRoute
   appsAdminIndexRoute: typeof appsAdminIndexRoute
   appsAdminAppsEcommerceCmsAgentsamRoute: typeof appsAdminAppsEcommerceCmsAgentsamRoute
   appsAdminChatsChatIdRoute: typeof appsAdminChatsChatIdRoute
@@ -2603,6 +2643,7 @@ const appsAdminRouteRouteChildren: appsAdminRouteRouteChildren = {
   appsAdminThemesRoute: appsAdminThemesRoute,
   appsAdminTicketsRoute: appsAdminTicketsRoute,
   appsAdminWidgetsRoute: appsAdminWidgetsRoute,
+  appsAdminWorkflowsRoute: appsAdminWorkflowsRoute,
   appsAdminIndexRoute: appsAdminIndexRoute,
   appsAdminAppsEcommerceCmsAgentsamRoute:
     appsAdminAppsEcommerceCmsAgentsamRoute,
@@ -2741,6 +2782,7 @@ const rootRouteChildren: RootRouteChildren = {
   appsThemesRoute: appsThemesRoute,
   appsTicketsRoute: appsTicketsRoute,
   appsWidgetsRoute: appsWidgetsRoute,
+  appsWorkflowsRoute: appsWorkflowsRoute,
   ApiChatRoute: ApiChatRoute,
   ApiCloudflareRoute: ApiCloudflareRoute,
   ApiGithubRoute: ApiGithubRoute,

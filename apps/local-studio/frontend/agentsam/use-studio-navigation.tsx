@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, BookOpen, Box, CircleHelp, Database, Files, Film, Folder, Globe, Home,
   Layers3, Mail, MessageSquare, Package, Settings, ShoppingBag, Store, Tag, Ticket,
-  TrendingUp, Users,
+  TrendingUp, Users, Workflow,
 } from 'lucide-react';
 import type { NavDestination } from '@inneranimalmedia/agentsam-nav';
 import { isSafeAppHref } from '@/lib/apps-account';
@@ -68,6 +68,7 @@ const navigationIcons = {
   forms: Files,
   goalguru: Ticket,
   canvas: Layers3,
+  workflow: Workflow,
   cms: Store,
   mail: Mail,
   database: Database,

@@ -152,7 +152,7 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
           <span>{project.name}</span>
         </div>
         <div className="aw-project-workflows__runtime-note" role="note">
-          <strong>Execution boundary:</strong> the current runner supports a single unconditional path of Agent and Output steps, with up to five Agent steps. Action, branch, approval, parallel and join nodes remain non-runnable until their executors are implemented.
+          <strong>Execution boundary:</strong> the runner supports agent, approval, branch, action, parallel, join and output steps. Use Validate before publishing to see what still blocks a run.
         </div>
         {workflowError ? <div className="aw-project-workflows__error" role="alert"><AlertCircle size={15} />{workflowError}</div> : null}
         {catalogError ? <div className="aw-project-workflows__error" role="status"><AlertCircle size={15} />Connected action catalog unavailable: {catalogError}</div> : null}
