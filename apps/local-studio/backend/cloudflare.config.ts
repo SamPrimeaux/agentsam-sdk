@@ -13,7 +13,21 @@ export default defineConfig({
 		workersDev: false,
 		observability: {
 			enabled: true,
+			headSamplingRate: 1,
+			redactQueryString: true,
+			logs: {
+				enabled: true,
+				headSamplingRate: 1,
+				invocationLogs: true,
+				persist: true,
+			},
+			traces: {
+				enabled: true,
+				headSamplingRate: 1,
+				persist: true,
+			},
 		},
+		tailConsumers: [{ worker: "inneranimalmedia-tail" }],
 		assets: {
 			runWorkerFirst: [
 				"/__agentsam/pwa/manifest.webmanifest",
